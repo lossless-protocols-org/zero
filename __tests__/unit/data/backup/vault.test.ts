@@ -59,16 +59,29 @@ describe('without the native module', () => {
 });
 
 describe('the folder', () => {
-  it('passes on what the picker chose, and reads anything else as cancelled', async () => {
+  it('passes on what the picker chose, and a cancel as a cancel', async () => {
     const {chooseFolder} = native({chooseFolder: jest.fn()});
     chooseFolder?.mockResolvedValueOnce('{"outcome":"chosen"}');
     await expect(chooseBackupFolder()).resolves.toBe('chosen');
     chooseFolder?.mockResolvedValueOnce('{"outcome":"notOnDevice"}');
     await expect(chooseBackupFolder()).resolves.toBe('notOnDevice');
+    chooseFolder?.mockResolvedValueOnce('{"outcome":"cancelled"}');
+    await expect(chooseBackupFolder()).resolves.toBe('cancelled');
+  });
+
+  /**
+   * Audit 2026-11-29 (low): iOS said "cancelled" when keeping the folder
+   * failed, so the user saw nothing. A failure, and an answer that cannot be
+   * read, reject, as Android's module does, so the screen says setup failed.
+   */
+  it('rejects a folder that could not be kept, and an answer it cannot read', async () => {
+    const {chooseFolder} = native({chooseFolder: jest.fn()});
+    chooseFolder?.mockResolvedValueOnce('{"outcome":"failed"}');
+    await expect(chooseBackupFolder()).rejects.toThrow(/could not be kept/);
     chooseFolder?.mockResolvedValueOnce('{"outcome":"maybe"}');
-    await expect(chooseBackupFolder()).resolves.toBe('cancelled');
+    await expect(chooseBackupFolder()).rejects.toThrow(/cannot be read/);
     chooseFolder?.mockResolvedValueOnce('not json');
-    await expect(chooseBackupFolder()).resolves.toBe('cancelled');
+    await expect(chooseBackupFolder()).rejects.toThrow(/cannot be read/);
   });
 
   it('describes the folder; a lost one has no files; an answer it cannot read is no folder', async () => {

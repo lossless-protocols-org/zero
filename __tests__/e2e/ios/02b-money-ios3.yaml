@@ -1,0 +1,27 @@
+# iOS, Pro forced. Finding IOS-3, written as the right behaviour, so it fails while the bug exists:
+# a lend made through Move with no note cannot be edited. Edit Debt keeps Update dim until a
+# description is typed, and says nothing. Starts from the small fixture.
+appId: com.anotherwhy.zero
+---
+- runFlow: common/restore-small.yaml
+
+# IOS-3: lend 300 from Wallet to Asha through Move, no note, then edit only its amount
+- tapOn: 'Money'
+- tapOn: 'Wallet, .*'
+- tapOn: 'Move'
+- tapOn: 'To, .*'
+- tapOn: 'Asha'
+- tapOn: '0'
+- inputText: '300'
+- runFlow: common/close-pad.yaml
+- tapOn:
+    text: 'Move'
+    below: 'A move is between .*'
+- tapOn: 'Go back'
+- tapOn: 'Debts'
+- tapOn: 'Asha, .*'
+- tapOn: 'From Wallet, Move, .*300'
+- assertVisible: 'Edit Debt'
+# change nothing and save: the form must save (or say what it needs), not sit there
+- tapOn: 'Update'
+- assertNotVisible: 'Edit Debt'

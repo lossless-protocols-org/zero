@@ -1,6 +1,7 @@
 import React, {useState} from 'react';
 import {TouchableOpacity, View} from 'react-native';
 import {useTranslation} from 'react-i18next';
+import type {ParseKeys} from 'i18next';
 import {useRoute, type RouteProp} from '@react-navigation/native';
 import {PrimaryView} from '../../../../ui/atoms/PrimaryView';
 import {FormScroll} from '../../../../ui/atoms/FormScroll';
@@ -11,26 +12,58 @@ import {AmountInput} from '../../../../ui/atoms/AmountInput';
 import {CustomInput} from '../../../../ui/atoms/CustomInput';
 import {DatePicker} from '../../../../ui/atoms/DatePicker';
 import {Icon} from '../../../../ui/atoms/Icons';
-import {ListSection} from '../../../../ui/molecules/ListSection';
-import {ListRow} from '../../../../ui/molecules/ListRow';
+import {ChoiceChips} from '../../../../ui/molecules/ChoiceChips';
 import {useThemeColors} from '../../../../ui/hooks/useThemeColors';
 import {useFormatAmount} from '../../../../ui/hooks/useFormatAmount';
-import {useNetWorth} from '../../../../ui/hooks/useNetWorth';
 import {displayAccountName} from '../../../../i18n/displayNames';
 import {expenseDescriptionSchema} from '../../../../i18n/validationSchema';
-import {lessOf} from '../../../../domain/commitments';
+import {formatDisplayDate} from '../../../../platform/dateFormat';
 import {goBack} from '../../../../platform/navigationUtils';
 import {logRejection} from '../../../../platform/errorLog';
 import type {HomeStackParamList} from '../../../../navigation/types';
-import {useTransferForm} from '../../hooks/useTransferForm';
-import {formatBalance} from '../../../../ui/accountWords';
-import {gs, hitSlop} from '../../../../ui/globalStyles';
+import {MOVE_REPEATS, nextRepeatOf, useTransferForm, type MoveEnd, type MoveRepeat} from '../../hooks/useTransferForm';
+import {todayIsoDay} from '../../../../domain/dates';
+import {standingWords} from '../../../../ui/accountWords';
+import {fromMoneyUnits, toMoneyUnits} from '../../../../domain/money';
+import {gs} from '../../../../ui/globalStyles';
+
+const REPEAT_LABEL: Record<MoveRepeat, ParseKeys> = {
+  never: 'accounts.repeatNever',
+  weekly: 'accounts.repeatWeek',
+  monthly: 'accounts.repeatMonth',
+  yearly: 'accounts.repeatYear',
+};
+
+/** A label on the left and its value on the right, tapped to change (the `line` rows of board a-move). */
+const PickLine: React.FC<{label: string; value: string; onPress?: () => void}> = ({label, value, onPress}) => {
+  const colors = useThemeColors();
+  return (
+    <TouchableOpacity
+      onPress={onPress}
+      disabled={!onPress}
+      activeOpacity={0.6}
+      accessibilityRole="button"
+      accessibilityLabel={[label, value].join(', ')}
+      style={[gs.rowBetweenCenter, gs.h45, gs.mt10, gs.gap10]}>
+      <PrimaryText size={14} weight="medium">
+        {label}
+      </PrimaryText>
+      <View style={[gs.rowCenter, gs.gap8, gs.flexShrink]}>
+        <PrimaryText size={14} weight="medium" numberOfLines={1} style={gs.flexShrink}>
+          {value}
+        </PrimaryText>
+        {onPress ? <Icon name="chevron-right" size={16} color={colors.secondaryText} /> : null}
+      </View>
+    </TouchableOpacity>
+  );
+};
 
 /**
- * Money moved between two of the user's accounts (UX revamp v2). The amount
- * comes first; both accounts sit in one card with a swap between them, each
- * showing what it holds now and what it will hold after, so nobody picks an
- * account blind. The button says what it does, with the amount.
+ * Move money (boards a-move, a-paybill, a-lend): From and To, the amount,
+ * the day, a note, Repeat for a move between two accounts, and what both
+ * balances will be after it. Saving, cash from the ATM, a card bill, an EMI,
+ * lending and borrowing are all this one form; none of them changes net
+ * worth, Spent or Money in (thesis F1).
  */
 export const TransferScreen = () => {
   const params = useRoute<RouteProp<HomeStackParamList, 'TransferScreen'>>().params;
@@ -40,33 +73,43 @@ export const TransferScreen = () => {
   const form = useTransferForm(params?.transferId, {
     fromAccountId: params?.fromAccountId,
     toAccountId: params?.toAccountId,
+    fromDebtorId: params?.fromDebtorId,
+    toDebtorId: params?.toDebtorId,
     amount: params?.amount,
   });
-  const {worth} = useNetWorth(true);
   const [showDatePicker, setShowDatePicker] = useState(false);
+  const [repeatOpen, setRepeatOpen] = useState(false);
 
-  // Each side's balance now and, once the amount is a number, after the move. Unknown while balances load.
-  const balanceLine = (accountId: string | undefined, sign: 1 | -1): string | undefined => {
-    const balance = worth?.accounts.find(account => account.accountId === accountId)?.balance;
-    if (balance === undefined) {
-      return undefined;
-    }
-    const now = formatBalance(formatAmount, balance);
-    // An edit's amount is already in the balance, so "after" would count it twice.
-    if (form.value === null || form.isEditing) {
-      return now;
-    }
-    return t('accounts.balanceAfter', {now, after: formatBalance(formatAmount, lessOf(balance, -sign * form.value))});
-  };
-  const fromName = form.from ? displayAccountName(form.from.name, t) : '';
-  const toName = form.to ? displayAccountName(form.to.name, t) : '';
-  const fromLine = balanceLine(form.from?.id, -1);
-  const toLine = balanceLine(form.to?.id, 1);
+  const nameOf = (end: MoveEnd | undefined) => (end ? displayAccountName(end.name, t) : '');
+  const standing = (end: MoveEnd | undefined, balance: number) =>
+    end ? standingWords(formatAmount, end.side, balance, t) : '';
+  const endLine = (end: MoveEnd | undefined) => (end ? [nameOf(end), standing(end, end.balance)].join(' · ') : '');
+  const moved = (balance: number, sign: 1 | -1) =>
+    fromMoneyUnits(toMoneyUnits(balance) + sign * toMoneyUnits(form.value ?? 0));
+  // An edit's amount is already in both balances, so "after" would count it twice.
+  const after =
+    form.from && form.to && form.value !== null && !form.isEditing
+      ? t('accounts.afterThis', {
+          from: nameOf(form.from),
+          fromAfter: standing(form.from, moved(form.from.balance, -1)),
+          to: nameOf(form.to),
+          toAfter: standing(form.to, moved(form.to.balance, 1)),
+        })
+      : '';
+  // A loan (also a person added with Pro) is not a card: no "on the card" words for it (DEBT-5).
+  const footnote =
+    form.from?.kind === 'person' || form.to?.kind === 'person'
+      ? t('accounts.moveFootPerson')
+      : form.from?.loan || form.to?.loan
+        ? t('accounts.moveFootLoan')
+        : form.to?.side === 'owed'
+          ? t('accounts.moveFootCard')
+          : t('accounts.moveFoot');
 
   return (
     <PrimaryView colors={colors}>
       <FormScroll>
-        <View style={[gs.mb20, gs.mt20]}>
+        <View style={[gs.mb10, gs.mt20]}>
           <AppHeader
             onPress={goBack}
             colors={colors}
@@ -80,7 +123,20 @@ export const TransferScreen = () => {
           </PrimaryText>
         ) : null}
 
-        <PrimaryText size={12} color={colors.secondaryText} style={gs.mb5}>
+        <PickLine label={t('accounts.fromLabel')} value={endLine(form.from)} onPress={form.pickFrom} />
+        <PickLine label={t('accounts.toLabel')} value={endLine(form.to)} onPress={form.pickTo} />
+        {form.sameEnd ? (
+          <PrimaryText size={12} color={colors.accentRed} style={gs.mt6}>
+            {t('accounts.sameAccount')}
+          </PrimaryText>
+        ) : null}
+        {form.twoPeople ? (
+          <PrimaryText size={12} color={colors.accentRed} style={gs.mt6}>
+            {t('accounts.twoPeople')}
+          </PrimaryText>
+        ) : null}
+
+        <PrimaryText size={12} color={colors.secondaryText} style={[gs.mt15, gs.mb5]}>
           {t('transaction.amountLabel')}
         </PrimaryText>
         <AmountInput
@@ -97,44 +153,6 @@ export const TransferScreen = () => {
           </PrimaryText>
         ))}
 
-        <View style={gs.mb10}>
-          <ListSection>
-            <ListRow
-              dynamicIcon={form.from?.icon ?? ''}
-              iconColor={form.from?.color || colors.primaryText}
-              title={fromName}
-              subtitle={[t('accounts.fromLabel'), fromLine].filter(Boolean).join(' · ')}
-              onPress={form.pickFrom}
-              chevron={false}
-              accessibilityLabel={t('accounts.fromAccountA11y', {name: fromName, balance: fromLine ?? ''})}
-            />
-            <ListRow
-              dynamicIcon={form.to?.icon ?? ''}
-              iconColor={form.to?.color || colors.primaryText}
-              title={toName}
-              subtitle={[t('accounts.toLabel'), toLine].filter(Boolean).join(' · ')}
-              onPress={form.pickTo}
-              chevron={false}
-              accessibilityLabel={t('accounts.toAccountA11y', {name: toName, balance: toLine ?? ''})}
-            />
-          </ListSection>
-          <View style={[gs.absolute, gs.end15, gs.hFull, gs.justifyCenter]} pointerEvents="box-none">
-            <TouchableOpacity
-              onPress={form.swap}
-              hitSlop={hitSlop}
-              accessibilityRole="button"
-              accessibilityLabel={t('accounts.swap')}
-              style={[gs.size36, gs.center, gs.roundedFull, {backgroundColor: colors.primaryBackground}]}>
-              <Icon name="arrow-up-down" size={18} color={colors.primaryText} />
-            </TouchableOpacity>
-          </View>
-        </View>
-        {form.sameAccount ? (
-          <PrimaryText size={12} color={colors.accentRed} style={gs.mb10}>
-            {t('accounts.sameAccount')}
-          </PrimaryText>
-        ) : null}
-
         <DatePicker
           setShowDatePicker={setShowDatePicker}
           createdAt={form.pickerDate}
@@ -149,26 +167,53 @@ export const TransferScreen = () => {
           input={form.note}
           setInput={form.setNote}
           placeholder={t('accounts.notePlaceholder')}
-          label={t('accounts.noteOptional')}
+          label={t('accounts.noteWord')}
           schema={expenseDescriptionSchema}
           returnKeyType="done"
         />
 
-        <PrimaryText size={11} color={colors.secondaryText} style={gs.mb10}>
-          {t('accounts.movedNotSpent')}
-        </PrimaryText>
+        {form.canRepeat ? (
+          <>
+            <PickLine
+              label={t('accounts.repeatLabel')}
+              value={t(REPEAT_LABEL[form.repeat])}
+              onPress={() => setRepeatOpen(open => !open)}
+            />
+            {repeatOpen ? (
+              <ChoiceChips
+                choices={MOVE_REPEATS.map(key => ({key, label: t(REPEAT_LABEL[key])}))}
+                value={form.repeat}
+                onChange={form.setRepeat}
+              />
+            ) : null}
+            {form.repeat !== 'never' ? (
+              <PrimaryText size={11} color={colors.secondaryText} style={gs.px3}>
+                {t('accounts.repeatNext', {
+                  date: formatDisplayDate(nextRepeatOf(form.day, form.repeat, todayIsoDay()), 'dayMonth'),
+                })}
+              </PrimaryText>
+            ) : null}
+          </>
+        ) : null}
 
-        <View style={[gs.mt5, gs.gap10]}>
+        <View
+          accessibilityLiveRegion="polite"
+          style={[gs.rounded12, gs.px14, gs.py12, gs.mt10, {backgroundColor: colors.containerColor}]}>
+          {after ? (
+            <PrimaryText size={11} style={gs.mb5}>
+              {after}
+            </PrimaryText>
+          ) : null}
+          <PrimaryText size={11} color={colors.secondaryText}>
+            {t('accounts.moveIsMove')}
+          </PrimaryText>
+        </View>
+
+        <View style={[gs.mt15, gs.gap10]}>
           <PrimaryButton
             onPress={() => logRejection(form.save())}
             colors={colors}
-            buttonTitle={
-              form.isEditing
-                ? t('common.update')
-                : form.value === null
-                  ? t('accounts.transfer')
-                  : t('accounts.moveAmount', {amount: formatAmount(form.value)})
-            }
+            buttonTitle={form.isEditing ? t('common.update') : t('money.move')}
             disabled={!form.isValid || form.saving}
           />
           {form.isEditing ? (
@@ -180,6 +225,9 @@ export const TransferScreen = () => {
             />
           ) : null}
         </View>
+        <PrimaryText size={11} color={colors.secondaryText} style={[gs.mt10, gs.px3, gs.mb20]}>
+          {footnote}
+        </PrimaryText>
       </FormScroll>
     </PrimaryView>
   );

@@ -2,6 +2,7 @@ import {Q} from '@nozbe/watermelondb';
 import type {Clause} from '@nozbe/watermelondb/QueryDescription';
 import {database} from '../database/database';
 import {Income} from '../database/models/Income';
+import {RecurringRule} from '../database/models/RecurringRule';
 import {assertUserId} from './assertUserId';
 import {assertEntryAccount, isUsersActiveAccount, resolveDefaultAccount} from './accountService';
 import {isUsersCategoryOfKind} from './categoryKind';
@@ -181,6 +182,32 @@ export const getIncomesByMonth = async (userId: string, period: Period): Promise
 };
 
 /**
+ * The incomes of `from` a copy takes. With `rulesRun` (the screen has Pro, so
+ * recurring rules post), not money in that a live rule made: the rule makes
+ * this month's on its own day, and a copy would post it twice. A paused or
+ * ended rule's rows, and every row without Pro, are copied like any other.
+ */
+const copyableRows = async (userId: string, from: Period, rulesRun: boolean): Promise<RawIncomeRow[]> => {
+  const rows = await fetchIncomeRows(Q.where('user_id', userId), ...periodClauses(from));
+  if (!rulesRun || !rows.some(row => row.recurring_id)) {
+    return rows;
+  }
+  const live = await database
+    .get<RecurringRule>('recurring_rules')
+    .query(Q.where('user_id', userId), Q.where('rule_status', true), Q.where('next_run', Q.notEq(null)))
+    .fetch();
+  const posting = new Set(live.map(rule => rule.id));
+  return rows.filter(row => !row.recurring_id || !posting.has(row.recurring_id));
+};
+
+/** How many incomes of `from` "Same as last month" would copy (copyIncomesFromMonth, the same options). */
+export const countCopyableIncomes = async (
+  userId: string,
+  from: Period,
+  {rulesRun = false}: {rulesRun?: boolean} = {},
+): Promise<number> => (await copyableRows(userId, from, rulesRun)).length;
+
+/**
  * "Same as last month": copies the incomes of period `from` onto the first
  * day of period `to`, keeping category, amount and note. Refuses (returns 0)
  * when `to` already has incomes, so a double tap cannot double a salary.
@@ -189,12 +216,13 @@ export const getIncomesByMonth = async (userId: string, period: Period): Promise
  * on its source's account while that account is active; otherwise, and
  * always without it, a copy is a new entry and takes the default account,
  * like every new entry a free user makes. Never an archived account.
+ * `rulesRun`: see copyableRows.
  */
 export const copyIncomesFromMonth = async (
   userId: string,
   from: Period,
   to: Period,
-  {keepAccounts = false}: {keepAccounts?: boolean} = {},
+  {keepAccounts = false, rulesRun = false}: {keepAccounts?: boolean; rulesRun?: boolean} = {},
 ): Promise<number> => {
   assertUserId(userId, 'income');
   const firstOfMonth = to.start;
@@ -207,7 +235,7 @@ export const copyIncomesFromMonth = async (
     if (existing.length > 0) {
       return;
     }
-    const source = await fetchIncomeRows(Q.where('user_id', userId), ...periodClauses(from));
+    const source = await copyableRows(userId, from, rulesRun);
     const {accountId: defaultAccount, prepared} = await resolveDefaultAccount(userId);
     const active = new Set<string>();
     for (const accountId of keepAccounts ? new Set(source.map(row => row.account_id)) : []) {

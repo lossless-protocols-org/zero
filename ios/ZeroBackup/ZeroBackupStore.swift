@@ -57,8 +57,14 @@ public final class ZeroBackupStore: NSObject {
 
   @objc public static func chooseFolder(_ completion: @escaping (String) -> Void) {
     DispatchQueue.main.async {
-      guard picking == nil, let top = topViewController() else {
+      // A picker already up: this tap is the same choice, not a second one.
+      guard picking == nil else {
         completion(json(["outcome": "cancelled"]))
+        return
+      }
+      // No screen to show the picker on: a failure the app says (audit 2026-11-29), not a cancel.
+      guard let top = topViewController() else {
+        completion(json(["outcome": "failed"]))
         return
       }
       let picker = UIDocumentPickerViewController(forOpeningContentTypes: [.folder])
@@ -78,7 +84,8 @@ public final class ZeroBackupStore: NSObject {
             try bookmark.write(to: bookmarkURL, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
             completion(json(["outcome": "chosen"]))
           } catch {
-            completion(json(["outcome": "cancelled"]))
+            // The folder was chosen and could not be kept: the app says setup failed (src/data/backup/vault.ts).
+            completion(json(["outcome": "failed"]))
           }
         }
       }

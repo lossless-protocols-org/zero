@@ -29,11 +29,13 @@ interface FormScrollProps {
 const BELOW_FOCUSED = 56;
 
 /**
- * The body of a form screen (2.8). In portrait it is exactly the screen's
- * height, so the layout is what it always was (a list that fills the space,
- * a button at the bottom). In landscape (a phone is about 380 dp tall) it
- * grows with its content and scrolls, so the date, the categories and the
- * Add button are reachable.
+ * The body of a form screen (2.8). It is at least the screen's height, so a
+ * form that fits keeps its layout (a list that fills the space, a button at
+ * the bottom), and it grows with its content and scrolls when that is
+ * taller: in landscape (a phone is about 380 dp tall), at the largest text
+ * sizes, or with a long restore summary. Holding it to exactly the screen's
+ * height in portrait left Continue below the screen with no way to reach it
+ * (iOS walk 2026-11-29, IOS-1).
  *
  * Android draws edge to edge: the keyboard covers the window instead of
  * resizing it. While it is up, the content gets that much room at the end and
@@ -117,7 +119,7 @@ export const FormScroll: React.FC<FormScrollProps> = ({children, contentStyle}) 
   }, [viewport, landscape, revealFocused]);
 
   // Before the first layout the height is unknown: fill the screen as before.
-  const sized = viewport === 0 ? gs.flex1 : landscape ? {minHeight: viewport} : {height: viewport};
+  const sized = viewport === 0 ? gs.flex1 : {minHeight: viewport};
 
   return (
     <ScrollView
@@ -127,7 +129,8 @@ export const FormScroll: React.FC<FormScrollProps> = ({children, contentStyle}) 
       onScroll={onScroll}
       scrollEventThrottle={16}
       contentContainerStyle={[styles.grow, {paddingBottom: keyboard}]}
-      scrollEnabled={landscape || keyboard > 0}
+      // A form that fits does not move: no rubber band on a screen with nothing to scroll.
+      alwaysBounceVertical={false}
       keyboardShouldPersistTaps="handled"
       automaticallyAdjustKeyboardInsets={Platform.OS === 'ios'}
       showsVerticalScrollIndicator={false}>

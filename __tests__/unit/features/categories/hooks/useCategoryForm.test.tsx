@@ -50,3 +50,9 @@ it('does not suggest a seeded category the user already has', async () => {
   expect(names).not.toContain('Food');
   expect(names).toContain('Travel');
 });
+
+it('also suggests the add form’s own names (canvas a-cat-add), except one the user already has', async () => {
+  const names = (await mount()).current.filteredCategories.map(c => c.name);
+  expect(names).toEqual(expect.arrayContaining(['Pets', 'Insurance', 'Fitness', 'Personal care', 'Electronics']));
+  expect(names).not.toContain('Rent');
+});

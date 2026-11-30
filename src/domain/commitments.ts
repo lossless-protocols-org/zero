@@ -60,34 +60,9 @@ export const billsInBudget = (upcoming: readonly Due[]): number =>
 /** An account type whose balance is money in hand: spend accounts only. Cards, loans and savings are not. */
 export const isSpendable = (type: AccountType): boolean => classOf(type) === 'spend';
 
-/**
- * What the user has in hand today: every spend account, an overdrawn one in
- * minus. What is owed on cards and loans is not taken off here: it is owed,
- * on the other side (approved model A2).
- */
-export const toSpendOf = (accounts: ReadonlyArray<{type: AccountType; balance: number}>): number =>
-  fromMoneyUnits(
-    accounts.reduce((sum, account) => sum + (isSpendable(account.type) ? toMoneyUnits(account.balance) : 0), 0),
-  );
-
 /** `amount` less `less`, exact. */
 export const lessOf = (amount: number, less: number): number =>
   fromMoneyUnits(toMoneyUnits(amount) - toMoneyUnits(less));
-
-/**
- * The oldest day any balance in hand was last set by hand, or null when
- * none was: the statement is only as true as its stalest balance.
- */
-export const oldestCheckOf = (
-  accounts: ReadonlyArray<{type: AccountType; anchorDate: string | null; active: boolean}>,
-): string | null => {
-  const days = accounts
-    .filter(account => account.active && isSpendable(account.type))
-    .map(account => account.anchorDate)
-    .filter((day): day is string => day !== null)
-    .sort();
-  return days[0] ?? null;
-};
 
 /** Occurrences of one rule on later days folded into its first: "Milk, 3 more times". */
 export interface FoldedDue extends Due {

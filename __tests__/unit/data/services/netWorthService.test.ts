@@ -16,8 +16,10 @@ import {createDebt} from '../../../../src/data/services/debtService';
 import {
   articulate,
   getAccountBalance,
+  getAccountCounts,
+  getAccountEntries,
   getNetWorth,
-  getUnexplained,
+  getGapTotals,
 } from '../../../../src/data/services/netWorthService';
 import {defaultIncomeCategoryId} from '../../../../src/data/database/defaultIncomeCategory';
 import {oracleBalance, oracleKept, oracleNetWorth, readOracle} from '../../../harness/positionsOracle';
@@ -98,18 +100,24 @@ describe('one worked month', () => {
     expect(adjust.gap).toBe(-350);
 
     const worth = await getNetWorth(userId, day(30));
-    expect(worth.lines).toEqual({cashAndBank: -250 + 61150, investments: 57400, owedToYou: 700, youOwe: 0});
+    // The 200 lent with no account is a move out of the default Cash (§19 G2): Cash −250 − 200.
+    expect(worth.lines).toEqual({cashAndBank: -250 - 200 + 61150, investments: 57400, owedToYou: 700, youOwe: 0});
     expect((await getAccountBalance(userId, card, day(30))).balance).toBe(0);
     expect((await getAccountBalance(userId, bank, day(30))).anchorDate).toBe(day(21));
 
     const words = await articulate(userId, day(1), day(30));
+    // Thesis Result 4: In − Out + Value change + Unexplained, nothing else. The two starting counts are
+    // dated at the start (no Opening term) and both lends are moves (no debt term).
     expect(words).toEqual({
-      netWorthChange: 60000 - 250 - 3000 + 2400 - 350 + 200 + 10000 + 50000,
+      netWorthChange: 60000 - 3250 + 2400 - 350,
+      received: 60000,
+      spent: 3250,
       kept: 60000 - 3250,
       revaluations: 2400,
       adjustments: -350,
-      openings: 60000,
-      debtsOutsideAccounts: 200,
+      grossAdjustments: 350,
+      moveCount: 4,
+      moveTotal: 3000 + 5000 + 500 + 200,
       holds: true,
     });
     await expectAgreement(day(30), day(1), day(30));
@@ -198,6 +206,8 @@ describe('100 random sequences of writes', () => {
           await account('Amex', 'card'),
           await account('Index fund', 'investment', 10000),
         ];
+        // An expense never names the fund (approved A2; accountService.assertPayingAccount).
+        const payers = accounts.slice(0, 3);
         const expenses: Array<{id: string; day: number}> = [];
         const checkpoints: string[] = [];
         const transfers: string[] = [];
@@ -205,7 +215,7 @@ describe('100 random sequences of writes', () => {
           switch (step.kind) {
             case 'expense': {
               const id = await services.createExpense(userId, 'x', step.amount, '', food, `${day(step.day)}T10:00:00`, {
-                accountId: at(accounts, step.account),
+                accountId: at(payers, step.account),
               });
               expenses.push({id, day: step.day});
               break;
@@ -227,7 +237,7 @@ describe('100 random sequences of writes', () => {
                   amount: 0.01,
                   date: `${day(Math.max(expense.day, step.day))}T12:00:00`,
                   note: '',
-                  accountId: at(accounts, step.account),
+                  accountId: at(payers, step.account),
                 }).catch(() => undefined);
               }
               break;
@@ -296,7 +306,7 @@ describe('100 random sequences of writes', () => {
                     step.amount,
                     undefined,
                     `${day(step.day)}T09:00:00`,
-                    at(accounts, step.account),
+                    at(payers, step.account),
                   )
                   .then(() => {
                     expense.day = step.day;
@@ -333,15 +343,56 @@ describe('100 random sequences of writes', () => {
   }, 120_000);
 });
 
-describe('getUnexplained (Reports)', () => {
-  it('is what balances set on cash and bank explained in the month; an investment’s value change is not counted', async () => {
+describe('getGapTotals (Reports, thesis S4 and S6)', () => {
+  it('splits gaps into Value change and Unexplained, with gross Unexplained beside it', async () => {
     const bank = await account('HDFC', 'bank', 1000);
     const fund = await account('Fund', 'investment', 5000);
     await acceptCheckpoint(userId, {accountId: bank, balance: 900, date: day(10), note: ''});
     await acceptCheckpoint(userId, {accountId: fund, balance: 5400, date: day(12), note: ''});
     await acceptCheckpoint(userId, {accountId: cash, balance: 50, date: day(14), note: ''});
-    expect(await getUnexplained(userId, day(1), day(30))).toBe(-100 + 50);
-    // Another month: nothing set, nothing unexplained.
-    expect(await getUnexplained(userId, '2026-10-01', '2026-10-31')).toBe(0);
+    expect(await getGapTotals(userId, day(1), day(30))).toEqual({
+      revaluations: 400,
+      adjustments: -100 + 50,
+      grossAdjustments: 100 + 50,
+    });
+    // Another month: nothing counted, no gap.
+    expect(await getGapTotals(userId, '2026-10-01', '2026-10-31')).toEqual({
+      revaluations: 0,
+      adjustments: 0,
+      grossAdjustments: 0,
+    });
+  });
+});
+
+describe('the starting count is a count (thesis Rule 3, "Starting count")', () => {
+  it('as of a day: it is the anchor that day and S7 names it, though it is not listed as a count', async () => {
+    const gold = await account('Gold', 'investment', 50_000, '2026-11-01');
+    expect((await getAccountBalance(userId, gold, '2026-11-20')).anchorDate).toBe('2026-11-01');
+    expect(await getAccountCounts(userId, gold)).toEqual([]);
+    expect((await getAccountEntries(userId, gold, null, '2026-11-30')).map(e => e.kind)).toEqual([]);
+  });
+
+  it('a check dated before it becomes the starting count; the form’s count stands on its day with its own gap', async () => {
+    const kotak = await account('Kotak', 'bank', 10_000, '2026-11-10');
+    const {id} = await acceptCheckpoint(userId, {
+      accountId: kotak,
+      balance: 8000,
+      date: '2026-11-01' as IsoDay,
+      note: '',
+    });
+    const balanceOn = async (d: string) => (await getAccountBalance(userId, kotak, d)).balance;
+    expect([await balanceOn('2026-10-31'), await balanceOn('2026-11-01'), await balanceOn('2026-11-10')]).toEqual([
+      8000, 8000, 10_000,
+    ]);
+    // The earlier check's gap is Opening's; the form's count carries the +2,000 as Unexplained.
+    expect((await getAccountCounts(userId, kotak)).map(c => [c.id === id, c.date, c.gap])).toEqual([
+      [true, '2026-11-01', 0],
+      [false, '2026-11-10', 2000],
+    ]);
+    expect((await getAccountEntries(userId, kotak, null, '2026-11-30')).map(e => [e.kind, e.date])).toEqual([
+      ['checkpoint', '2026-11-10'],
+      ['checkpoint', '2026-11-01'],
+    ]);
+    await expectAgreement('2026-11-30', '2026-11-01', '2026-11-30');
   });
 });

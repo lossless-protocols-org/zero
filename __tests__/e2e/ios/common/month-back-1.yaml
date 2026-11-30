@@ -1,0 +1,5 @@
+# On the open iOS date wheel: the month column back 1 month.
+appId: com.anotherwhy.zero
+---
+- tapOn:
+    point: '188,687'

@@ -1,15 +1,16 @@
-import {TouchableOpacity, View} from 'react-native';
+import {StyleSheet, TouchableOpacity, View} from 'react-native';
 import React, {useCallback} from 'react';
 import {useTranslation} from 'react-i18next';
 import {SheetManager, SheetProps} from 'react-native-actions-sheet';
 import {useThemeColors} from '../../../ui/hooks/useThemeColors';
 import {CustomBottomSheet} from '../../../ui/atoms/CustomBottomSheet';
 import {PrimaryText} from '../../../ui/atoms/PrimaryText';
+import {Icon} from '../../../ui/atoms/Icons';
 import {LIST_SORTS, listSortPreference, type ListSort} from '../listSort';
 import {useListSortLabel} from '../components/SortChip';
 import {gs} from '../../../ui/globalStyles';
 
-/** "Sort by" (2.8): a tap applies the order and closes; the choice is kept (listSortPreference). */
+/** "Sort by" (2.8; board a-sort): a tap applies the order and closes; the choice is kept (listSortPreference). */
 export const ListSortSheet: React.FC<SheetProps<'list-sort-sheet'>> = React.memo(props => {
   const {t} = useTranslation();
   const colors = useThemeColors();
@@ -35,32 +36,33 @@ export const ListSortSheet: React.FC<SheetProps<'list-sort-sheet'>> = React.memo
         },
       }}
       gestureEnabled>
-      <View style={[gs.px20, gs.pb20, gs.pt5]} accessibilityRole="radiogroup">
-        {LIST_SORTS.map(sort => (
-          <TouchableOpacity
-            key={sort}
-            onPress={() => choose(sort)}
-            activeOpacity={0.6}
-            accessibilityRole="radio"
-            accessibilityState={{checked: current === sort}}>
-            <View style={[gs.rowBetweenCenter, gs.py12]}>
-              <PrimaryText size={15} weight={current === sort ? 'semibold' : 'medium'}>
+      {/* Board a-sort (canvas 2026-11-21): flat lines, a check on the chosen one, and what sorting does. */}
+      <View style={[gs.px16, gs.pb20, gs.pt10]}>
+        <View accessibilityRole="radiogroup">
+          {LIST_SORTS.map(sort => (
+            <TouchableOpacity
+              key={sort}
+              onPress={() => choose(sort)}
+              activeOpacity={0.6}
+              accessibilityRole="radio"
+              accessibilityState={{checked: current === sort}}
+              style={[gs.rowCenter, gs.gap12, styles.option]}>
+              <PrimaryText size={14} weight="medium" style={gs.flex1}>
                 {label(sort)}
               </PrimaryText>
-              <View
-                style={[
-                  gs.size20,
-                  gs.rounded10,
-                  gs.border2,
-                  gs.center,
-                  {borderColor: current === sort ? colors.accentGreen : colors.secondaryText},
-                ]}>
-                {current === sort && <View style={[gs.size10, gs.rounded5, {backgroundColor: colors.accentGreen}]} />}
-              </View>
-            </View>
-          </TouchableOpacity>
-        ))}
+              {current === sort ? <Icon name="check" size={18} color={colors.accentGreen} /> : null}
+            </TouchableOpacity>
+          ))}
+        </View>
+        <PrimaryText size={11} color={colors.secondaryText} style={styles.note}>
+          {t('listSort.note')}
+        </PrimaryText>
       </View>
     </CustomBottomSheet>
   );
+});
+
+const styles = StyleSheet.create({
+  option: {minHeight: 52},
+  note: {marginTop: 6, marginHorizontal: 3, lineHeight: 15},
 });

@@ -18,10 +18,14 @@ interface DatePickerProps {
   label?: string;
   minDate?: Date;
   maxDate?: Date;
+  /** No space under the field: the caller sets what follows it (the custom range's day count). */
+  flush?: boolean;
+  /** Shown in place of the date while no day is kept (a balance "From the start"); picking a day replaces it. */
+  shownText?: string;
 }
 
 export const DatePicker: React.FC<DatePickerProps> = React.memo(
-  ({setShowDatePicker, createdAt, showDatePicker, setCreatedAt, label, minDate, maxDate}) => {
+  ({setShowDatePicker, createdAt, showDatePicker, setCreatedAt, label, minDate, maxDate, flush = false, shownText}) => {
     const colors = useThemeColors();
     const {t} = useTranslation();
 
@@ -57,7 +61,7 @@ export const DatePicker: React.FC<DatePickerProps> = React.memo(
     }, [createdAt, setCreatedAt, setShowDatePicker, minDate, maxDate]);
 
     return (
-      <View style={gs.mb15}>
+      <View style={flush ? undefined : gs.mb15}>
         {label && (
           <PrimaryText size={12} color={colors.secondaryText} style={gs.mb5}>
             {label}
@@ -70,12 +74,12 @@ export const DatePicker: React.FC<DatePickerProps> = React.memo(
           // label above is a separate element a screen reader may never pair with it.
           accessibilityLabel={t('common.fieldValue', {
             field: label ?? t('common.date'),
-            value: formatDisplayDate(createdAt, 'date'),
+            value: shownText ?? formatDisplayDate(createdAt, 'date'),
           })}
           activeOpacity={0.7}
           style={[gs.minH48, gs.rounded12, gs.px14, gs.rowCenter, gs.gap8, {backgroundColor: colors.secondaryAccent}]}>
           <Icon name="calendar" size={18} color={colors.secondaryText} />
-          <PrimaryText size={14}>{formatDisplayDate(createdAt, 'date')}</PrimaryText>
+          <PrimaryText size={14}>{shownText ?? formatDisplayDate(createdAt, 'date')}</PrimaryText>
         </TouchableOpacity>
 
         {Platform.OS === 'android' && showDatePicker && (

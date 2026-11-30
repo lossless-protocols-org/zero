@@ -5,13 +5,16 @@
  * exactly the free one. Real LokiJS database.
  */
 import React from 'react';
-import {act, fireEvent, screen} from '@testing-library/react-native';
+import {act, fireEvent, screen, waitFor} from '@testing-library/react-native';
 import {SheetManager} from 'react-native-actions-sheet';
 import {ReportsScreen} from '../../../../../src/features/reports/screens/ReportsScreen';
 import {navigate} from '../../../../../src/platform/navigationUtils';
 import {setEntitlement} from '../../../../harness/mocks/entitlement';
 import {seedAccounts} from '../../../../harness/accountsSeed';
 import {renderInApp} from '../../../../harness/render';
+import {acceptCheckpoint} from '../../../../../src/data/services/checkpointService';
+import {todayIsoDay} from '../../../../../src/domain/dates';
+import {createExpense} from '../../../../../src/data/services/expenseService';
 
 jest.mock('react-i18next', () => require('../../../../harness/mocks/reactI18next'));
 jest.mock('../../../../../src/pro/entitlementStore', () =>
@@ -66,4 +69,43 @@ it('with Pro: Trends is a tab, share is in the header, and a custom range is off
   const payload = await pickerPayload();
   payload.onCustomRange?.();
   expect(navigate).toHaveBeenLastCalledWith('RangeReportScreen');
+});
+
+it('with Pro the money-in card carries the month’s whole sum; without Pro it shows none of it', async () => {
+  const seed = await seedAccounts();
+  // The bank held 5,000; counted today at 4,700: 300 the entries do not explain.
+  await acceptCheckpoint(seed.userId, {accountId: seed.bank, balance: 4700, date: todayIsoDay(), note: ''});
+  await show();
+  expect(screen.queryByTestId('money-in-gaps')).toBeNull();
+
+  // The same screen, once Pro is on: it reads the month's whole sum then.
+  await act(async () => setEntitlement({state: 'lifetime'}));
+  await waitFor(() => expect(screen.getByTestId('money-in-gaps')).toBeTruthy());
+  expect(screen.getByText('reports.unexplained')).toBeTruthy();
+  // Unexplained −300, and with nothing else this month net worth changed by the same −300.
+  expect(screen.getAllByText(/^−.*300(\.00)?$/)).toHaveLength(2);
+  expect(screen.getByText('reports.grossGaps')).toBeTruthy();
+  expect(screen.getByText('reports.netWorthChanged')).toBeTruthy();
+});
+
+it('REP-1: this month’s Avg/day divides what was spent by the days so far, not all the month’s days', async () => {
+  const {setMockTranslations} = require('../../../../harness/mocks/reactI18next') as {
+    setMockTranslations: (entries: Record<string, string>) => void;
+  }; // the mocked module's own export
+  setMockTranslations({'common.fieldValue': '{{field}}={{value}}'});
+  const seed = await seedAccounts();
+  await createExpense(seed.userId, 'Lunch', 3000, '', seed.snacks, `${todayIsoDay()}T10:00:00`);
+  try {
+    await show();
+    const figure = (field: string): number => {
+      const label = screen.getByLabelText(new RegExp(`^${field.replace('.', '\\.')}=`)).props[
+        'accessibilityLabel'
+      ] as string; // the tile's own label, set above
+      return Number(label.slice(field.length + 1).replace(/[^\d.-]/g, ''));
+    };
+    expect(figure('reports.total')).toBe(3000);
+    expect(figure('reports.avgPerDay')).toBeCloseTo(3000 / new Date().getDate(), 1);
+  } finally {
+    setMockTranslations({});
+  }
 });

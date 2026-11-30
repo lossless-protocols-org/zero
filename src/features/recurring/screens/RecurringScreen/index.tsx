@@ -1,5 +1,5 @@
 import React, {useMemo, useState} from 'react';
-import {ScrollView, TouchableOpacity, View} from 'react-native';
+import {Pressable, ScrollView, StyleSheet, TouchableOpacity, View} from 'react-native';
 import {useTranslation} from 'react-i18next';
 import {PrimaryView} from '../../../../ui/atoms/PrimaryView';
 import {AppHeader} from '../../../../ui/atoms/AppHeader';
@@ -7,70 +7,100 @@ import {PrimaryText} from '../../../../ui/atoms/PrimaryText';
 import {PrimaryButton} from '../../../../ui/atoms/PrimaryButton';
 import {Amount} from '../../../../ui/atoms/Amount';
 import {Icon} from '../../../../ui/atoms/Icons';
+import {SwipeableRow} from '../../../../ui/atoms/SwipeableRow';
 import {ListSection} from '../../../../ui/molecules/ListSection';
 import {ListRow} from '../../../../ui/molecules/ListRow';
 import {useCommitments} from '../../../../ui/hooks/useCommitments';
-import {foldByRule} from '../../../../domain/commitments';
+import {useComingUp, useComingUpActions, type ComingUpRow} from '../../../../ui/hooks/useComingUp';
 import {useThemeColors} from '../../../../ui/hooks/useThemeColors';
 import {useFormatAmount} from '../../../../ui/hooks/useFormatAmount';
 import {formatDisplayDate} from '../../../../platform/dateFormat';
 import {goBack, navigate} from '../../../../platform/navigationUtils';
 import {logRejection} from '../../../../platform/errorLog';
-import {shiftIsoDay, todayIsoDay} from '../../../../domain/dates';
 import type {RuleTarget} from '../../../../domain/recurrence';
+import {foldByRule, type FoldedDue} from '../../../../domain/commitments';
 import type {ParseKeys} from 'i18next';
 import {useRecurring} from '../../hooks/useRecurring';
 import {RuleRow} from '../../components/RuleRow';
+import {DayTile} from '../../components/DayTile';
 import {gs} from '../../../../ui/globalStyles';
 
-const SECTIONS: ReadonlyArray<{target: RuleTarget; label: ParseKeys}> = [
-  {target: 'expense', label: 'recurring.sectionExpenses'},
-  {target: 'income', label: 'recurring.sectionIncome'},
-  {target: 'transfer', label: 'recurring.sectionTransfers'},
+/** "Everything that repeats", grouped as Home's flows are: money in, spent, and moves (board a-comingup). */
+const GROUPS: ReadonlyArray<{target: RuleTarget; label: ParseKeys}> = [
+  {target: 'income', label: 'recurring.groupIn'},
+  {target: 'expense', label: 'recurring.groupSpent'},
+  {target: 'transfer', label: 'recurring.groupMoves'},
 ];
 
-/** A day of the month as a row's tile: the date is what the eye looks for in a list of what is coming. */
-const DayTile: React.FC<{day: string}> = ({day}) => {
+const KIND_LABEL: Record<RuleTarget, ParseKeys> = {
+  expense: 'recurring.kindSpent',
+  income: 'recurring.kindIn',
+  transfer: 'recurring.kindMove',
+};
+
+/** A pill under a row that waits for the user: Skip (quiet) or the way forward (dark). */
+const Pill: React.FC<{label: string; strong?: boolean; onPress: () => void}> = ({label, strong = false, onPress}) => {
   const colors = useThemeColors();
   return (
-    <View style={[gs.size36, gs.center, gs.rounded10, {backgroundColor: colors.iconContainer}]}>
-      <PrimaryText size={14} weight="bold" variant="number" allowFontScaling={false}>
-        {String(Number(day.slice(8, 10)))}
+    <Pressable
+      onPress={onPress}
+      accessibilityRole="button"
+      accessibilityLabel={label}
+      style={[
+        gs.rounded12,
+        gs.px14,
+        gs.center,
+        styles.pill,
+        {backgroundColor: strong ? colors.primaryText : colors.secondaryBackground},
+      ]}>
+      <PrimaryText size={13} weight="semibold" color={strong ? colors.buttonText : colors.primaryText}>
+        {label}
       </PrimaryText>
-    </View>
+    </Pressable>
   );
 };
 
 /**
- * What is coming up (3.0, plan P9; UX revamp v2). The screen answers "what
- * leaves my accounts before the month is out, and how much in all": the sum
- * still to pay, then whatever waits for the user (one shape for an amount
- * to enter and for entries missed), then the rest of the month by day. The
- * rules themselves are set once and rarely opened, so they fold away at the
- * bottom. Every way of making an entry here is a deliberate tap.
+ * What is coming up (3.0, plan P9; canvas 2026-11-21, board a-comingup):
+ * what is still to pay before the month is out, as a plan in no total; what
+ * waits for the user; each occurrence before the month's end (swipe right:
+ * Paid, left: Skip); and everything that repeats, grouped Money in, Spent,
+ * Moves. Every way of making an entry here is a deliberate tap or swipe.
  */
 export const RecurringScreen = () => {
   const {t} = useTranslation();
   const colors = useThemeColors();
   const formatAmount = useFormatAmount();
-  const {rules, behind, asks, addMissed, skipMissed, skipAsk} = useRecurring();
-  const {due, still, nextStart} = useCommitments(true);
-  const [showRules, setShowRules] = useState(false);
-  const today = todayIsoDay();
-  const tomorrow = shiftIsoDay(today, 1);
-  const whenOf = (day: string): string =>
-    day === today
-      ? t('recurring.whenToday')
-      : day === tomorrow
-        ? t('recurring.whenTomorrow')
-        : formatDisplayDate(day, 'dayMonth');
+  const {behind, asks, addMissed, skipMissed, skipAsk} = useRecurring();
+  const {still, nextStart} = useCommitments(true);
+  // A rule that comes several times before the month is out is one line with its sum ("Milk, 3 more times").
+  const folded = useMemo(() => foldByRule(still.items), [still.items]);
+  const coming = useComingUp(folded, true);
+  const {rules, rows, categoryOf, accountName} = coming;
+  const {paid, skip} = useComingUpActions();
+  const [showRules, setShowRules] = useState(true);
   const byTarget = useMemo(
-    () => new Map(SECTIONS.map(({target}) => [target, rules.filter(rule => rule.target === target)])),
+    () => new Map(GROUPS.map(({target}) => [target, rules.filter(rule => rule.target === target)])),
     [rules],
   );
-  const coming = useMemo(() => foldByRule(due), [due]);
+  const ruleById = useMemo(() => new Map(rules.map(rule => [rule.id, rule])), [rules]);
   const before = formatDisplayDate(nextStart, 'dayMonth');
   const waiting = behind.length + asks.length;
+
+  /** "Spent · Subscriptions · tomorrow · Jupiter", "Move to ICICI Coral · 24 Nov". */
+  const detailOf = (row: ComingUpRow<FoldedDue>): string => {
+    const when = row.due.more > 0 ? t('recurring.moreTimes', {when: row.when, count: row.due.more}) : row.when;
+    return (
+      row.due.target === 'transfer'
+        ? [row.toAccount ? t('recurring.moveTo', {account: row.toAccount}) : t(KIND_LABEL.transfer), when]
+        : [t(KIND_LABEL[row.due.target]), row.category?.name, when, row.account]
+    )
+      .filter(Boolean)
+      .join(' · ');
+  };
+
+  const amountOf = (row: ComingUpRow<FoldedDue>): string =>
+    row.due.sum === null ? t('recurring.variesShort') : formatAmount(row.due.sum);
 
   return (
     <PrimaryView colors={colors}>
@@ -106,56 +136,56 @@ export const RecurringScreen = () => {
             />
           </View>
         ) : (
-          <View style={[gs.py12, gs.px14, gs.rounded12, gs.mb15, {backgroundColor: colors.containerColor}]}>
-            <PrimaryText size={11} weight="medium" color={colors.secondaryText}>
+          <View style={[gs.py12, gs.px14, gs.rounded12, {backgroundColor: colors.containerColor}]}>
+            <PrimaryText size={11} color={colors.secondaryText} style={styles.small}>
               {still.items.length > 0
                 ? t('recurring.stillToPay', {date: before})
                 : t('recurring.nothingToPay', {date: before})}
             </PrimaryText>
             {still.items.length > 0 ? (
-              <Amount size={24} weight="bold">
+              <Amount size={24} weight="bold" style={styles.big}>
                 {formatAmount(still.total)}
               </Amount>
             ) : null}
             {still.varies.length > 0 ? (
-              <PrimaryText size={11} color={colors.secondaryText} style={gs.mt3}>
+              <PrimaryText size={11} color={colors.secondaryText} style={styles.small}>
                 {t('money.plusVaries', {titles: still.varies.join(', ')})}
               </PrimaryText>
             ) : null}
+            <PrimaryText size={11} color={colors.secondaryText} style={styles.small}>
+              {t('recurring.planNote')}
+            </PrimaryText>
           </View>
         )}
 
         {waiting > 0 ? (
-          <ListSection title={t('recurring.needsYou', {count: waiting})} tone="attention" style={gs.mb15}>
-            {asks.map(ask => (
-              <View key={`${ask.ruleId}:${ask.index}`}>
-                <ListRow
-                  icon="alert-circle"
-                  iconColor={colors.accentOrange}
-                  title={ask.title}
-                  subtitle={t('recurring.dueVaries', {date: formatDisplayDate(ask.day, 'dayMonth')})}
-                />
-                <View style={[gs.row, gs.gap10, gs.px14, gs.pb10]}>
-                  <View style={gs.flex1}>
-                    <PrimaryButton
-                      onPress={() => logRejection(skipAsk(ask))}
-                      colors={colors}
-                      buttonTitle={t('recurring.skip')}
-                      variant="outline"
-                      size="sm"
-                    />
-                  </View>
-                  <View style={gs.flex1}>
-                    <PrimaryButton
+          <ListSection title={t('recurring.needsYou', {count: waiting})} tone="attention" style={styles.section}>
+            {asks.map(ask => {
+              const rule = ruleById.get(ask.ruleId);
+              const due = t('recurring.dueOn', {date: formatDisplayDate(ask.day, 'dayMonth')});
+              const toAccount = rule ? accountName(rule.toAccountId) : '';
+              const detail = (
+                ask.target === 'transfer'
+                  ? [toAccount ? t('recurring.moveTo', {account: toAccount}) : t(KIND_LABEL.transfer), due]
+                  : [t(KIND_LABEL[ask.target]), rule ? categoryOf(rule.categoryId)?.name : '', due]
+              )
+                .concat(t('recurring.variesLower'))
+                .filter(Boolean)
+                .join(' · ');
+              return (
+                <View key={`${ask.ruleId}:${ask.index}`}>
+                  <ListRow tile={<DayTile day={ask.day} />} title={ask.title} subtitle={detail} />
+                  <View style={[gs.row, gs.gap8, gs.px14, styles.pills]}>
+                    <Pill label={t('recurring.skip')} onPress={() => logRejection(skipAsk(ask))} />
+                    <Pill
+                      label={t('recurring.confirm')}
+                      strong
                       onPress={() => navigate('ConfirmRecurringScreen', {ruleId: ask.ruleId, index: ask.index})}
-                      colors={colors}
-                      buttonTitle={t('recurring.confirm')}
-                      size="sm"
                     />
                   </View>
                 </View>
-              </View>
-            ))}
+              );
+            })}
             {behind.map(rule => (
               <View key={rule.ruleId}>
                 <ListRow
@@ -164,92 +194,80 @@ export const RecurringScreen = () => {
                   title={rule.title}
                   subtitle={t('recurring.missedLine', {count: rule.missed})}
                 />
-                <View style={[gs.row, gs.gap10, gs.px14, gs.pb10]}>
-                  <View style={gs.flex1}>
-                    <PrimaryButton
-                      onPress={() => logRejection(skipMissed(rule.ruleId))}
-                      colors={colors}
-                      buttonTitle={t('recurring.missedSkip')}
-                      variant="outline"
-                      size="sm"
-                    />
-                  </View>
-                  <View style={gs.flex1}>
-                    <PrimaryButton
-                      onPress={() => logRejection(addMissed(rule.ruleId))}
-                      colors={colors}
-                      buttonTitle={t('recurring.missedAdd')}
-                      size="sm"
-                    />
-                  </View>
+                <View style={[gs.row, gs.gap8, gs.px14, styles.pills]}>
+                  <Pill label={t('recurring.missedSkip')} onPress={() => logRejection(skipMissed(rule.ruleId))} />
+                  <Pill label={t('recurring.missedAdd')} strong onPress={() => logRejection(addMissed(rule.ruleId))} />
                 </View>
               </View>
             ))}
           </ListSection>
         ) : null}
 
-        <ListSection title={t('recurring.before', {date: before})} style={gs.mb15}>
-          {coming.map(item => {
-            const when = whenOf(item.day);
-            const amount =
-              item.sum === null
-                ? t('recurring.variesShort')
-                : item.target === 'income'
-                  ? `+${formatAmount(item.sum)}`
-                  : formatAmount(item.sum);
-            const subtitle = item.more > 0 ? t('recurring.moreTimes', {when, count: item.more}) : when;
-            return (
+        <ListSection
+          title={t('recurring.before', {date: before})}
+          trailing={rows.length > 0 ? formatAmount(still.total) : undefined}
+          style={styles.section}>
+          {rows.map(row => {
+            const amount = amountOf(row);
+            const detail = detailOf(row);
+            const line = (
               <ListRow
-                key={`${item.ruleId}:${item.index}`}
-                tile={<DayTile day={item.day} />}
-                title={item.title}
-                subtitle={subtitle}
-                amount={amount}
-                amountColor={
-                  item.sum === null
-                    ? colors.secondaryText
-                    : item.target === 'income'
-                      ? colors.accentGreen
-                      : colors.primaryText
-                }
-                onPress={() => navigate('RuleFormScreen', {ruleId: item.ruleId})}
+                tile={<DayTile day={row.due.day} />}
+                title={row.due.title}
+                subtitle={detail}
+                value={amount}
+                onPress={() => navigate('RuleFormScreen', {ruleId: row.due.ruleId})}
                 chevron={false}
-                accessibilityLabel={t('recurring.dueA11y', {title: item.title, when: subtitle, amount})}
+                accessibilityLabel={t('recurring.dueA11y', {title: row.due.title, when: detail, amount})}
               />
+            );
+            return row.actionable ? (
+              <SwipeableRow
+                key={`${row.due.ruleId}:${row.due.index}`}
+                rowKey={`${row.due.ruleId}:${row.due.index}`}
+                onEdit={() => logRejection(paid(row))}
+                onDelete={() => logRejection(skip(row))}
+                editLabel={t('recurring.paid')}
+                deleteLabel={t('recurring.skip')}
+                editIcon="check"
+                deleteIcon="x"
+                menuTitle={row.due.title}
+                accessibilityLabel={t('recurring.dueA11y', {title: row.due.title, when: detail, amount})}
+                colors={colors}>
+                {line}
+              </SwipeableRow>
+            ) : (
+              <View key={`${row.due.ruleId}:${row.due.index}`}>{line}</View>
             );
           })}
         </ListSection>
 
         {rules.length > 0 ? (
-          <View style={gs.mb15}>
+          <View>
             <TouchableOpacity
               onPress={() => setShowRules(shown => !shown)}
               accessibilityRole="button"
               accessibilityState={{expanded: showRules}}
-              style={[gs.minTouch, gs.row, gs.itemsCenter, gs.justifyStart, gs.gap6]}>
-              <PrimaryText size={12} weight="semibold" color={colors.secondaryText}>
-                {t('recurring.allRules')}
+              style={[gs.rowBetweenCenter, styles.toggle]}>
+              <PrimaryText size={14} weight="medium">
+                {t('recurring.allRulesCount', {total: rules.length})}
               </PrimaryText>
-              <PrimaryText size={12} weight="semibold" variant="number" color={colors.secondaryText}>
-                {String(rules.length)}
-              </PrimaryText>
-              <Icon name={showRules ? 'chevron-down' : 'chevron-right'} size={14} color={colors.secondaryText} />
+              <Icon name={showRules ? 'chevron-down' : 'chevron-right'} size={16} color={colors.primaryText} />
             </TouchableOpacity>
             {showRules
-              ? SECTIONS.map(({target, label}) => {
-                  const list = byTarget.get(target) ?? [];
-                  return (
-                    <ListSection key={target} title={t(label)} style={gs.mb12}>
-                      {list.map(rule => (
-                        <RuleRow
-                          key={rule.id}
-                          rule={rule}
-                          onPress={() => navigate('RuleFormScreen', {ruleId: rule.id})}
-                        />
-                      ))}
-                    </ListSection>
-                  );
-                })
+              ? GROUPS.map(({target, label}) => (
+                  <ListSection key={target} title={t(label)} style={styles.section}>
+                    {(byTarget.get(target) ?? []).map(rule => (
+                      <RuleRow
+                        key={rule.id}
+                        rule={rule}
+                        category={target === 'transfer' ? '' : (categoryOf(rule.categoryId)?.name ?? '')}
+                        toAccount={target === 'transfer' ? accountName(rule.toAccountId) : ''}
+                        onPress={() => navigate('RuleFormScreen', {ruleId: rule.id})}
+                      />
+                    ))}
+                  </ListSection>
+                ))
               : null}
           </View>
         ) : null}
@@ -257,3 +275,12 @@ export const RecurringScreen = () => {
     </PrimaryView>
   );
 };
+
+const styles = StyleSheet.create({
+  small: {lineHeight: 15},
+  big: {lineHeight: 32},
+  section: {marginTop: 20},
+  pills: {paddingBottom: 12},
+  pill: {height: 36},
+  toggle: {minHeight: 48, marginTop: 12},
+});

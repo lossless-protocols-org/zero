@@ -82,15 +82,25 @@ const parse = (text: string): unknown => {
 
 export type ChooseOutcome = 'chosen' | 'cancelled' | 'notOnDevice' | 'unavailable';
 
-/** Shows the system folder picker; on Android only a folder on the phone is accepted. */
+/**
+ * Shows the system folder picker; on Android only a folder on the phone is accepted. A folder
+ * that could not be kept (iOS says "failed"; Android's module rejects) and an answer that cannot
+ * be read throw, so the caller says setup failed rather than nothing (audit 2026-11-29).
+ */
 export const chooseBackupFolder = async (): Promise<ChooseOutcome> => {
   if (!NativeBackup) {
     return 'unavailable';
   }
   const result = z
-    .object({outcome: z.enum(['chosen', 'cancelled', 'notOnDevice'])})
+    .object({outcome: z.enum(['chosen', 'cancelled', 'notOnDevice', 'failed'])})
     .safeParse(parse(await NativeBackup.chooseFolder()));
-  return result.success ? result.data.outcome : 'cancelled';
+  if (!result.success) {
+    throw new Error('backup: the folder picker answer cannot be read');
+  }
+  if (result.data.outcome === 'failed') {
+    throw new Error('backup: the chosen folder could not be kept');
+  }
+  return result.data.outcome;
 };
 
 /** The chosen folder and how many backups are in it. A folder that cannot be read is 'lost'. */

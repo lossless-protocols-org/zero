@@ -20,11 +20,8 @@ export interface IncomeDraft {
   accountId: string;
 }
 
+// Nothing sets it since Check balance dropped "Record what's missing" (board a-count); kept until Add money in stops reading it.
 let incomeDraft: IncomeDraft | null = null;
-
-export const setIncomeDraft = (next: IncomeDraft): void => {
-  incomeDraft = next;
-};
 
 /** Returns the waiting income draft and clears it. */
 export const takeIncomeDraft = (): IncomeDraft | null => {

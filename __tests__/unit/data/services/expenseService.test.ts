@@ -2,6 +2,7 @@
  * M22 (v2.7.1): expense reads, tested on a real (LokiJS) database instead of
  * the service's source text.
  */
+import {defaultAccountId} from '../../../../src/data/database/defaultAccount';
 import {database} from '../../../../src/data/database/database';
 import * as services from '../../../harness/services';
 import {Query} from '@nozbe/watermelondb';
@@ -56,6 +57,8 @@ it('month, day and category reads return plain rows with exactly the ExpenseWith
     category: {id: categoryId, name: 'Food', icon: 'pizza', color: '#654321'},
     // 3.0 (P9): entered by hand, so no rule.
     recurringId: null,
+    // Paid from the default account (schema v5), for the row's "Category · Account" line.
+    accountId: defaultAccountId('u1'),
   };
   for (const rows of [
     await services.getAllExpensesByMonth('u1', periodFor('2026-10')),
@@ -79,4 +82,56 @@ it('reads the month without hydrating a Model per expense (the 2.7.1 gate: ≤ 1
   const hydratedTables = fetch.mock.contexts.map(query => (query as {collection: {table: string}}).collection.table); // `this` of Query#fetch
   expect(hydratedTables).not.toContain('expenses');
   fetch.mockRestore();
+});
+
+/**
+ * Audit 2026-11-29 §7a (V2 §19 G13): the form never offers a day after today
+ * (DatePicker maxDate = now, a day picker: any time today is fine), but the
+ * service took a future or malformed date from any caller. The same rule now
+ * holds in the service. Today's day is worked out here by hand, not with the
+ * service's own helper.
+ */
+describe('createExpense refuses a date the form would not give', () => {
+  const pad = (n: number) => String(n).padStart(2, '0');
+  const localDay = (shiftDays: number): string => {
+    const d = new Date();
+    d.setDate(d.getDate() + shiftDays);
+    return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+  };
+  const make = async (date: string) => {
+    const categoryId = await services.createCategory('Food', 'u1', 'pizza', '#654321', 'expense');
+    return services.createExpense('u1', 'Lunch', 12, '', categoryId, date);
+  };
+
+  it.each([
+    ['tomorrow', () => `${localDay(1)}T00:00:01`],
+    ['next year', () => `${localDay(366)}T09:00:00`],
+  ])('refuses a day after today (%s), and stores nothing', async (_name, date) => {
+    await expect(make(date())).rejects.toMatchObject({rule: 'dateInFuture'});
+    expect(await database.get('expenses').query().fetchCount()).toBe(0);
+  });
+
+  it.each([
+    ['not a date', 'soon'],
+    ['empty', ''],
+    ['day 30 of February', '2026-02-30T10:00:00'],
+    ['hour 24', '2026-10-05T24:00:00'],
+    ['a UTC instant', '2026-10-05T10:00:00.000Z'],
+  ])('refuses a malformed date (%s)', async (_name, date) => {
+    await expect(make(date)).rejects.toMatchObject({rule: 'dateMalformed'});
+    expect(await database.get('expenses').query().fetchCount()).toBe(0);
+  });
+
+  it('takes any time today, as the form does, and a past day', async () => {
+    await make(`${localDay(0)}T23:59:59`);
+    await services.createExpense(
+      'u1',
+      'Old',
+      5,
+      '',
+      (await services.getAllCategoriesByUserId('u1', 'expense'))[0]?.id ?? '',
+      '2020-02-29T08:00:00',
+    );
+    expect(await database.get('expenses').query().fetchCount()).toBe(2);
+  });
 });

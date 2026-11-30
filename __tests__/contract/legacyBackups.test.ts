@@ -229,7 +229,8 @@ describe('every backup ever written restores into the current schema unchanged',
       incomeTotals(incomes.map(i => ({name: String(nameById.get(i.category_id)), amount: Number(i.amount)}))),
     ).toEqual(incomeTotals(fileIncomes.map(i => ({name: i.category.name, amount: i.amount}))));
 
-    // v6 positions: as many as the file holds, to the paisa, and debts on the account they name.
+    // v6 positions: as many as the file holds, to the paisa, and debts on the account they name;
+    // one naming none (every file before v6) is stored on the default, as any debt write is (H1).
     // A transfer from an account to itself moves nothing and is left out (and said so).
     const fileTransfers = (raw.data.transfers ?? []).filter(t => t.fromAccount !== t.toAccount);
     const fileCheckpoints = raw.data.checkpoints ?? [];
@@ -240,7 +241,7 @@ describe('every backup ever written restores into the current schema unchanged',
       fileCheckpoints.map(c => toMoneyUnits(c.balance)).sort(),
     );
     expect(debts.map(d => (d.account_id ? String(accountNameById.get(d.account_id)) : null)).sort()).toEqual(
-      raw.data.debts.map(d => d.account ?? null).sort(),
+      raw.data.debts.map(d => d.account ?? defaultName).sort(),
     );
 
     // The current format is a fixed point: export → restore → export is identical.

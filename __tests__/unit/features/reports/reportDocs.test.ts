@@ -47,10 +47,25 @@ const words: ReportWords = {
   noEntries: 'No entries in these days.',
   month: 'Month',
   whatStoodOut: 'What stood out',
+  budgetBillsLine: amount => `${amount} held for bills still due.`,
+  underOnePercent: '<1%',
 };
 const format = {
+  // The hyphen a number formatter gives a negative: a document must never show it (it shows −).
   money: (amount: number) => `${amount < 0 ? '-' : ''}₹${Math.abs(amount).toLocaleString('en-IN')}`,
   day: (date: string) => date.slice(5, 10),
+  percent: (percent: number) => `${percent}%`,
+};
+/** The budget line's figures as the screen's meter has them (domain/budgetMath budgetStatus). */
+const budgetOf = (amount: number, spent: number, billsStillDue = 0) => {
+  const balance = amount - spent;
+  return {
+    amount,
+    exceeded: balance < 0,
+    over: Math.max(-balance, 0),
+    free: Math.max(balance - billsStillDue, 0),
+    billsStillDue,
+  };
 };
 const food = {id: 'c_food', name: 'Food'};
 const shoes = {id: 'c_shoes', name: 'Shoes'};
@@ -67,7 +82,7 @@ const november: SpendingReportInput = {
   ],
   refunds: [{title: 'Boots', amount: 1500, date: '2026-11-20T11:00:00', category: shoes}],
   received: 50_000,
-  budget: 5000,
+  budget: budgetOf(5000, 5560.3),
   categoryName: name => name,
 };
 
@@ -124,7 +139,7 @@ describe('a spending report', () => {
       ['11-07', 'Chai', 'Food', '₹0.1'],
       ['11-08', 'Groceries', 'Food', '₹3,000'],
       ['11-10', 'Boots', 'Shoes', '₹4,000'],
-      ['11-20', 'Refund: Boots', 'Shoes', '-₹1,500'],
+      ['11-20', 'Refund: Boots', 'Shoes', '−₹1,500'],
       ['11-20', 'Parking', 'Uncategorised', '₹60'],
       ['12-06', 'Chai', 'Food', '₹0.2'],
     ]);
@@ -150,8 +165,78 @@ describe('a spending report', () => {
   });
 
   it('under budget says what is left', () => {
-    const under = spendingReportDoc({...november, budget: 6000}, words, format);
+    const under = spendingReportDoc({...november, budget: budgetOf(6000, 5560.3)}, words, format);
     expect(block(under, 'text', 1).text).toBe('Budget: ₹6,000. ₹439.7 left.');
+  });
+
+  it('with bills still due, says what the screen says: free after the bills, and what they hold (audit low)', () => {
+    // Budget 8,000, spent 5,560.3, bills 1,200 still due: 2,439.7 left on paper, 1,239.7 free.
+    const withBills = spendingReportDoc({...november, budget: budgetOf(8000, 5560.3, 1200)}, words, format);
+    expect(block(withBills, 'text', 1).text).toBe('Budget: ₹8,000. ₹1,239.7 left.');
+    expect(block(withBills, 'text', 2).text).toBe('₹1,200 held for bills still due.');
+  });
+
+  it('shares are of the positive slices, as on the screen: never above 100% (M10)', () => {
+    // Food 1,000 spent; Clothes 300 spent and 500 back, so −200. Net spent is 800:
+    // dividing by it made Food "125%". The screen divides by the wedges, 1,000.
+    const clothes = {id: 'c_clothes', name: 'Clothes'};
+    const shares = spendingReportDoc(
+      {
+        ...november,
+        expenses: [
+          {title: 'Rice', amount: 1000, date: '2026-11-08T10:00:00', category: food},
+          {title: 'Shirt', amount: 300, date: '2026-11-09T10:00:00', category: clothes},
+        ],
+        refunds: [{title: 'Shirt', amount: 500, date: '2026-11-10T10:00:00', category: clothes}],
+      },
+      words,
+      format,
+    );
+    expect(block(shares, 'table', 0).rows).toEqual([
+      ['Food', '₹1,000', '100%'],
+      ['Clothes', '−₹200', ''],
+    ]);
+    expect(block(shares, 'table', 0).total).toEqual(['Total', '₹800', '']);
+  });
+
+  it('a share under one percent reads "<1%", never "0%" (M10)', () => {
+    const shares = spendingReportDoc(
+      {
+        ...november,
+        expenses: [
+          {title: 'Rent', amount: 1000, date: '2026-11-08T10:00:00', category: food},
+          {title: 'Gum', amount: 4, date: '2026-11-09T10:00:00', category: shoes},
+        ],
+        refunds: [],
+      },
+      words,
+      format,
+    );
+    expect(block(shares, 'table', 0).rows).toEqual([
+      ['Food', '₹1,000', '100%'],
+      ['Shoes', '₹4', '<1%'],
+    ]);
+  });
+
+  it('a period with more back than spent writes its total and average with the minus sign (audit low)', () => {
+    const back = spendingReportDoc(
+      {
+        ...november,
+        expenses: [{title: 'Boots', amount: 1000, date: '2026-11-08T10:00:00', category: shoes}],
+        refunds: [{title: 'Boots', amount: 1300, date: '2026-11-10T10:00:00', category: shoes}],
+        days: 10,
+        received: 0,
+        budget: null,
+      },
+      words,
+      format,
+    );
+    expect(block(back, 'stats').items).toEqual([
+      {label: 'Spent', value: '−₹300'},
+      {label: 'Avg/day', value: '−₹30'},
+    ]);
+    expect(block(back, 'table', 0).total).toEqual(['Total', '−₹300', '']);
+    expect(JSON.stringify(back)).not.toContain('-₹');
   });
 
   it('a category whose refunds outweigh its spending has no bar and no share, and is listed last', () => {
@@ -160,7 +245,7 @@ describe('a spending report', () => {
       words,
       format,
     );
-    expect(block(back, 'table', 0).rows.at(-1)).toEqual(['Shoes', '-₹500', '']);
+    expect(block(back, 'table', 0).rows.at(-1)).toEqual(['Shoes', '−₹500', '']);
     expect(block(back, 'bars').rows.map(row => row.label)).toEqual(['Food', 'Uncategorised']);
   });
 
@@ -224,7 +309,8 @@ describe('a trends report', () => {
     ]);
     const months = block(doc, 'table', 0);
     expect(months.rows.map(row => row[0])).toEqual(['Sep 2026', 'Oct 2026', 'Nov 2026']);
-    expect(months.rows[2]).toEqual(['Nov 2026', '₹500', '₹0', '-₹500']);
+    // REP-4: below zero with the minus sign (U+2212), as the screen writes it.
+    expect(months.rows[2]).toEqual(['Nov 2026', '₹500', '₹0', '−₹500']);
     expect(months.total).toEqual(['Total', '₹3,500.3', '₹10,000', '₹6,499.7']);
     expect(block(doc, 'bars').rows.map(row => row.fraction)).toEqual([1000.1 / 2000.2, 1, 500 / 2000.2]);
   });
@@ -254,6 +340,8 @@ it('pins the documents the Android and iOS renderers draw (contracts/report-doc.
   const long: SpendingReportInput = {
     ...november,
     periodLabel: 'November 2026',
+    // 140 entries of 100 + i (23,730) less the 1,500 back: 22,230 spent.
+    budget: budgetOf(5000, 22230),
     expenses: Array.from({length: 140}, (_, i) => ({
       title: i % 9 === 0 ? `A long title that has to wrap inside its column, entry number ${i}` : `Entry ${i}`,
       amount: 100 + i,
@@ -275,6 +363,7 @@ it('pins the documents the Android and iOS renderers draw (contracts/report-doc.
           {title: 'किराना', amount: 250, date: '2026-11-09T10:00:00', category: {id: 'c_food', name: 'طعام'}},
         ],
         refunds: [],
+        budget: budgetOf(5000, 3250),
       },
       {...words, direction: 'rtl', spendingTitle: 'تقرير الإنفاق'},
       format,

@@ -7,18 +7,19 @@ import {Transfer} from '../database/models/Transfer';
 import {Account} from '../database/models/Account';
 import {Category} from '../database/models/Category';
 import {assertUserId} from './assertUserId';
+import {assertExpenseEditKeepsRefunds} from './refundService';
 import {dayDateClauses} from './expenseDateRange';
 import {toCategoryKind} from './categoryKind';
-import {isOwedType, toAccountType} from '../../domain/accounts';
+import {canTakeExpense, isOwedType, toAccountType} from '../../domain/accounts';
 import {isSpendable} from '../../domain/commitments';
 import {isCalendarDay, shiftIsoDay} from '../../domain/dates';
 import {MAX_AMOUNT, MAX_TEXT} from '../../domain/limits';
 import {toMoneyUnits} from '../../domain/money';
 import {
   CADENCES,
-  MAX_DUE_PER_RUN,
   MAX_INTERVAL,
   RULE_TARGETS,
+  compareDays,
   dueIndexes,
   firstIndexOnOrAfter,
   nextRunOf,
@@ -154,6 +155,12 @@ const categoryUsable = (refs: Refs, categoryId: string, kind: 'expense' | 'incom
 const accountUsable = (refs: Refs, accountId: string | null): boolean =>
   accountId !== null && refs.accounts.get(accountId)?.accountStatus === true;
 
+/** An expense rule names an account an expense may, as the expense service checks (domain/accounts.canTakeExpense). */
+const accountPays = (refs: Refs, accountId: string): boolean => {
+  const account = refs.accounts.get(accountId);
+  return account !== undefined && canTakeExpense(toAccountType(account.type));
+};
+
 /** Where a rule stands now. A rule whose references went away waits for the user (never repaired). */
 const statusOf = (rule: RecurringRule, refs: Refs): RuleStatus => {
   if (rule.nextRun === null) {
@@ -239,20 +246,43 @@ const assertRuleFields = async (userId: string, fields: RuleFields, current?: Ru
   if (changed('accountId') && !accountUsable(refs, fields.accountId)) {
     throw new RecurringRuleError('notAnAccount');
   }
+  if (
+    fields.target === 'expense' &&
+    (changed('accountId') || changed('target')) &&
+    !accountPays(refs, fields.accountId)
+  ) {
+    throw new RecurringRuleError('notAnAccount');
+  }
 };
 
 /**
  * Adds a rule. It starts at its first occurrence on or after `today`: a rule
  * dated in the past never makes entries for days before it was set up.
+ * Given `makeDueThrough`, the occurrences due by then are made with it, in
+ * the same batch, as "Add them" would (catchUp): an add form's repeating
+ * entry. One batch, so a save that fails leaves no rule behind to be made
+ * twice by a second try.
  */
-export const createRule = async (userId: string, fields: RuleFields, today: IsoDay): Promise<string> => {
+export const createRule = async (
+  userId: string,
+  fields: RuleFields,
+  today: IsoDay,
+  options: {makeDueThrough?: IsoDay} = {},
+): Promise<string> => {
   assertUserId(userId, 'recurring rule');
   let id = '';
   await database.write(async () => {
     await assertRuleFields(userId, fields);
     const recurrence = recurrenceOf(fields);
-    const nextIndex = firstIndexOnOrAfter(recurrence, 0, today);
-    const rule = await database.get<RecurringRule>('recurring_rules').create(r => {
+    const firstIndex = firstIndexOnOrAfter(recurrence, 0, today);
+    // A rule whose amount varies makes nothing by itself, as catchUp refuses it.
+    const due =
+      options.makeDueThrough !== undefined && fields.amount !== null
+        ? dueIndexes(recurrence, firstIndex, options.makeDueThrough, MAX_CATCH_UP)
+        : [];
+    const last = due[due.length - 1];
+    const nextIndex = last === undefined ? firstIndex : last + 1;
+    const rule = database.get<RecurringRule>('recurring_rules').prepareCreate(r => {
       r.userId = userId;
       r.target = fields.target;
       r.title = fields.title.trim();
@@ -269,6 +299,8 @@ export const createRule = async (userId: string, fields: RuleFields, today: IsoD
       r.remindDaysBefore = fields.remindDaysBefore;
       r.ruleStatus = true;
     });
+    const amount = fields.amount ?? 0; // never 0 here: `due` is empty when the amount varies
+    await database.batch([rule, ...due.map(index => prepareRow(rule, occurrence(recurrence, index), amount))]);
     id = rule.id;
   });
   return id;
@@ -276,12 +308,87 @@ export const createRule = async (userId: string, fields: RuleFields, today: IsoD
 
 const SCHEDULE_KEYS: ReadonlyArray<keyof RuleFields> = ['cadence', 'interval', 'startDate'];
 
+/** The day a made row stands on: an expense's date carries a time, money in's and a transfer's do not. */
+const dayOfRow = (row: Expense | Income | Transfer): string => row.date.slice(0, 10);
+
+/**
+ * The rows the rule made on or after the day of `fromEntryId` (an entry the
+ * rule made), prepared to take the rule's new title, category, account(s) and
+ * amount. Owner decision (REC-1, 2026-11-23): editing "the recurring entry"
+ * from an entry changes that entry and the ones after it; earlier ones keep
+ * what they were made with. A new kind (target) cannot reach rows of the old
+ * kind, and a new "varies" leaves each row's amount as it is.
+ */
+const prepareMadeRowsFollow = async (
+  ruleId: string,
+  fromEntryId: string,
+  current: RuleFields,
+  patch: Partial<RuleFields>,
+): Promise<Model[]> => {
+  if (patch.target !== undefined && patch.target !== current.target) {
+    return [];
+  }
+  // madeFrom reads the three tables a rule writes to: each row is one of them.
+  const rows = (await madeFrom(ruleId)) as Array<Expense | Income | Transfer>;
+  const tapped = rows.find(row => row.id === fromEntryId);
+  if (!tapped) {
+    return [];
+  }
+  const fromDay = dayOfRow(tapped);
+  const title = patch.title?.trim();
+  const amount = typeof patch.amount === 'number' ? patch.amount : undefined;
+  const following = rows.filter(row => dayOfRow(row) >= fromDay);
+  const prepared: Model[] = [];
+  for (const row of following) {
+    if (row instanceof Expense) {
+      if (amount !== undefined) {
+        // An expense may not drop below what was already refunded on it.
+        await assertExpenseEditKeepsRefunds(row.id, {amount, date: row.date});
+      }
+      prepared.push(
+        row.prepareUpdate(e => {
+          if (title !== undefined) e.title = title;
+          if (patch.categoryId !== undefined) e.categoryId = patch.categoryId;
+          if (patch.accountId !== undefined) e.accountId = patch.accountId;
+          if (amount !== undefined) e.amount = amount;
+        }),
+      );
+    } else if (row instanceof Income) {
+      prepared.push(
+        row.prepareUpdate(i => {
+          if (title !== undefined) i.note = title;
+          if (patch.categoryId !== undefined) i.categoryId = patch.categoryId;
+          if (patch.accountId !== undefined) i.accountId = patch.accountId;
+          if (amount !== undefined) i.amount = amount;
+        }),
+      );
+    } else {
+      prepared.push(
+        row.prepareUpdate(t => {
+          if (title !== undefined) t.note = title;
+          if (patch.accountId !== undefined) t.fromAccountId = patch.accountId;
+          if (patch.toAccountId !== undefined && patch.toAccountId !== null) t.toAccountId = patch.toAccountId;
+          if (amount !== undefined) t.amount = amount;
+        }),
+      );
+    }
+  }
+  return prepared;
+};
+
 /**
  * Changes the fields given and no other (law L6). A new schedule (cadence,
  * interval, first day) starts again from `today`; a new end date only moves
- * where the rule stops.
+ * where the rule stops. Given `fromEntryId` (the rule-made entry the edit
+ * was opened from), that entry and the ones the rule made after it change
+ * with the rule, in the same batch.
  */
-export const updateRule = async (ruleId: string, patch: Partial<RuleFields>, today: IsoDay): Promise<void> => {
+export const updateRule = async (
+  ruleId: string,
+  patch: Partial<RuleFields>,
+  today: IsoDay,
+  options: {fromEntryId?: string} = {},
+): Promise<void> => {
   await database.write(async () => {
     const rule = await database.get<RecurringRule>('recurring_rules').find(ruleId);
     const current = fieldsOf(rule);
@@ -289,9 +396,16 @@ export const updateRule = async (ruleId: string, patch: Partial<RuleFields>, tod
     await assertRuleFields(rule.userId, next, current);
     const reschedule = SCHEDULE_KEYS.some(key => patch[key] !== undefined && patch[key] !== current[key]);
     const recurrence = recurrenceOf(next);
-    const nextIndex = reschedule ? firstIndexOnOrAfter(recurrence, 0, today) : rule.nextIndex;
+    // The old schedule's last handled day (made, Paid early or skipped) is not made again under the
+    // new one: it starts from today, or from the day after that one when it is today or later.
+    const handled = rule.nextIndex > 0 ? occurrence(recurrenceOf(current), rule.nextIndex - 1) : null;
+    const from = handled !== null && compareDays(handled, today) >= 0 ? shiftIsoDay(handled, 1) : today;
+    const nextIndex = reschedule ? firstIndexOnOrAfter(recurrence, 0, from) : rule.nextIndex;
     const nextRun = nextRunOf(recurrence, nextIndex);
-    await rule.update(r => {
+    const following = options.fromEntryId
+      ? await prepareMadeRowsFollow(ruleId, options.fromEntryId, current, patch)
+      : [];
+    const updatedRule = rule.prepareUpdate(r => {
       if (patch.target !== undefined) r.target = patch.target;
       if (patch.title !== undefined) r.title = patch.title.trim();
       if (patch.categoryId !== undefined) r.categoryId = patch.categoryId;
@@ -306,6 +420,7 @@ export const updateRule = async (ruleId: string, patch: Partial<RuleFields>, tod
       if (reschedule) r.nextIndex = nextIndex;
       if (reschedule || patch.endDate !== undefined) r.nextRun = nextRun;
     });
+    await database.batch([updatedRule, ...following]);
   });
 };
 
@@ -395,10 +510,14 @@ const alreadyMade = async (rule: RecurringRule, day: string): Promise<boolean> =
 };
 
 /** The row an occurrence makes, prepared for the caller's batch; null when it is already there. */
-const prepareOccurrence = async (rule: RecurringRule, day: IsoDay, amount: number): Promise<Model | null> => {
-  if (await alreadyMade(rule, day)) {
-    return null;
-  }
+const prepareOccurrence = async (rule: RecurringRule, day: IsoDay, amount: number): Promise<Model | null> =>
+  (await alreadyMade(rule, day)) ? null : prepareRow(rule, day, amount);
+
+/**
+ * A row of the rule, linked to it, on `day`. An expense carries a time of
+ * day: `expenseTime` when given, else the morning of its day.
+ */
+const prepareRow = (rule: RecurringRule, day: IsoDay, amount: number, expenseTime = '09:00:00'): Model => {
   switch (toRuleTarget(rule.target)) {
     case 'expense':
       return database.get<Expense>('expenses').prepareCreate(e => {
@@ -407,8 +526,7 @@ const prepareOccurrence = async (rule: RecurringRule, day: IsoDay, amount: numbe
         e.amount = amount;
         e.description = '';
         e.categoryId = rule.categoryId;
-        // Expenses carry a time of day; a made one is placed in the morning of its day.
-        e.date = `${day}T09:00:00`;
+        e.date = `${day}T${expenseTime}`;
         e.accountId = rule.accountId;
         e.recurringId = rule.id;
       });
@@ -458,7 +576,7 @@ export interface DueAsk {
 export interface RuleBehind {
   ruleId: string;
   title: string;
-  /** How many are due, counted no further than MAX_DUE_PER_RUN + 1. */
+  /** How many are due, counted no further than MAX_CATCH_UP: exactly what "Add them" (catchUp) makes. */
   missed: number;
 }
 
@@ -468,6 +586,12 @@ export interface MaterialiseResult {
   behind: RuleBehind[];
   asks: DueAsk[];
 }
+
+/**
+ * The most a user's "add the missed entries" makes for one rule at once, and so the most a
+ * "missed" count says: years of a daily rule is a typo. Past it, the rest is asked about again.
+ */
+const MAX_CATCH_UP = 400;
 
 const dueRulesOf = (userId: string, today: string): Promise<RecurringRule[]> =>
   database
@@ -492,7 +616,8 @@ export const materialiseDue = async (userId: string, today: IsoDay): Promise<Mat
         continue;
       }
       const recurrence = recurrenceOf(fieldsOf(rule));
-      const due = dueIndexes(recurrence, rule.nextIndex, today, MAX_DUE_PER_RUN + 1);
+      // Counted as far as catchUp would make them, so "40 missed" adds 40 (audit M13).
+      const due = dueIndexes(recurrence, rule.nextIndex, today, MAX_CATCH_UP);
       const [index] = due;
       if (index === undefined) {
         continue;
@@ -526,9 +651,6 @@ export const materialiseDue = async (userId: string, today: IsoDay): Promise<Mat
   });
   return result;
 };
-
-/** The most a user's "add the missed entries" makes for one rule at once: years of a daily rule is a typo. */
-const MAX_CATCH_UP = 400;
 
 /**
  * "Add the missed entries": makes every due occurrence of a rule behind, in
@@ -596,6 +718,26 @@ export const confirmOccurrence = async (ruleId: string, index: number, amount: n
     const recurrence = recurrenceOf(fieldsOf(rule));
     const row = await prepareOccurrence(rule, occurrence(recurrence, index), amount);
     await database.batch([...(row ? [row] : []), prepareAdvance(rule, index)]);
+  });
+};
+
+/**
+ * "Paid" on a Coming up row: the occurrence the rule is waiting on is
+ * recorded now, on `today` (an expense at `time`), linked to the rule like
+ * any row it makes, and the rule moves past it, in one batch (REC-2).
+ * Refuses a stale occurrence, a "varies" one (it needs an amount) and a rule
+ * that is not active, as the materialiser would.
+ */
+export const payOccurrence = async (ruleId: string, index: number, today: IsoDay, time: string): Promise<void> => {
+  await database.write(async () => {
+    const rule = await database.get<RecurringRule>('recurring_rules').find(ruleId);
+    if (rule.nextIndex !== index || rule.amount === null) {
+      throw new RecurringRuleError('notWaiting');
+    }
+    if (statusOf(rule, await refsOf(rule.userId)) !== 'active') {
+      throw new RecurringRuleError('notWaiting');
+    }
+    await database.batch([prepareRow(rule, today, rule.amount, time), prepareAdvance(rule, index)]);
   });
 };
 
@@ -681,7 +823,7 @@ export const getUpcoming = async (userId: string, fromDay: IsoDay, days: number)
     const paysDebt = paysDownDebt(rule, refs);
     for (let index = firstIndexOnOrAfter(recurrence, rule.nextIndex, fromDay); ; index++) {
       const day = nextRunOf(recurrence, index);
-      if (day === null || day > until) {
+      if (day === null || compareDays(day, until) > 0) {
         break;
       }
       upcoming.push({

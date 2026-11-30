@@ -1,0 +1,31 @@
+# Fresh app, then restore qa-b-missed.json (small fixture + rule "QA Paper", monthly on the
+# 15th, four months back, never run). Run push-fixtures.sh first.
+#
+# IOS-1 (fixed): with Pro on, the restore summary is taller than the screen; the page
+# now scrolls, so the flow scrolls to Continue and taps it. No relaunch workaround.
+appId: com.anotherwhy.zero
+---
+- launchApp:
+    clearState: true
+- tapOn: 'Get Started'
+- tapOn: 'I have a backup'
+- tapOn: 'Upload your file.*'
+- tapOn: 'Browse'
+- tapOn: 'Browse' # a second tap pops the picker back to Locations
+- tapOn: 'On My iPhone'
+- waitForAnimationToEnd
+- tapOn:
+    point: '201,260' # the second file's icon (qa-b-missed.json)
+- extendedWaitUntil:
+    visible: '.*Sync complete'
+    timeout: 30000
+- assertVisible: 'Repeating entries'
+- scrollUntilVisible:
+    element:
+      text: 'Continue'
+    direction: DOWN
+- tapOn: 'Continue'
+- waitForAnimationToEnd
+- extendedWaitUntil:
+    visible: '.*Some recurring entries came due while zero was not open.*'
+    timeout: 30000

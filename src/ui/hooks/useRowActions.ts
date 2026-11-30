@@ -13,7 +13,8 @@ export interface RowExtraAction {
   /** Stable id, also the accessibility action name. */
   name: string;
   label: string;
-  icon: IconName;
+  /** Left out: a plain row in the menu (Move up, Move down). */
+  icon?: IconName;
   onPress: () => void;
 }
 
@@ -23,6 +24,8 @@ interface RowActionsInput {
   editLabel?: string;
   deleteLabel?: string;
   menuTitle?: string;
+  /** One line under the long-press menu's actions. */
+  menuNote?: string;
   extraActions?: readonly RowExtraAction[];
 }
 
@@ -31,7 +34,15 @@ interface RowActionsInput {
  * besides a swipe to do it: screen-reader actions on the row, and the
  * long-press menu (SwipeableRow).
  */
-export const useRowActions = ({onEdit, onDelete, editLabel, deleteLabel, menuTitle, extraActions}: RowActionsInput) => {
+export const useRowActions = ({
+  onEdit,
+  onDelete,
+  editLabel,
+  deleteLabel,
+  menuTitle,
+  menuNote,
+  extraActions,
+}: RowActionsInput) => {
   const {t} = useTranslation();
 
   /**
@@ -86,9 +97,10 @@ export const useRowActions = ({onEdit, onDelete, editLabel, deleteLabel, menuTit
         onEdit,
         onDelete,
         extraActions,
+        note: menuNote,
       },
     });
-  }, [onEdit, onDelete, extraActions, menuTitle, editLabel, deleteLabel, t]);
+  }, [onEdit, onDelete, extraActions, menuTitle, menuNote, editLabel, deleteLabel, t]);
 
   return {accessibilityActions, onAccessibilityAction: handleAccessibilityAction, openMenu};
 };

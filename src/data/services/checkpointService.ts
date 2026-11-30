@@ -1,11 +1,12 @@
+import {Q} from '@nozbe/watermelondb';
 import {database} from '../database/database';
 import {Checkpoint} from '../database/models/Checkpoint';
 import {assertUserId} from './assertUserId';
-import {isUsersAccount} from './accountService';
-import {getAccountBalance} from './netWorthService';
+import {getAccountById, isUsersAccount} from './accountService';
+import {getAccountBalance, getAccountCounts, getAccountPeriod} from './netWorthService';
 import {checkpointKindFor} from '../../domain/accounts';
 import {fromMoneyUnits, toMoneyUnits} from '../../domain/money';
-import {isCalendarDay} from '../../domain/dates';
+import {isCalendarDay, shiftIsoDay} from '../../domain/dates';
 import {MAX_AMOUNT, MAX_TEXT} from '../../domain/limits';
 import type {CheckpointKind, IsoDay} from '../../domain/types';
 
@@ -139,16 +140,37 @@ export const deleteCheckpoint = async (checkpointId: string): Promise<void> => {
   });
 };
 
-/** What reconciling would record: the balance the rows give on the day, and how far the typed balance is from it. */
+/**
+ * What reconciling would record (thesis Rule 3): the count's own gap, the
+ * counted balance less `derived`, the balance the entries give at the end of
+ * the day leaving out the day's other counts (this one sets them aside, and
+ * a count set aside has no gap). A count with no standing count before it on
+ * an account with an "as of" count becomes the starting count: its gap is
+ * Opening's, so it records none (`starting`), `derived` is the balance the
+ * record gives that day, and a later count finds the difference.
+ */
 export interface CheckpointPreview {
   derived: number;
   gap: number;
+  /** Set only when the count becomes the account's starting count. */
+  starting?: true;
 }
 
 const previewIn = async (userId: string, accountId: string, balance: number, date: IsoDay) => {
+  // First: it throws when the account is not the user's.
   const account = await getAccountBalance(userId, accountId, date);
-  const derived = account.balance;
-  return {type: account.type, derived, gap: fromMoneyUnits(toMoneyUnits(balance) - toMoneyUnits(derived))};
+  const opensOn = (await getAccountById(accountId))?.openingDate ?? null;
+  if (opensOn !== null && opensOn >= date && !(await getAccountCounts(userId, accountId)).some(c => c.date < date)) {
+    return {type: account.type, derived: account.balance, gap: 0, starting: true as const};
+  }
+  // The day's own change less the gaps of its counts: the balance its entries give at the end of it.
+  const day = await getAccountPeriod(userId, accountId, shiftIsoDay(date, -1), date);
+  const fromEntries = toMoneyUnits(day.end) - toMoneyUnits(day.adjustments) - toMoneyUnits(day.revaluations);
+  return {
+    type: account.type,
+    derived: fromMoneyUnits(fromEntries),
+    gap: fromMoneyUnits(toMoneyUnits(balance) - fromEntries),
+  };
 };
 
 /** The balance zero works out for the end of `date`, and the gap to `balance` (positive: more than zero thought). */
@@ -158,8 +180,8 @@ export const previewCheckpoint = async (
   balance: number,
   date: IsoDay,
 ): Promise<CheckpointPreview> => {
-  const {derived, gap} = await previewIn(userId, accountId, balance, date);
-  return {derived, gap};
+  const {derived, gap, starting} = await previewIn(userId, accountId, balance, date);
+  return starting ? {derived, gap, starting} : {derived, gap};
 };
 
 /**
@@ -182,7 +204,19 @@ export const acceptCheckpoint = async (
     const {type, gap} = await previewIn(userId, input.accountId, input.balance, input.date);
     const fields = {...input, gap, kind: checkpointKindFor(type)};
     await assertCheckpointFields(userId, fields);
+    // Of two counts on one day the one made last stands (thesis "Count", R9), read from created_at.
+    // Two saves within one millisecond would tie and leave the order to the random ids, so a new
+    // count is stamped after every count already on its day.
+    const sameDay = await database
+      .get<Checkpoint>('checkpoints')
+      .query(Q.where('account_id', fields.accountId), Q.where('date', fields.date))
+      .fetch();
+    const latestThatDay = Math.max(-Infinity, ...sameDay.map(c => c.createdAt.getTime()));
     const checkpoint = await database.get<Checkpoint>('checkpoints').create(c => {
+      // WatermelonDB stamps created_at before the builder runs; `@readonly` guards the property, not the raw column.
+      if (c.createdAt.getTime() <= latestThatDay) {
+        c._setRaw('created_at', latestThatDay + 1);
+      }
       c.userId = userId;
       c.accountId = fields.accountId;
       c.balance = fields.balance;

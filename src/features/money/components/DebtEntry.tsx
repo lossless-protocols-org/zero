@@ -9,7 +9,6 @@ import {FormScroll} from '../../../ui/atoms/FormScroll';
 import {goBack} from '../../../platform/navigationUtils';
 import {useThemeColors} from '../../../ui/hooks/useThemeColors';
 import {DatePicker} from '../../../ui/atoms/DatePicker';
-import {expenseSchema} from '../../../i18n/validationSchema';
 import {BORROW, LEND} from '../../../domain/debtType';
 import {logRejection} from '../../../platform/errorLog';
 import {PrimaryText} from '../../../ui/atoms/PrimaryText';
@@ -31,6 +30,7 @@ const DebtEntryComponent: React.FC<DebtEntryProps> = ({debtor, editing}) => {
   const [showDatePicker, setShowDatePicker] = useState(false);
   const amountRef = useRef<React.ElementRef<typeof TextInput>>(null);
   const {
+    nameSchema,
     debtName,
     setDebtName,
     debtAmount,
@@ -93,7 +93,7 @@ const DebtEntryComponent: React.FC<DebtEntryProps> = ({debtor, editing}) => {
             setInput={setDebtName}
             placeholder={t('debt.descriptionPlaceholder')}
             label={t('transaction.descriptionLabel')}
-            schema={expenseSchema}
+            schema={nameSchema}
             returnKeyType="next"
             onSubmitEditing={() => amountRef.current?.focus()}
           />
@@ -128,6 +128,7 @@ const DebtEntryComponent: React.FC<DebtEntryProps> = ({debtor, editing}) => {
             showDatePicker={showDatePicker}
             setCreatedAt={setCreatedAt}
             label={t('transaction.dateLabel')}
+            maxDate={new Date()}
           />
 
           <AccountRow {...account} />

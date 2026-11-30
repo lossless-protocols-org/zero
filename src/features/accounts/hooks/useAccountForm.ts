@@ -1,5 +1,6 @@
-import {useCallback, useEffect, useState} from 'react';
+import {useCallback, useEffect, useMemo, useRef, useState} from 'react';
 import {useTranslation} from 'react-i18next';
+import type {ParseKeys} from 'i18next';
 import {useAppSelector} from '../../../store/hooks';
 import {selectUserId} from '../../../store/slices/userIdSlice';
 import {
@@ -7,74 +8,103 @@ import {
   createAccount,
   getAccountById,
   getAccounts,
+  setAccountArchived,
+  setDefaultAccount,
   updateAccount,
   type AccountFields,
   type AccountRecord,
+  type AccountSummary,
 } from '../../../data/services/accountService';
-import {createRule} from '../../../data/services/recurringService';
+import {createPerson, DebtorNameTakenError, getAllDebtorsByUserId} from '../../../data/services/debtorService';
 import {
   ACCOUNT_NAME_MAX,
   accountKindKey,
-  classOf,
+  canBeDefault,
   cleanAccountKind,
   isValidAccountKind,
   isValidAccountName,
-  sideOf,
-  storedTypeFor,
-  type AccountClass,
+  marksOfType,
+  sideOfType,
+  storedTypeOfMarks,
+  type AccountSide,
 } from '../../../domain/accounts';
-import {shiftIsoDay, todayIsoDay} from '../../../domain/dates';
+import {isIsoDay, todayIsoDay} from '../../../domain/dates';
+import {fromMoneyUnits, toMoneyUnits} from '../../../domain/money';
 import {normalizeAmountInput, normalizeSignedAmountInput} from '../../../domain/amountInput';
 import {goBack} from '../../../platform/navigationUtils';
 import {appendErrorLog} from '../../../platform/errorLog';
 import {useDialog} from '../../../ui/context/DialogContext';
-import {useProFeature} from '../../../ui/hooks/useProFeature';
-import {kindLabelOf} from '../../../ui/accountWords';
+import {headingOf} from '../../../ui/accountWords';
+import {displayAccountName, displayDebtAccountName} from '../../../i18n/displayNames';
+import {nameSchema} from '../../../i18n/validationSchema';
 import {ACCOUNT_TYPE_ICON, parseSignedAmount} from '../accountCopy';
 
-/** How often a loan is repaid (world review W3): a weekly wage repays weekly, a monthly salary monthly. */
-export const REPAY_CADENCES = ['weekly', 'twoWeeks', 'monthly'] as const;
-export type RepayCadence = (typeof REPAY_CADENCES)[number];
+/** On an owed account, which way the balance it already has runs (board a-add-owed). */
+export type OwedWay = 'iOwe' | 'owedToMe';
 
-/** A repayment's schedule as the repeat engine stores it, and the days from today to its first one by default. */
-const REPAY_RULE: Record<RepayCadence, {cadence: 'weekly' | 'monthly'; interval: number; firstInDays: number}> = {
-  weekly: {cadence: 'weekly', interval: 1, firstInDays: 7},
-  twoWeeks: {cadence: 'weekly', interval: 2, firstInDays: 14},
-  monthly: {cadence: 'monthly', interval: 1, firstInDays: 30},
+/** A new person's tile, as the free app draws a person (useDebtorForm). */
+const PERSON_ICON = 'user';
+const PERSON_COLOR = '#3A85B5';
+
+/** The headings offered when the owner has none of their own on a side yet. */
+const PRESET_HEADINGS: Record<AccountSide, readonly ParseKeys[]> = {
+  held: ['accounts.typeBank', 'accounts.typeCash', 'accounts.kindFunds'],
+  owed: ['accounts.headCards', 'accounts.headLoans'],
 };
 
 /**
- * Add or edit an account (approved A2/A3; round two item 8). What it is was
- * chosen at the plus (Spend or Save on Money; Card or Loan on Debts), so a
- * new account's class is given, not picked here. The user gives its name,
- * what it holds or what is owed today, and may put it in a group, their own
- * word (stored as the kind; the stored type follows from class and group,
- * domain/accounts.storedTypeFor). An edit sends only what changed (law L6),
- * so a rename does not rewrite the opening balance, and an account restored
- * with an unknown type keeps it until the user changes its class or group.
- * An edit may move an account between the two classes of its own side only.
- * A new loan may carry its repayment: saving it then also sets the repeating
- * transfer that pays it, every week, every two weeks or every month (W3).
+ * The one Add account form for Money and Debts (boards a-add-account,
+ * a-add-owed; build brief 2026-11-22). Name; Held or Owed; the heading it is
+ * listed under; a balance it already has, as of a day (zero works the
+ * Opening out at the start, thesis Rule 3); whether a market price sets its
+ * worth (Held only, fixed once made, thesis P7); whether it pays. The four
+ * answers map to the stored types (domain/accounts.storedTypeOfMarks), so no
+ * schema changes. An edit sends only what changed (L6).
+ *
+ * On Owed, "A person" makes a person in place of an account (audit
+ * 2026-11-29, owner answer 1): a `debtors` row under the heading, the free
+ * Add debtor's rules for the name, and nothing else, as 2.8's Add person
+ * (debtorService.createPerson): what stands between you is recorded as lends
+ * and borrows on the person's screen. A person is edited on the person form.
  */
-export const useAccountForm = (accountId?: string, startClass: AccountClass = 'spend') => {
+export const useAccountForm = (accountId?: string, startSide: AccountSide = 'held') => {
   const {t} = useTranslation();
-  const {showAlert} = useDialog();
+  const {showAlert, showDialog} = useDialog();
   const userId = useAppSelector(selectUserId);
-  const recurringOn = useProFeature('recurring');
   const [loaded, setLoaded] = useState<AccountRecord | null>(null);
+  const [accounts, setAccounts] = useState<AccountSummary[]>([]);
+  const [debtors, setDebtors] = useState<ReadonlyArray<{title: string; type: string; active: boolean}>>([]);
   const [name, setName] = useState('');
-  const [accountClass, setAccountClass] = useState<AccountClass>(startClass);
-  const [kind, setKind] = useState('');
-  // The kind as the form first showed it: the user's own, or the word its stored type stands for.
-  const [shownKind, setShownKind] = useState('');
-  const [opening, setOpeningText] = useState('');
-  // null: from the start (the opening balance has always been there).
-  const [openingDate, setOpeningDate] = useState<string | null>(null);
-  const [repay, setRepayText] = useState('');
-  const [repayCadence, setRepayCadence] = useState<RepayCadence>('monthly');
-  // null: one step of the cadence from today; a date once the user picks one.
-  const [repayPicked, setRepayPicked] = useState<string | null>(null);
+  const [side, setSideState] = useState<AccountSide>(startSide);
+  const [heading, setHeading] = useState('');
+  const [shownHeading, setShownHeading] = useState('');
+  const [hasBalance, setHasBalance] = useState(false);
+  const [owedWay, setOwedWay] = useState<OwedWay>('iOwe');
+  const [balance, setBalanceText] = useState('');
+  const [asOf, setAsOfDay] = useState<string>(todayIsoDay());
+  const [asOfTouched, setAsOfTouched] = useState(false);
+  const [priced, setPricedState] = useState(false);
+  const [paysWith, setPaysWithState] = useState(true);
+  const [person, setPersonState] = useState(false);
   const [saving, setSaving] = useState(false);
+
+  useEffect(() => {
+    if (!userId) {
+      return;
+    }
+    let live = true;
+    Promise.all([getAccounts(userId), getAllDebtorsByUserId(userId)])
+      .then(([found, people]) => {
+        if (live) {
+          setAccounts(found);
+          setDebtors(people.map(debtor => ({title: debtor.title, type: debtor.type, active: debtor.debtorStatus})));
+        }
+      })
+      .catch((error: unknown) => appendErrorLog(error, false));
+    return () => {
+      live = false;
+    };
+  }, [userId]);
 
   useEffect(() => {
     if (!accountId) {
@@ -86,16 +116,24 @@ export const useAccountForm = (accountId?: string, startClass: AccountClass = 's
         if (!live || !found) {
           return;
         }
+        const marks = marksOfType(found.type);
+        const label = headingOf(found, t);
         setLoaded(found);
         setName(found.name);
-        const foundClass = classOf(found.type);
-        setAccountClass(foundClass);
-        const label = kindLabelOf(found, t);
-        setKind(label);
-        setShownKind(label);
-        // What is owed on a card or a loan is stored below zero; the form shows what is owed.
-        setOpeningText(String(sideOf(foundClass) === 'owed' ? 0 - found.openingBalance : found.openingBalance));
-        setOpeningDate(found.openingDate);
+        setSideState(marks.side);
+        setPricedState(marks.priced);
+        setPaysWithState(marks.paysWith);
+        setHeading(label);
+        setShownHeading(label);
+        setHasBalance(found.openingBalance !== 0 || found.openingDate !== null);
+        setOwedWay(found.openingBalance > 0 ? 'owedToMe' : 'iOwe');
+        // What is owed is typed as the statement prints it; the way it runs is the switch above it.
+        setBalanceText(
+          found.openingBalance === 0
+            ? ''
+            : String(marks.side === 'owed' ? Math.abs(found.openingBalance) : found.openingBalance),
+        );
+        setAsOfDay(found.openingDate ?? todayIsoDay());
       })
       .catch((error: unknown) => appendErrorLog(error, false));
     return () => {
@@ -103,30 +141,150 @@ export const useAccountForm = (accountId?: string, startClass: AccountClass = 's
     };
   }, [accountId, t]);
 
-  // A card or a loan: what is owed is typed as the statement prints it, and the sign is ours to
-  // apply (UX revamp v2: one missed minus sign used to turn a debt into savings).
-  const owed = sideOf(accountClass) === 'owed';
-  // Nothing typed is nothing held or owed: a new account may start at zero.
-  const typedOpening = opening.trim() === '' ? 0 : parseSignedAmount(opening);
-  const openingValue = owed ? 0 - typedOpening : typedOpening;
-  // The user's own decimal mark, shown as it will be read (world review W5). What is owed takes no sign.
-  const setOpening = useCallback(
-    (text: string) => setOpeningText(owed ? normalizeAmountInput(text) : normalizeSignedAmountInput(text)),
-    [owed],
+  // The default account takes every entry that names none: it stays held and paid with.
+  const isDefault = loaded?.isDefault ?? false;
+  // Priced is fixed once made (thesis P7): an edit shows it and cannot change it.
+  const pricedLocked = Boolean(accountId);
+  // No stored type is owed and priced: a priced account stays held.
+  const sideLocked = isDefault || (Boolean(accountId) && priced);
+
+  const setSide = useCallback(
+    (next: AccountSide) => {
+      if (sideLocked || next === side) {
+        return;
+      }
+      // Held or owed is a mark and never changes a balance (thesis Rule 3, Result 3). Each side
+      // writes the balance its own way (owed: unsigned plus which way it runs; held: signed), so the
+      // text is rewritten for the new side to the same signed amount.
+      const typedNow = balance.trim() === '' ? 0 : parseSignedAmount(balance);
+      if (Number.isFinite(typedNow) && typedNow !== 0) {
+        const signedNow = side === 'owed' && owedWay === 'iOwe' ? -typedNow : typedNow;
+        if (next === 'owed') {
+          setOwedWay(signedNow > 0 ? 'owedToMe' : 'iOwe');
+          setBalanceText(String(Math.abs(signedNow)));
+        } else {
+          setBalanceText(String(signedNow));
+        }
+      }
+      setSideState(next);
+      setHeading('');
+      if (next === 'owed') {
+        setPricedState(false);
+      } else {
+        setPersonState(false);
+      }
+    },
+    [sideLocked, side, balance, owedWay],
   );
-  const setRepay = useCallback((text: string) => setRepayText(normalizeAmountInput(text)), []);
-  const repayAmount = repay.trim() === '' ? null : parseSignedAmount(repay);
-  // A new loan's repayment is optional; given, it needs an amount above nothing.
-  const asksRepay = !accountId && accountClass === 'loan' && recurringOn;
-  const repayGiven = asksRepay && repayAmount !== null;
-  const repayNext = repayPicked ?? shiftIsoDay(todayIsoDay(), REPAY_RULE[repayCadence].firstInDays);
-  const repayValid = !repayGiven || (repayAmount !== null && Number.isFinite(repayAmount) && repayAmount > 0);
-  const isValid =
-    isValidAccountName(name) &&
-    name.trim().length <= ACCOUNT_NAME_MAX &&
-    isValidAccountKind(kind) &&
-    Number.isFinite(openingValue) &&
-    repayValid;
+  // Only a new entry on Owed can be a person; an account is never turned into one.
+  const personOffered = !accountId && side === 'owed';
+  const setPerson = useCallback(
+    (next: boolean) => {
+      if (personOffered && next !== person) {
+        setPersonState(next);
+        setHeading('');
+        // A person is only a name and a heading, as 2.8's Add person: what stands between you is
+        // recorded as lends and borrows on their screen, dated when it happened (owner, 2026-11-29).
+        setHasBalance(false);
+      }
+    },
+    [personOffered, person],
+  );
+  const setPriced = useCallback(
+    (next: boolean) => {
+      if (pricedLocked || side === 'owed') {
+        return;
+      }
+      setPricedState(next);
+      // A priced account is never paid with (domain/accounts.canPayFrom).
+      if (next) {
+        setPaysWithState(false);
+      }
+    },
+    [pricedLocked, side],
+  );
+  // The default stays paid with, a priced account is never paid with (domain/accounts.canBeDefault, canPayFrom).
+  const setPaysWith = useCallback(
+    (next: boolean) => {
+      if (!(priced || isDefault)) {
+        setPaysWithState(next);
+      }
+    },
+    [priced, isDefault],
+  );
+  const setBalance = useCallback(
+    (text: string) => setBalanceText(side === 'owed' ? normalizeAmountInput(text) : normalizeSignedAmountInput(text)),
+    [side],
+  );
+  const setAsOf = useCallback((day: string) => {
+    setAsOfDay(day);
+    setAsOfTouched(true);
+  }, []);
+
+  /** A person's headings in use, by key, with the word each is stored as (an old 'Person' stays 'Person'). */
+  const personHeadings = useMemo(() => {
+    const byKey = new Map<string, {label: string; stored: string}>();
+    for (const debtor of debtors) {
+      const label = cleanAccountKind(displayDebtAccountName(debtor.type, t));
+      if (label && !byKey.has(accountKindKey(label))) {
+        byKey.set(accountKindKey(label), {label, stored: debtor.type});
+      }
+    }
+    return byKey;
+  }, [debtors, t]);
+
+  /** The headings of this side in use, first seen first, then the presets not in use (List under). */
+  const headings = useMemo(() => {
+    const seen = new Map<string, string>();
+    const add = (label: string) => {
+      const clean = cleanAccountKind(label);
+      if (clean && !seen.has(accountKindKey(clean))) {
+        seen.set(accountKindKey(clean), clean);
+      }
+    };
+    if (person) {
+      // As the free Add debtor offers them: the people's headings in use, then Friends and Family.
+      personHeadings.forEach(({label}) => add(label));
+      [t('debtsTab.headFriends'), t('debtsTab.headFamily')].forEach(add);
+      return [...seen.entries()].map(([key, label]) => ({key, label}));
+    }
+    accounts
+      .filter(account => account.active && sideOfType(account.type) === side)
+      .forEach(account => add(headingOf(account, t)));
+    if (side === 'owed') {
+      personHeadings.forEach(({label}) => add(label));
+    }
+    PRESET_HEADINGS[side].forEach(key => add(t(key)));
+    return [...seen.entries()].map(([key, label]) => ({key, label}));
+  }, [accounts, personHeadings, person, side, t]);
+
+  // Backups name a person by title: two active of one name would merge on restore (useDebtorForm, B2).
+  // And one person is never both a debtor and an owed account: the Move picker would list them twice.
+  const nameKey = name.trim().toLowerCase();
+  const isPersonName =
+    nameKey.length > 0 && debtors.some(debtor => debtor.active && debtor.title.trim().toLowerCase() === nameKey);
+  const isAccountName =
+    nameKey.length > 0 &&
+    accounts.some(account => account.id !== accountId && account.name.trim().toLowerCase() === nameKey);
+  const isDuplicate = person ? isPersonName || isAccountName : side === 'owed' && isPersonName;
+
+  const typed = balance.trim() === '' ? 0 : parseSignedAmount(balance);
+  const signed = side === 'owed' && owedWay === 'iOwe' ? -typed : typed;
+  const openingBalance = hasBalance ? fromMoneyUnits(toMoneyUnits(signed)) : 0;
+  const isValid = person
+    ? nameSchema.isValid(name.trim()) && !isDuplicate && isValidAccountKind(heading)
+    : isValidAccountName(name) &&
+      !isDuplicate &&
+      name.trim().length <= ACCOUNT_NAME_MAX &&
+      isValidAccountKind(heading) &&
+      (!hasBalance || (Number.isFinite(typed) && isIsoDay(asOf)));
+
+  // The day the balance is saved as of: a balance that loaded "from the start" (no day) keeps no
+  // day until the owner picks one; any other, the day the form shows, picked or not (audit H2).
+  // One value for what is shown ("From the start") and what is saved.
+  const hadBalance = loaded !== null && (loaded.openingBalance !== 0 || loaded.openingDate !== null);
+  const savedDay =
+    !hasBalance || (loaded !== null && hadBalance && loaded.openingDate === null && !asOfTouched) ? null : asOf;
 
   const messageFor = useCallback(
     (error: unknown): string => {
@@ -134,144 +292,184 @@ export const useAccountForm = (accountId?: string, startClass: AccountClass = 's
         if (error.rule === 'nameTaken') {
           return t('accounts.nameTaken');
         }
+        if (error.rule === 'notADefaultType') {
+          return t('accounts.notADefaultType');
+        }
         if (error.rule === 'nameNotValid') {
           return t('accounts.nameNotValid');
         }
+      }
+      if (error instanceof DebtorNameTakenError) {
+        return t('validation.duplicateDebtor');
       }
       return t('accounts.saveFailed');
     },
     [t],
   );
 
-  /** The repeating transfer that pays a new loan, from the account new entries take when it is money to spend. */
-  const setRepayRule = useCallback(
-    async (loanId: string, amount: number): Promise<void> => {
-      const spend = (await getAccounts(userId)).filter(account => account.active && classOf(account.type) === 'spend');
-      const from = spend.find(account => account.isDefault) ?? spend[0];
-      if (!from) {
-        throw new Error('No account to repay from');
-      }
-      const {cadence, interval} = REPAY_RULE[repayCadence];
-      await createRule(
-        userId,
-        {
-          target: 'transfer',
-          title: t('accounts.repayTitle', {name: name.trim()}),
-          categoryId: '',
-          accountId: from.id,
-          toAccountId: loanId,
-          amount,
-          cadence,
-          interval,
-          startDate: repayNext,
-          endDate: null,
-          remindDaysBefore: null,
-        },
-        todayIsoDay(),
-      );
-    },
-    [userId, name, t, repayCadence, repayNext],
-  );
-
+  // M7 (audit 2026-11-29): `saving` is render state, so two taps in one frame both read it as
+  // false (two Ravis, or two accounts). The ref holds at once; released only on a failure.
+  const savingRef = useRef(false);
   const save = useCallback(async () => {
-    if (!isValid || saving) {
+    if (!isValid || savingRef.current) {
       return;
     }
+    savingRef.current = true;
     setSaving(true);
-    let createdId = '';
     try {
-      const type = storedTypeFor(accountClass, kind);
-      // The word a stored type already stands for is not stored again as the user's own.
-      const ownKind =
-        accountKindKey(kind) === accountKindKey(kindLabelOf({type, kind: ''}, t)) ? '' : cleanAccountKind(kind);
-      const fields: AccountFields = {
-        name,
-        type,
-        openingBalance: openingValue,
-        openingDate,
-        icon: loaded?.icon ?? ACCOUNT_TYPE_ICON[type],
-        color: loaded?.color ?? '',
-        kind: ownKind,
-      };
-      if (accountId && loaded) {
-        const patch: Partial<AccountFields> = {};
-        const classChanged = accountClass !== classOf(loaded.type);
-        const kindChanged = accountKindKey(kind) !== accountKindKey(shownKind);
-        if (fields.name.trim() !== loaded.name) patch.name = fields.name;
-        // An unknown or old stored type is kept until the user changes what the account is.
-        if ((classChanged || kindChanged) && type !== loaded.type) patch.type = type;
-        if (classChanged || kindChanged) patch.kind = ownKind;
-        if (fields.openingBalance !== loaded.openingBalance) patch.openingBalance = fields.openingBalance;
-        if (fields.openingDate !== loaded.openingDate) patch.openingDate = fields.openingDate;
-        await updateAccount(accountId, patch);
-      } else {
-        createdId = await createAccount(userId, fields);
-      }
-    } catch (error) {
-      if (!(error instanceof AccountRuleError)) {
-        appendErrorLog(error, false);
-      }
-      setSaving(false);
-      await showAlert({type: 'error', message: messageFor(error)});
-      return;
-    }
-    if (createdId && repayGiven && repayAmount !== null) {
-      try {
-        await setRepayRule(createdId, repayAmount);
-      } catch (error) {
-        // The loan is saved; only its repeating payment is not. Said plainly, and set from Coming up.
-        appendErrorLog(error, false);
+      if (person) {
+        const word = cleanAccountKind(heading);
+        // A heading in use keeps the word it is stored as; a new one is stored as typed.
+        const stored = personHeadings.get(accountKindKey(word))?.stored ?? word;
+        await createPerson(userId, {title: name, type: stored, icon: PERSON_ICON, color: PERSON_COLOR});
         setSaving(false);
-        await showAlert({type: 'error', message: t('accounts.repayNotSet')});
         goBack();
         return;
       }
+      const type = storedTypeOfMarks({side, priced, paysWith}, heading);
+      // The word a stored type is listed under by itself is not stored again as the owner's own.
+      const ownKind =
+        accountKindKey(heading) === accountKindKey(headingOf({type, kind: ''}, t)) ? '' : cleanAccountKind(heading);
+      if (accountId && loaded) {
+        const before = marksOfType(loaded.type);
+        const marksChanged = before.side !== side || before.paysWith !== paysWith;
+        const headingChanged = accountKindKey(heading) !== accountKindKey(shownHeading);
+        const patch: Partial<AccountFields> = {};
+        if (name.trim() !== loaded.name) patch.name = name;
+        // An unknown or old stored type is kept until the owner changes what the account is.
+        if ((marksChanged || headingChanged) && type !== loaded.type) patch.type = type;
+        if (marksChanged || headingChanged) patch.kind = ownKind;
+        if (openingBalance !== loaded.openingBalance) patch.openingBalance = openingBalance;
+        if (savedDay !== loaded.openingDate) patch.openingDate = savedDay;
+        await updateAccount(accountId, patch);
+      } else {
+        await createAccount(userId, {
+          name,
+          type,
+          openingBalance,
+          openingDate: savedDay,
+          icon: ACCOUNT_TYPE_ICON[type],
+          color: '',
+          kind: ownKind,
+        });
+      }
+    } catch (error) {
+      if (!(error instanceof AccountRuleError || error instanceof DebtorNameTakenError)) {
+        appendErrorLog(error, false);
+      }
+      savingRef.current = false;
+      setSaving(false);
+      await showAlert({type: 'error', message: messageFor(error)});
+      return;
     }
     setSaving(false);
     goBack();
   }, [
     isValid,
-    saving,
-    accountClass,
-    kind,
-    shownKind,
-    name,
-    openingValue,
-    openingDate,
-    loaded,
+    person,
+    personHeadings,
+    savedDay,
+    side,
+    priced,
+    paysWith,
+    heading,
+    shownHeading,
+    openingBalance,
     accountId,
+    loaded,
+    name,
     userId,
     showAlert,
     messageFor,
-    repayGiven,
-    repayAmount,
-    setRepayRule,
     t,
   ]);
+
+  // Only a held account paid with can take the entries that name none (domain/accounts.canBeDefault).
+  const canMakeDefault = loaded !== null && loaded.active && !loaded.isDefault && canBeDefault(loaded.type);
+
+  /** Not drawn on the boards; kept from the old account screen so an account can still be made default or closed. */
+  const makeDefault = useCallback(async () => {
+    if (!loaded || !canMakeDefault) {
+      return;
+    }
+    try {
+      await setDefaultAccount(loaded.id);
+      await showAlert({type: 'success', message: t('accounts.defaultSet', {name: displayAccountName(loaded.name, t)})});
+      setLoaded({...loaded, isDefault: true});
+    } catch (error) {
+      appendErrorLog(error, false);
+      await showAlert({type: 'error', message: t('accounts.saveFailed')});
+    }
+  }, [loaded, canMakeDefault, showAlert, t]);
+
+  const toggleClosed = useCallback(async () => {
+    if (!loaded) {
+      return;
+    }
+    if (loaded.active) {
+      if (loaded.isDefault) {
+        await showAlert({type: 'info', message: t('accounts.defaultCannotBeArchived')});
+        return;
+      }
+      if (
+        !(await showDialog({
+          type: 'warning',
+          message: t('accounts.closeAsk', {name: displayAccountName(loaded.name, t)}),
+        }))
+      ) {
+        return;
+      }
+    }
+    try {
+      await setAccountArchived(loaded.id, loaded.active);
+      setLoaded({...loaded, active: !loaded.active});
+    } catch (error) {
+      appendErrorLog(error, false);
+      await showAlert({type: 'error', message: t('accounts.saveFailed')});
+    }
+  }, [loaded, showAlert, showDialog, t]);
 
   return {
     isEditing: Boolean(accountId),
     ready: !accountId || loaded !== null,
+    loaded,
     name,
     setName,
-    accountClass,
-    setAccountClass,
-    kind,
-    setKind,
-    owed,
-    opening,
-    setOpening,
-    openingDate,
-    setOpeningDate,
-    asksRepay,
-    repay,
-    setRepay,
-    repayCadence,
-    setRepayCadence,
-    repayNext,
-    setRepayNext: setRepayPicked,
+    side,
+    setSide,
+    sideLocked,
+    headings,
+    heading,
+    setHeading,
+    hasBalance,
+    setHasBalance,
+    owedWay,
+    setOwedWay,
+    balance,
+    setBalance,
+    asOf,
+    setAsOf,
+    priced,
+    setPriced,
+    pricedLocked,
+    paysWith,
+    setPaysWith,
+    /** Owed, new only: whether this is a person (a `debtors` row) rather than a card or a loan. */
+    personOffered,
+    person,
+    setPerson,
+    /** A person: an active person already has this name (the free Add debtor's rule). */
+    isDuplicate,
+    /** The balance is saved with no day: "From the start" is shown in place of a date. */
+    fromStart: hasBalance && savedDay === null,
+    /** The default account's name: a person's balance already there goes through it. */
+    /** Paying is fixed off on a priced account and on for the default one. */
+    paysLocked: priced || isDefault,
     isValid,
     saving,
     save,
+    canMakeDefault,
+    makeDefault,
+    toggleClosed,
   };
 };

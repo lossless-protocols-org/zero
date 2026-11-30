@@ -16,7 +16,7 @@ import {SettingsScreen} from '../features/settings/screens/SettingsScreen';
 import {DiagnosticsScreen} from '../features/settings/screens/DiagnosticsScreen';
 import {WhatsNewScreen} from '../features/pro/screens/WhatsNewScreen';
 import {setProScreenOpen} from '../pro/proGate';
-import {useAppliedPro} from '../ui/hooks/useProFeature';
+import {useAppliedPro, useProFeature} from '../ui/hooks/useProFeature';
 import {ProAnnouncements} from './ProAnnouncements';
 import {isProRoute} from './proLinks';
 import {PRO_SCREENS} from './ProStack';
@@ -35,6 +35,7 @@ import {UpdateDebtScreen} from '../features/money/screens/UpdateDebtScreen';
 import {EverydayTransactionScreen} from '../features/spending/screens/EverydayTransactionScreen';
 import {CategoryTransactionScreen} from '../features/spending/screens/CategoryTransactionScreen';
 import {UpdateDebtorScreen} from '../features/money/screens/UpdateDebtorScreen';
+import {SettleScreen} from '../features/money/screens/SettleScreen';
 import {gs} from '../ui/globalStyles';
 import {tabBarLayout} from './tabBarLayout';
 
@@ -136,6 +137,9 @@ const TabBarButton = ({ref: _ref, ...props}: BottomTabBarButtonProps) => (
 
 const TabStack = () => {
   const {t} = useTranslation();
+  // Money lists what you hold, and only Pro has accounts (round three, the thesis): free has
+  // four tabs. Money in is a flow, entered and listed on Home for everyone.
+  const holdings = useProFeature('accounts');
   const colors = useThemeColors();
   const insets = useSafeAreaInsets();
 
@@ -172,11 +176,13 @@ const TabStack = () => {
         options={{headerShown: false, tabBarIcon: ReportsIcon, tabBarAccessibilityLabel: t('tabs.reports')}}
       />
       {/* Held and owed (A2): Money is what is held, Debts is what is owed. 2.8 had both under Money. */}
-      <Tab.Screen
-        name="MoneyScreen"
-        component={MoneyScreen}
-        options={{headerShown: false, tabBarIcon: MoneyIcon, tabBarAccessibilityLabel: t('tabs.money')}}
-      />
+      {holdings ? (
+        <Tab.Screen
+          name="MoneyScreen"
+          component={MoneyScreen}
+          options={{headerShown: false, tabBarIcon: MoneyIcon, tabBarAccessibilityLabel: t('tabs.money')}}
+        />
+      ) : null}
       <Tab.Screen
         name="DebtsScreen"
         component={DebtsScreen}
@@ -226,6 +232,7 @@ export const HomeStack = () => {
         <Stack.Screen name="AddDebtsScreen" component={AddDebtsScreen} />
         <Stack.Screen name="UpdateDebtScreen" component={UpdateDebtScreen} />
         <Stack.Screen name="UpdateDebtorScreen" component={UpdateDebtorScreen} />
+        <Stack.Screen name="SettleScreen" component={SettleScreen} />
         <Stack.Screen name="DiagnosticsScreen" component={DiagnosticsScreen} />
         <Stack.Screen name="WhatsNewScreen" component={WhatsNewScreen} />
         {pro

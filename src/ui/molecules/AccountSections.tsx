@@ -11,6 +11,7 @@ import type {AccountBalance} from '../../data/services/netWorthService';
 import {accountKindKey, classOf, sideOf, type AccountClass} from '../../domain/accounts';
 import {fromMoneyUnits, toMoneyUnits} from '../../domain/money';
 import {CLASS_ICON, CLASS_LABEL, formatBalance, kindLabelOf} from '../accountWords';
+import {navigate} from '../../platform/navigationUtils';
 
 /** Balances together; what is owed on cards and loans reads as a positive figure. */
 const subtotalOf = (accountClass: AccountClass, accounts: readonly AccountBalance[]): number => {
@@ -35,6 +36,14 @@ interface KindGroup {
   label: string;
   accounts: AccountBalance[];
 }
+
+/**
+ * Whether an account is listed: every open one, and a closed one that still
+ * holds or owes money. The totals count every account, closed ones too
+ * (netWorthService), so the rows on screen must add up to them (round three,
+ * the thesis: every figure is the sum of rows you can see).
+ */
+export const isListed = (account: AccountBalance): boolean => account.active || account.balance !== 0;
 
 /** Accounts of one class in the user's order, gathered by kind where two or more share one. */
 const byKind = (accounts: readonly AccountBalance[], labelOf: (account: AccountBalance) => string): KindGroup[] => {
@@ -69,8 +78,10 @@ interface AccountSectionsProps {
  * The accounts of the classes asked for, one section per class under its
  * one-word heading with the class's subtotal (approved model A2/A3). Two or
  * more accounts of one kind fold into one row with their subtotal; a tap
- * opens them. The kind is a label only: every figure here is summed by
- * class. A class with no account has no section.
+ * opens them, with a last row that renames the group on every account in
+ * it (round three: the group's one home is the list it heads). The kind is a
+ * label only: every figure here is summed by class. A class with no account
+ * has no section.
  */
 export const AccountSections: React.FC<AccountSectionsProps> = ({classes, accounts, onOpen, onPayBill}) => {
   const {t} = useTranslation();
@@ -90,7 +101,7 @@ export const AccountSections: React.FC<AccountSectionsProps> = ({classes, accoun
   const sections = useMemo(
     () =>
       classes.flatMap(accountClass => {
-        const own = accounts.filter(account => account.active && classOf(account.type) === accountClass);
+        const own = accounts.filter(account => isListed(account) && classOf(account.type) === accountClass);
         return own.length > 0 ? [{accountClass, own, groups: byKind(own, account => kindLabelOf(account, t))}] : [];
       }),
     [classes, accounts, t],
@@ -141,7 +152,20 @@ export const AccountSections: React.FC<AccountSectionsProps> = ({classes, accoun
                 })}
                 testID={`kind-${id}`}
               />,
-              ...(shown ? group.accounts.map(row) : []),
+              ...(shown
+                ? [
+                    ...group.accounts.map(row),
+                    <ListRow
+                      key={`${id}:rename`}
+                      icon="pencil"
+                      title={t('accounts.groupRenameTitle')}
+                      iconColor={colors.secondaryText}
+                      onPress={() => navigate('GroupFormScreen', {accountClass, groupKey: group.key})}
+                      chevron={false}
+                      testID={`rename-${id}`}
+                    />,
+                  ]
+                : []),
             ];
           })}
         </ListSection>

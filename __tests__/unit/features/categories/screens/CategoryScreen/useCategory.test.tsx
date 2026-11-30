@@ -4,6 +4,7 @@
  * cannot be deleted, whatever a restored backup holds unlisted.
  */
 import {act, waitFor} from '@testing-library/react-native';
+import {SheetManager} from 'react-native-actions-sheet';
 import {store} from '../../../../../../src/store/store';
 import {resetSession} from '../../../../../../src/store/rootReducer';
 import {fetchUserData} from '../../../../../../src/store/slices/userIdSlice';
@@ -59,4 +60,183 @@ it('with Pro, lists both, and one of them may go', async () => {
   answerNextDialog(true);
   await act(() => result.current.handleDelete('freelance'));
   await waitFor(async () => expect(await active('freelance')).toBe(false));
+});
+
+describe('deleting a category that entries use asks where they should go (canvas a-cat-actions)', () => {
+  type MergePayload = {name: string; uses: number; categories: Array<{id: string}>; onSelect: (id: string) => void};
+  const mergeSheet = () => {
+    const call = jest.mocked(SheetManager.show).mock.calls.find(([id]) => id === 'category-merge-sheet');
+    return call?.[1]?.payload as MergePayload | undefined; // the payload the hook passed for this sheet
+  };
+  let food = '';
+  let fuel = '';
+  beforeEach(async () => {
+    jest.spyOn(SheetManager, 'show').mockResolvedValue(undefined);
+    food = await services.createCategory('Food', userId, null, null, 'expense');
+    fuel = await services.createCategory('Fuel', userId, null, null, 'expense');
+    await store.dispatch(fetchCategories());
+  });
+  afterEach(() => jest.restoreAllMocks());
+
+  it('offers the other categories of its kind, then merges into the one picked once the user agrees', async () => {
+    const lunch = await services.createExpense(userId, 'Lunch', 120, '', food, '2026-11-02');
+    const {result} = await renderHookInApp(() => useCategory());
+    await act(() => result.current.handleDelete(food));
+    expect(dialogsSaid()).toEqual([]);
+    const payload = mergeSheet();
+    expect(payload?.uses).toBe(1);
+    expect(payload?.categories.map(c => c.id)).toEqual([fuel]);
+
+    answerNextDialog(true);
+    await act(async () => payload?.onSelect(fuel));
+    await waitFor(async () => expect(await services.getCategoryById(food)).toBeNull());
+    expect(dialogsSaid()).toEqual(['warning: categories.mergeConfirm']);
+    expect((await services.getExpenseById(lunch))?.categoryId).toBe(fuel);
+  });
+
+  it('changes nothing when the merge is not confirmed', async () => {
+    await services.createExpense(userId, 'Lunch', 120, '', food, '2026-11-02');
+    const {result} = await renderHookInApp(() => useCategory());
+    await act(() => result.current.handleDelete(food));
+    answerNextDialog(false);
+    await act(async () => mergeSheet()?.onSelect(fuel));
+    expect(await active(food)).toBe(true);
+  });
+
+  it('an unused category is only confirmed and archived: nothing to move', async () => {
+    const {result} = await renderHookInApp(() => useCategory());
+    answerNextDialog(true);
+    await act(() => result.current.handleDelete(food));
+    expect(mergeSheet()).toBeUndefined();
+    expect(dialogsSaid()).toEqual(['warning: category.deleteUnusedConfirm']);
+    await waitFor(async () => expect(await active(food)).toBe(false));
+  });
+});
+
+/**
+ * M14b (owner, 29 Nov 2026): a used category can be archived again, as in
+ * 2.8. Merge stays its own action. Archived, it leaves the pickers (the
+ * store's active list), its entries stay, and it is listed under Archived to
+ * be brought back.
+ */
+describe('archive and bring back (M14b)', () => {
+  type MergePayload = {onSelect: (id: string) => void; onArchive?: () => void};
+  const mergeSheet = () => {
+    const call = jest.mocked(SheetManager.show).mock.calls.find(([id]) => id === 'category-merge-sheet');
+    return call?.[1]?.payload as MergePayload | undefined; // the payload the hook passed for this sheet
+  };
+  let food = '';
+  let fuel = '';
+  beforeEach(async () => {
+    jest.spyOn(SheetManager, 'show').mockResolvedValue(undefined);
+    food = await services.createCategory('Food', userId, null, null, 'expense');
+    fuel = await services.createCategory('Fuel', userId, null, null, 'expense');
+    await store.dispatch(fetchCategories());
+  });
+  afterEach(() => jest.restoreAllMocks());
+
+  const ids = (list: ReadonlyArray<{id: string}>) => list.map(c => c.id);
+
+  it('archives a used category once the user agrees: gone from the lists, entries kept, listed as archived', async () => {
+    const lunch = await services.createExpense(userId, 'Lunch', 120, '', food, '2026-11-02');
+    const {result} = await renderHookInApp(() => useCategory());
+    answerNextDialog(true);
+    await act(() => result.current.handleArchive(food));
+    await act(() => store.dispatch(fetchCategories())); // what the session follower does
+    await waitFor(() => expect(ids(result.current.archivedCategories)).toEqual([food]));
+    expect(dialogsSaid()).toEqual(['warning: categories.archiveConfirm']);
+    expect(ids(result.current.categories)).toEqual([fuel]);
+    expect((await services.getExpenseById(lunch))?.categoryId).toBe(food);
+  });
+
+  it('changes nothing when the archive is not confirmed', async () => {
+    const {result} = await renderHookInApp(() => useCategory());
+    answerNextDialog(false);
+    await act(() => result.current.handleArchive(food));
+    expect(await active(food)).toBe(true);
+  });
+
+  it('deleting a used category offers Archive beside the merge, and archiving there merges nothing', async () => {
+    const lunch = await services.createExpense(userId, 'Lunch', 120, '', food, '2026-11-02');
+    const {result} = await renderHookInApp(() => useCategory());
+    await act(() => result.current.handleDelete(food));
+    const payload = mergeSheet();
+    expect(payload?.onArchive).toBeDefined();
+    answerNextDialog(true);
+    await act(async () => payload?.onArchive?.());
+    await waitFor(async () => expect(await active(food)).toBe(false));
+    expect((await services.getExpenseById(lunch))?.categoryId).toBe(food);
+    expect(await services.getCategoryById(fuel)).not.toBeNull();
+  });
+
+  it('a used category with nothing to merge into can still be archived (no dead end)', async () => {
+    await services.softDeleteCategoryById(fuel);
+    await store.dispatch(fetchCategories());
+    await services.createExpense(userId, 'Lunch', 120, '', food, '2026-11-02');
+    const {result} = await renderHookInApp(() => useCategory());
+    answerNextDialog(true);
+    await act(() => result.current.handleDelete(food));
+    expect(mergeSheet()).toBeUndefined();
+    expect(dialogsSaid()).toEqual(['warning: categories.archiveNoOther']);
+    await waitFor(async () => expect(await active(food)).toBe(false));
+  });
+
+  it('brings an archived category back into the lists', async () => {
+    await services.createExpense(userId, 'Lunch', 120, '', food, '2026-11-02');
+    await services.softDeleteCategoryById(food);
+    await store.dispatch(fetchCategories());
+    const {result} = await renderHookInApp(() => useCategory());
+    await waitFor(() => expect(ids(result.current.archivedCategories)).toEqual([food]));
+    answerNextDialog(true);
+    await act(() => result.current.handleUnarchive(food));
+    await act(() => store.dispatch(fetchCategories())); // what the session follower does
+    await waitFor(() => expect(ids(result.current.categories).sort()).toEqual([food, fuel].sort()));
+    await waitFor(() => expect(result.current.archivedCategories).toEqual([]));
+    expect(dialogsSaid()).toEqual(['warning: categories.unarchiveConfirm']);
+  });
+
+  it('says so, and changes nothing, when an active category already has its name', async () => {
+    await services.createExpense(userId, 'Lunch', 120, '', food, '2026-11-02');
+    await services.softDeleteCategoryById(food);
+    await services.createCategory('food', userId, null, null, 'expense');
+    await store.dispatch(fetchCategories());
+    const {result} = await renderHookInApp(() => useCategory());
+    await waitFor(() => expect(ids(result.current.archivedCategories)).toEqual([food]));
+    answerNextDialog(true);
+    await act(() => result.current.handleUnarchive(food));
+    expect(dialogsSaid()).toEqual(['warning: categories.unarchiveConfirm', 'info: categories.unarchiveNameTaken']);
+    expect(await active(food)).toBe(false);
+  });
+
+  it('without Pro, archived income categories are not offered back (Free has one income category)', async () => {
+    await act(async () => setEntitlement({state: 'lifetime'}));
+    await services.createIncome(userId, {categoryId: 'freelance', amount: 900, date: '2026-11-04', note: ''});
+    const {result} = await renderHookInApp(() => useCategory());
+    answerNextDialog(true);
+    await act(() => result.current.handleArchive('freelance'));
+    await act(() => store.dispatch(fetchCategories())); // what the session follower does
+    await waitFor(() => expect(ids(result.current.archivedIncomeCategories)).toEqual(['freelance']));
+    await act(async () => resetEntitlement());
+    await waitFor(() => expect(result.current.archivedIncomeCategories).toEqual([]));
+  });
+
+  it('owner: an unused category removed with Delete is not listed under Archived', async () => {
+    const {result} = await renderHookInApp(() => useCategory());
+    answerNextDialog(true);
+    await act(() => result.current.handleDelete(food)); // unused: confirmed and soft-archived
+    await waitFor(async () => expect(await active(food)).toBe(false));
+    await act(() => store.dispatch(fetchCategories()));
+    await act(() => new Promise<void>(resolve => setTimeout(resolve, 20)));
+    expect(result.current.archivedCategories).toEqual([]);
+  });
+
+  it('owner: an archived category drops off the list when its last entry goes', async () => {
+    const lunch = await services.createExpense(userId, 'Lunch', 120, '', food, '2026-11-02');
+    await services.softDeleteCategoryById(food);
+    await store.dispatch(fetchCategories());
+    const {result} = await renderHookInApp(() => useCategory());
+    await waitFor(() => expect(ids(result.current.archivedCategories)).toEqual([food]));
+    await act(() => services.deleteExpenseById(lunch));
+    await waitFor(() => expect(result.current.archivedCategories).toEqual([]));
+  });
 });

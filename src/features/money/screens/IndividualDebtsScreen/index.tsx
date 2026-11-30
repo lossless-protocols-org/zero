@@ -3,7 +3,6 @@ import {BORROW, LEND} from '../../../../domain/debtType';
 import type {DebtType} from '../../../../domain/types';
 import React, {useMemo, useState} from 'react';
 import {useTranslation} from 'react-i18next';
-import {MoveTally} from '../../components/MoveTally';
 import {AppHeader} from '../../../../ui/atoms/AppHeader';
 import {goBack, navigate} from '../../../../platform/navigationUtils';
 import {useRoute} from '@react-navigation/native';
@@ -34,7 +33,7 @@ export const IndividualDebtsScreen = () => {
     handleEditDebt,
     handleDeleteDebt,
     handleDeleteDebtor,
-    handleMarkAsPaid,
+    handleSettle,
     handleUpdateDebtor,
     sortedBorrowings,
     sortedLendings,
@@ -103,10 +102,10 @@ export const IndividualDebtsScreen = () => {
 
           <View style={[gs.row, gs.gap8]}>
             <TouchableOpacity
-              onPress={handleMarkAsPaid}
+              onPress={() => logRejection(handleSettle())}
               hitSlop={hitSlop}
               accessibilityRole="button"
-              accessibilityLabel={t('debts.settled')}>
+              accessibilityLabel={t('debtsTab.settleUp')}>
               <View style={[gs.size32, gs.roundedFull, gs.center, {backgroundColor: colors.secondaryAccent}]}>
                 <Icon name="check-circle" size={16} color={colors.accentBlue} />
               </View>
@@ -180,7 +179,7 @@ export const IndividualDebtsScreen = () => {
       debtsType,
       debtorTotal,
       handleDeleteDebtor,
-      handleMarkAsPaid,
+      handleSettle,
       handleUpdateDebtor,
       netColor,
       netLabel,
@@ -199,7 +198,6 @@ export const IndividualDebtsScreen = () => {
         <DataErrorBanner domains={['debt', 'debtor', 'individualDebtor']} />
       </View>
       {/* Pro: a card or loan tally can become a full card or loan. Nothing for a person, or without Pro. */}
-      <MoveTally debtorId={debtorId} />
       {shouldShowTutorial && <SwipeTutorialTooltip onDismiss={dismissTutorial} />}
       <DebtList
         colors={colors}

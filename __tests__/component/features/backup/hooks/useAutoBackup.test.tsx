@@ -12,7 +12,7 @@ import {
 } from '../../../../../src/platform/backupPreferences';
 import * as errorLog from '../../../../../src/platform/errorLog';
 import {backUpNow} from '../../../../../src/pro/autoBackup';
-import {resetDialogs} from '../../../../harness/mocks/dialogs';
+import {dialogsSaid, resetDialogs} from '../../../../harness/mocks/dialogs';
 import {renderHookInApp} from '../../../../harness/render';
 
 jest.mock('react-i18next', () => require('../../../../harness/mocks/reactI18next'));
@@ -65,6 +65,20 @@ it('choosing a folder while off makes no backup; one action at a time', async ()
   expect(mockNative.chooseFolder).toHaveBeenCalledTimes(1);
   expect(backUpNow).not.toHaveBeenCalled();
   expect(result.current.busy).toBe('none');
+});
+
+it('a folder the phone could not keep says setup failed; a cancel says nothing (audit 2026-11-29)', async () => {
+  const logged = jest.spyOn(errorLog, 'appendErrorLog').mockImplementation(() => undefined);
+  const {result} = await renderHookInApp(() => useAutoBackup());
+  await settle();
+  mockNative.chooseFolder.mockResolvedValueOnce('{"outcome":"cancelled"}');
+  await act(() => result.current.chooseFolder());
+  expect(dialogsSaid()).toEqual([]);
+  mockNative.chooseFolder.mockResolvedValueOnce('{"outcome":"failed"}');
+  await act(() => result.current.chooseFolder());
+  expect(dialogsSaid()).toEqual(['error: autoBackup.failedSetup']);
+  expect(logged).toHaveBeenCalled();
+  logged.mockRestore();
 });
 
 it('turning off clears what Settings shows', async () => {

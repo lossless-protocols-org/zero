@@ -1,28 +1,29 @@
 /**
- * Adding and editing an account (3.0 Pro; round two item 8, world review W2
- * to W5). What it is was chosen at the plus, so the form has no class tiles
- * and is titled by the class. A name already used, however it is spelled, is
- * refused with the reason. An edit sends only what changed (L6): a rename
- * leaves the opening balance as stored. A loan's repayment repeats as often
- * as the user says. Real LokiJS database.
+ * Add account, one form for Money and Debts (boards a-add-account,
+ * a-add-owed; build brief 2026-11-22): Name; Held or Owed; List under a
+ * heading; a balance it already has, as of a day; priced (Held only, fixed
+ * once made); I pay with this. The answers map to the stored types with no
+ * schema change. An edit sends only what changed (L6). Real LokiJS database.
  */
 import React from 'react';
 import {act, fireEvent, screen} from '@testing-library/react-native';
+import en from '../../../../../src/i18n/locales/en.json';
 import {AccountFormScreen} from '../../../../../src/features/accounts/screens/AccountFormScreen';
 import {getAccountById, getAccounts} from '../../../../../src/data/services/accountService';
-import {getRules} from '../../../../../src/data/services/recurringService';
-import {setEntitlement} from '../../../../harness/mocks/entitlement';
-import type {AccountClass} from '../../../../../src/domain/accounts';
+import {getAllDebtsByUserId} from '../../../../../src/data/services/debtService';
+import {getAllDebtorsByUserId} from '../../../../../src/data/services/debtorService';
+import type {AccountClass, AccountSide} from '../../../../../src/domain/accounts';
+import {formatDate} from '../../../../../src/domain/dates';
 import {goBack} from '../../../../../src/platform/navigationUtils';
 import {dialogsSaid, resetDialogs} from '../../../../harness/mocks/dialogs';
+import {setMockTranslations} from '../../../../harness/mocks/reactI18next';
 import {seedAccounts, type AccountsSeed} from '../../../../harness/accountsSeed';
+import * as services from '../../../../harness/services';
 import {renderInApp} from '../../../../harness/render';
 
-let mockParams: {accountId?: string; accountClass?: AccountClass} | undefined;
+type Params = {accountId?: string; side?: AccountSide; accountClass?: AccountClass};
+let mockParams: Params | undefined;
 jest.mock('react-i18next', () => require('../../../../harness/mocks/reactI18next'));
-jest.mock('../../../../../src/pro/entitlementStore', () =>
-  require('../../../../harness/mocks/entitlement').entitlementStoreMock(),
-);
 jest.mock('../../../../../src/platform/navigationUtils', () => ({goBack: jest.fn(), navigate: jest.fn()}));
 jest.mock('../../../../../src/ui/context/DialogContext', () =>
   require('../../../../harness/mocks/dialogs').dialogContextMock(),
@@ -33,134 +34,194 @@ jest.mock('@react-navigation/native', () => ({
   ...require('../../../../harness/mocks/focusEffect'),
 }));
 
-const NOW = new Date(2026, 10, 13, 12, 0, 0);
+const ACCOUNTS_ENGLISH = Object.fromEntries(
+  Object.entries(en.accounts).map(([key, text]) => [`accounts.${key}`, text]),
+);
+
 let seed: AccountsSeed;
+const today = formatDate(undefined);
 beforeEach(async () => {
-  jest.useFakeTimers({now: NOW, advanceTimers: true});
-  seed = await seedAccounts();
-  setEntitlement({state: 'lifetime'});
+  seed = await seedAccounts(); // Cash (default), HDFC bank, Amex card, Index fund investment
+  await services.createDebtor('Anindita', seed.userId, null, 'Friends', null);
   resetDialogs();
   jest.mocked(goBack).mockClear();
+  setMockTranslations(ACCOUNTS_ENGLISH);
 });
-afterEach(() => {
-  setEntitlement();
-  jest.useRealTimers();
-});
+afterEach(() => setMockTranslations({}));
 
 const settle = () => act(() => new Promise<void>(resolve => setTimeout(resolve, 0)));
-const show = async (params?: {accountId?: string; accountClass?: AccountClass}) => {
+const show = async (params?: Params) => {
   mockParams = params;
   await renderInApp(<AccountFormScreen />);
   await settle();
   await settle();
 };
-
-it('a new account is what was chosen at the plus: titled by it, with no class to pick', async () => {
-  await show({accountClass: 'card'});
-  expect(screen.getAllByText('accounts.addCard').length).toBeGreaterThanOrEqual(1);
-  expect(screen.getByText('accounts.meansCard')).toBeTruthy();
-  expect(screen.queryByText('accounts.classSpend')).toBeNull();
-  expect(screen.queryByText('accounts.classLoan')).toBeNull();
-  expect(screen.getByText('accounts.todayOwed')).toBeTruthy();
-});
-
-it('adds a card from what is owed on it today: no minus sign to type, stored below zero', async () => {
-  await show({accountClass: 'card'});
-  await fireEvent.changeText(screen.getByPlaceholderText('accounts.namePlaceholder'), 'ICICI card');
-  await fireEvent.changeText(screen.getByPlaceholderText('0'), '2400.50');
-  await fireEvent.press(screen.getByRole('button', {name: 'accounts.addCard'}));
+const named = async (name: string) => (await getAccounts(seed.userId)).find(account => account.name === name);
+const add = async () => {
+  await fireEvent.press(screen.getByRole('button', {name: 'Add'}));
   await settle();
-  const added = (await getAccounts(seed.userId)).find(a => a.name === 'ICICI card');
-  expect(added).toMatchObject({type: 'card', active: true, isDefault: false});
-  expect((await getAccountById(added!.id))?.openingBalance).toBe(-2400.5);
+};
+
+it('from Money: Held chosen, the held headings offered, and a priced account is an investment', async () => {
+  await show({side: 'held'});
+  expect(screen.getByText('Add account')).toBeTruthy();
+  expect(screen.getByRole('button', {name: 'Held (Money)', selected: true})).toBeTruthy();
+  for (const heading of ['Cash', 'Bank', 'Funds']) {
+    expect(screen.getByRole('button', {name: heading})).toBeTruthy();
+  }
+  expect(screen.queryByRole('button', {name: 'Cards'})).toBeNull();
+  await fireEvent.changeText(screen.getByPlaceholderText(en.accounts.namePlaceholder), 'Zerodha');
+  await fireEvent.press(screen.getByRole('button', {name: 'Funds'}));
+  await fireEvent(screen.getByTestId('has-balance'), 'valueChange', true);
+  await fireEvent.changeText(screen.getByPlaceholderText('Balance'), '25000');
+  expect(screen.getByText(en.accounts.openingSentence)).toBeTruthy();
+  await fireEvent(screen.getByTestId('priced'), 'valueChange', true);
+  // Priced is never paid with.
+  expect(screen.getByTestId('pays-with').props['value']).toBe(false);
+  expect(screen.getByText(/This cannot be changed later\.$/)).toBeTruthy();
+  await add();
+  const zerodha = await named('Zerodha');
+  expect(zerodha).toMatchObject({type: 'investment', kind: ''});
+  expect(await getAccountById(zerodha?.id ?? '')).toMatchObject({openingBalance: 25000, openingDate: today});
   expect(goBack).toHaveBeenCalled();
 });
 
-it('a comma is the decimal mark, shown as it will be read (W5)', async () => {
-  await show({accountClass: 'spend'});
-  await fireEvent.changeText(screen.getByPlaceholderText('accounts.namePlaceholder'), 'Girokonto');
-  await fireEvent.changeText(screen.getByPlaceholderText('0'), '-1400,50');
-  // What the user sees is what is stored: never 140050.
-  expect(screen.getByDisplayValue('-1400.50')).toBeTruthy();
-  await fireEvent.press(screen.getByRole('button', {name: 'accounts.addSpend'}));
-  await settle();
-  const added = (await getAccounts(seed.userId)).find(a => a.name === 'Girokonto');
-  expect((await getAccountById(added!.id))?.openingBalance).toBe(-1400.5);
+it('held and not paid with is "other", which no expense can name', async () => {
+  await show({side: 'held'});
+  await fireEvent.changeText(screen.getByPlaceholderText(en.accounts.namePlaceholder), 'Locker');
+  await fireEvent.press(screen.getByTestId('heading-new'));
+  await fireEvent.changeText(screen.getByPlaceholderText(en.accounts.groupPlaceholder), 'Deposit');
+  await fireEvent(screen.getByTestId('pays-with'), 'valueChange', false);
+  await add();
+  expect(await named('Locker')).toMatchObject({type: 'other', kind: 'Deposit'});
 });
 
-it('a group is picked like a category, or typed new, and is stored as the user’s own word', async () => {
-  await show({accountClass: 'save'});
-  await fireEvent.changeText(screen.getByPlaceholderText('accounts.namePlaceholder'), 'Workplace pension');
-  await fireEvent.press(screen.getByTestId('group-new'));
-  await fireEvent.changeText(screen.getByPlaceholderText('accounts.groupPlaceholder'), 'Retirement');
-  await fireEvent.press(screen.getByRole('button', {name: 'accounts.addSave'}));
-  await settle();
-  const added = (await getAccounts(seed.userId)).find(a => a.name === 'Workplace pension');
-  expect(added).toMatchObject({kind: 'Retirement'});
+it('from Debts: Owed chosen, no priced switch, the owed headings and people’s headings offered', async () => {
+  await show({side: 'owed'});
+  expect(screen.getByRole('button', {name: 'Owed (Debts)', selected: true})).toBeTruthy();
+  expect(screen.queryByTestId('priced')).toBeNull();
+  for (const heading of ['Cards', 'Loans', 'Friends']) {
+    expect(screen.getByRole('button', {name: heading})).toBeTruthy();
+  }
+  await fireEvent.changeText(screen.getByPlaceholderText(en.accounts.namePlaceholder), 'HDFC Regalia');
+  await fireEvent.press(screen.getByRole('button', {name: 'Cards'}));
+  await fireEvent(screen.getByTestId('has-balance'), 'valueChange', true);
+  expect(screen.getByRole('button', {name: 'I owe', selected: true})).toBeTruthy();
+  await fireEvent.changeText(screen.getByPlaceholderText('Balance'), '12400');
+  await add();
+  const regalia = await named('HDFC Regalia');
+  expect(regalia).toMatchObject({type: 'card', kind: ''});
+  expect((await getAccountById(regalia?.id ?? ''))?.openingBalance).toBe(-12_400);
 });
 
-it('a new loan’s repayment repeats as often as the user says, from the account new entries go to (W3)', async () => {
-  await show({accountClass: 'loan'});
-  await fireEvent.changeText(screen.getByPlaceholderText('accounts.namePlaceholder'), 'Student loan');
-  const [owed, repay] = screen.getAllByPlaceholderText('0');
-  await fireEvent.changeText(owed!, '18400'); // the form draws what is owed, then the repayment
-  // How often is asked only once there is a repayment to schedule.
-  expect(screen.queryByText('accounts.everyTwoWeeks')).toBeNull();
-  await fireEvent.changeText(repay!, '105');
-  await fireEvent.press(screen.getByText('accounts.everyTwoWeeks'));
-  await fireEvent.press(screen.getByRole('button', {name: 'accounts.addLoan'}));
-  await settle();
-  await settle();
-  const loan = (await getAccounts(seed.userId)).find(a => a.name === 'Student loan');
-  expect(loan).toMatchObject({type: 'loan'});
-  expect((await getAccountById(loan!.id))?.openingBalance).toBe(-18_400);
-  const rules = await getRules(seed.userId);
-  expect(rules).toHaveLength(1);
-  // Every two weeks is the weekly cadence at an interval of two; the first one a fortnight from today.
-  expect(rules[0]).toMatchObject({
-    target: 'transfer',
-    toAccountId: loan!.id,
-    amount: 105,
-    cadence: 'weekly',
-    interval: 2,
-    startDate: '2026-11-27',
-  });
+it('owed and not paid with is a loan under the owner’s heading; owed to me is above zero', async () => {
+  await show({accountClass: 'card'});
+  await fireEvent.changeText(screen.getByPlaceholderText(en.accounts.namePlaceholder), 'Sayan');
+  await fireEvent.press(screen.getByRole('button', {name: 'Friends'}));
+  await fireEvent(screen.getByTestId('pays-with'), 'valueChange', false);
+  await fireEvent(screen.getByTestId('has-balance'), 'valueChange', true);
+  await fireEvent.press(screen.getByRole('button', {name: 'Owed to me'}));
+  await fireEvent.changeText(screen.getByPlaceholderText('Balance'), '10000');
+  await add();
+  const sayan = await named('Sayan');
+  expect(sayan).toMatchObject({type: 'loan', kind: 'Friends'});
+  expect((await getAccountById(sayan?.id ?? ''))?.openingBalance).toBe(10_000);
+});
+
+it('"A person" on Owed is a name and a heading only: a debtor, no row; balance, priced and pays-with are gone', async () => {
+  await show({side: 'owed'});
+  await fireEvent(screen.getByTestId('is-person'), 'valueChange', true);
+  expect(screen.queryByTestId('has-balance')).toBeNull();
+  expect(screen.queryByPlaceholderText('Balance')).toBeNull();
+  expect(screen.queryByTestId('pays-with')).toBeNull();
+  expect(screen.queryByTestId('priced')).toBeNull();
+  await fireEvent.changeText(screen.getByPlaceholderText(en.accounts.namePlaceholder), 'Sayan');
+  await fireEvent.press(screen.getByRole('button', {name: 'Friends'}));
+  await add();
+  expect(await named('Sayan')).toBeUndefined();
+  const sayan = (await getAllDebtorsByUserId(seed.userId)).find(person => person.title === 'Sayan');
+  expect(sayan?.type).toBe('Friends');
+  expect(await getAllDebtsByUserId(seed.userId)).toEqual([]);
+  expect(goBack).toHaveBeenCalledTimes(1);
+});
+
+it('an account with a balance from the start shows "From the start", not a day', async () => {
+  await show({accountId: seed.bank}); // HDFC 5,000, no day
+  expect(screen.getByText(en.accounts.fromTheStart)).toBeTruthy();
 });
 
 it('refuses a name already used and says why', async () => {
-  await show({accountClass: 'spend'});
-  await fireEvent.changeText(screen.getByPlaceholderText('accounts.namePlaceholder'), ' hdfc ');
-  await fireEvent.press(screen.getByRole('button', {name: 'accounts.addSpend'}));
-  await settle();
-  expect(dialogsSaid()).toEqual(['error: accounts.nameTaken']);
+  await show({side: 'held'});
+  await fireEvent.changeText(screen.getByPlaceholderText(en.accounts.namePlaceholder), ' hdfc ');
+  await add();
+  expect(dialogsSaid()).toEqual([`error: ${en.accounts.nameTaken}`]);
   expect(goBack).not.toHaveBeenCalled();
 });
 
-it('an edit sends only what changed: a rename keeps the opening balance and day', async () => {
-  await show({accountId: seed.bank});
-  expect(screen.getByDisplayValue('HDFC')).toBeTruthy();
-  expect(screen.getByDisplayValue('5000')).toBeTruthy();
-  // An edit may move an account between the two classes of its own side only.
-  expect(screen.getByText('accounts.classSpend')).toBeTruthy();
-  expect(screen.getByText('accounts.classSave')).toBeTruthy();
-  expect(screen.queryByText('accounts.classCard')).toBeNull();
-  await fireEvent.changeText(screen.getByDisplayValue('HDFC'), 'HDFC salary');
+it('an edit sends only what changed, and priced cannot be changed', async () => {
+  await show({accountId: seed.fund});
+  expect(screen.getByText('Edit account')).toBeTruthy();
+  expect(screen.getByTestId('priced').props['value']).toBe(true);
+  expect(screen.getByTestId('priced').props['disabled']).toBe(true);
+  // No stored type is owed and priced: the side stays Held.
+  expect(screen.getByRole('button', {name: 'Owed (Debts)'})).toBeDisabled();
+  await fireEvent.changeText(screen.getByPlaceholderText(en.accounts.namePlaceholder), 'Index fund 2');
   await fireEvent.press(screen.getByRole('button', {name: 'common.update'}));
   await settle();
-  expect(await getAccountById(seed.bank)).toMatchObject({
-    name: 'HDFC salary',
-    openingBalance: 5000,
+  expect(await getAccountById(seed.fund)).toMatchObject({
+    name: 'Index fund 2',
+    type: 'investment',
+    openingBalance: 9000,
     openingDate: null,
-    type: 'bank',
   });
 });
 
-it('editing a card shows what is owed, and saving it unchanged keeps the stored balance', async () => {
+it('"Make default" is offered on a bank, never on a card or a priced fund (ACC-2)', async () => {
+  await show({accountId: seed.bank});
+  expect(screen.getByText('Make default')).toBeTruthy();
+  for (const accountId of [seed.card, seed.fund]) {
+    await show({accountId});
+    expect(screen.queryByText('Make default')).toBeNull();
+  }
+});
+
+it('switching Owed to Held keeps the balance: the mark never changes it (ACC-1)', async () => {
   await show({accountId: seed.card});
-  // The seed's card opened at −1,500: the form shows 1500 owed.
-  expect(screen.getByDisplayValue('1500')).toBeTruthy();
-  await fireEvent.changeText(screen.getByPlaceholderText('accounts.namePlaceholder'), 'Amex Gold');
+  await fireEvent.press(screen.getByRole('button', {name: 'Held (Money)'}));
+  await settle();
   await fireEvent.press(screen.getByRole('button', {name: 'common.update'}));
   await settle();
-  expect(await getAccountById(seed.card)).toMatchObject({name: 'Amex Gold', openingBalance: -1500});
+  expect((await getAccountById(seed.card))?.openingBalance).toBe(-1500);
+});
+
+it('editing a card keeps what is owed as stored, and can close it', async () => {
+  await show({accountId: seed.card});
+  expect(screen.getByRole('button', {name: 'Owed (Debts)', selected: true})).toBeTruthy();
+  await fireEvent.press(screen.getByRole('button', {name: 'common.update'}));
+  await settle();
+  expect(await getAccountById(seed.card)).toMatchObject({type: 'card', openingBalance: -1500, openingDate: null});
+  await show({accountId: seed.card});
+  await fireEvent.press(screen.getByText('Close account'));
+  await settle();
+  expect((await getAccountById(seed.card))?.active).toBe(false);
+});
+
+// iOS walk 2026-11-29 (IOS-5): on Debts the Balance field opened a number pad, which has no
+// return key on iOS, and the keyboard hid Add with no way to close it but a tap outside. It now
+// opens the keyboard Money's Balance uses, with a Done key, and the page makes room for it. A
+// minus typed on that keyboard is dropped: which way the balance runs is "I owe" / "Owed to me".
+it('the owed Balance field has a Done key, and a minus typed there does not turn what is owed round (IOS-5)', async () => {
+  await show({side: 'owed'});
+  await fireEvent.changeText(screen.getByPlaceholderText(en.accounts.namePlaceholder), 'QA Card');
+  await fireEvent.press(screen.getByRole('button', {name: 'Cards'}));
+  await fireEvent(screen.getByTestId('has-balance'), 'valueChange', true);
+  const balance = screen.getByPlaceholderText('Balance');
+  expect(balance.props['keyboardType']).not.toBe('decimal-pad');
+  expect(balance.props['keyboardType']).not.toBe('number-pad');
+  expect(balance.props['returnKeyType']).toBe('done');
+  const [page] = screen.container.queryAll(node => node.type === 'RCTScrollView');
+  expect(page?.props['automaticallyAdjustKeyboardInsets']).toBe(true);
+  await fireEvent.changeText(balance, '-5000');
+  await add();
+  expect((await getAccountById((await named('QA Card'))?.id ?? ''))?.openingBalance).toBe(-5_000);
 });

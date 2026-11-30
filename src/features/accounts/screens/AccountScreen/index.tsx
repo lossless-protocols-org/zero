@@ -1,53 +1,164 @@
-import React, {useCallback, useMemo} from 'react';
-import {ScrollView, TouchableOpacity, View} from 'react-native';
+import React, {useCallback, useMemo, useState} from 'react';
+import {TouchableOpacity, View} from 'react-native';
+import {FlashList} from '@shopify/flash-list';
 import {useTranslation} from 'react-i18next';
+import type {TFunction} from 'i18next';
 import {useRoute, type RouteProp} from '@react-navigation/native';
 import {PrimaryView} from '../../../../ui/atoms/PrimaryView';
 import {AppHeader} from '../../../../ui/atoms/AppHeader';
 import {PrimaryText} from '../../../../ui/atoms/PrimaryText';
-import {PrimaryButton} from '../../../../ui/atoms/PrimaryButton';
 import {Amount} from '../../../../ui/atoms/Amount';
-import {MonthNavigator} from '../../../../ui/atoms/MonthNavigator';
 import {Icon} from '../../../../ui/atoms/Icons';
-import {StatusChip} from '../../../../ui/atoms/StatusChip';
-import {ListSection} from '../../../../ui/molecules/ListSection';
-import {ListRow} from '../../../../ui/molecules/ListRow';
-import {useThemeColors} from '../../../../ui/hooks/useThemeColors';
+import type {IconName} from '../../../../ui/atoms/IconRegistry';
+import {AccountHeadingTitle} from '../../../../ui/molecules/AccountHeadingList';
+import {AccountListRow} from '../../../../ui/molecules/AccountListRow';
+import {useThemeColors, type ThemeColors} from '../../../../ui/hooks/useThemeColors';
 import {useFormatAmount} from '../../../../ui/hooks/useFormatAmount';
+import {balanceWordOf, formatBalance} from '../../../../ui/accountWords';
 import {displayAccountName} from '../../../../i18n/displayNames';
-import {formatDisplayDate, formatMonthLabel} from '../../../../platform/dateFormat';
+import {
+  formatCalendar,
+  formatDisplayDate,
+  formatMonthLabel,
+  getMonthNames,
+  getWeekdayShortNames,
+} from '../../../../platform/dateFormat';
 import {goBack, navigate} from '../../../../platform/navigationUtils';
 import {logRejection} from '../../../../platform/errorLog';
 import type {HomeStackParamList} from '../../../../navigation/types';
 import type {AccountEntry} from '../../../../data/services/netWorthService';
-import {useAccountDetail} from '../../hooks/useAccountDetail';
+import {useAccountDetail, type AccountView, type ShownEntry} from '../../hooks/useAccountDetail';
 import {AccountEntryRow} from '../../components/AccountEntryRow';
-import {CHECK_LABEL} from '../../accountCopy';
-import {CLASS_LABEL, formatBalance, kindLabelOf} from '../../../../ui/accountWords';
-import {classOf, isOwedType} from '../../../../domain/accounts';
-import {todayIsoDay, toDayKey} from '../../../../domain/dates';
+import {MoveTally} from '../../components/MoveTally';
+import {FigureLine, FigureNote, FigureRule} from '../../components/FigureLines';
+import {CHECK_LABEL, signedAmount} from '../../accountCopy';
+import {classOf} from '../../../../domain/accounts';
+import {isFormStartingCount} from '../../../../domain/positions';
+import {formatDate, toDayKey} from '../../../../domain/dates';
+import {fromMoneyUnits, toMoneyUnits} from '../../../../domain/money';
+import {useCurrentPeriod} from '../../../../ui/hooks/useMonthStartDay';
 import {gs} from '../../../../ui/globalStyles';
 
-/** A balance set by hand this many days ago or more is worth checking again. */
-const STALE_AFTER_DAYS = 45;
+/** Rows shown before "Earlier … · N more". */
+const FIRST_ROWS = 15;
 
-const daysSince = (day: string): number =>
-  Math.round((Date.parse(`${todayIsoDay()}T00:00:00Z`) - Date.parse(`${toDayKey(day)}T00:00:00Z`)) / 86_400_000);
+const MS_PER_DAY = 86_400_000;
+const utcOf = (day: string): number => Date.parse(`${day}T00:00:00Z`);
+
+/** "Today", "Last Sunday" within the week; else "Thu, 12 Nov" (board a-account). */
+const dayLabelOf = (day: string, today: string, t: TFunction): string => {
+  const ago = Math.round((utcOf(today) - utcOf(day)) / MS_PER_DAY);
+  if (ago >= 0 && ago < 7) {
+    return formatCalendar(day);
+  }
+  return t('accounts.dayLabel', {
+    weekday: getWeekdayShortNames()[new Date(utcOf(day)).getUTCDay()] ?? '',
+    date: formatDisplayDate(day, 'dayMonth'),
+  });
+};
+
+/** The period's name: "November" for a month from the 1st, its days otherwise. */
+const monthNameOf = (period: {start: string; next: string}): string =>
+  Number(period.start.slice(8, 10)) === 1
+    ? (getMonthNames()[Number(period.start.slice(5, 7)) - 1] ?? formatMonthLabel(period))
+    : formatMonthLabel(period);
+
+const sumUnits = (values: readonly number[]): number =>
+  fromMoneyUnits(values.reduce((sum, value) => sum + toMoneyUnits(value), 0));
+
+/** One line of the entries list: a day's heading with what the day did, a row, or the title over older rows. */
+type ListItem =
+  | {type: 'day'; key: string; label: string; figure: string}
+  | {type: 'row'; key: string; row: ShownEntry}
+  | {type: 'title'; key: string; label: string};
+
+/** Rows by day, newest first, each day headed by its label and what its rows did. */
+const itemsOf = (
+  rows: readonly ShownEntry[],
+  labelOf: (day: string) => string,
+  figureOf: (rows: readonly ShownEntry[]) => string,
+): ListItem[] => {
+  const groups: Array<{day: string; rows: ShownEntry[]}> = [];
+  for (const row of rows) {
+    const day = toDayKey(row.entry.date);
+    const last = groups[groups.length - 1];
+    if (last && last.day === day) {
+      last.rows.push(row);
+    } else {
+      groups.push({day, rows: [row]});
+    }
+  }
+  return groups.flatMap(({day, rows: dayRows}): ListItem[] => [
+    {type: 'day', key: `day:${day}`, label: labelOf(day), figure: figureOf(dayRows)},
+    ...dayRows.map(row => ({type: 'row' as const, key: `${row.entry.kind}:${row.entry.id}`, row})),
+  ]);
+};
+
+const keyOf = (item: ListItem): string => item.key;
+const typeOf = (item: ListItem): string => (item.type === 'row' ? `row:${item.row.entry.kind}` : item.type);
+
+const Pill: React.FC<{label: string; icon: IconName; onPress: () => void; primary: boolean; colors: ThemeColors}> = ({
+  label,
+  icon,
+  onPress,
+  primary,
+  colors,
+}) => (
+  <TouchableOpacity
+    onPress={onPress}
+    activeOpacity={0.7}
+    accessibilityRole="button"
+    accessibilityLabel={label}
+    style={[
+      gs.rowCenter,
+      gs.gap6,
+      gs.px14,
+      gs.h36,
+      gs.rounded12,
+      {backgroundColor: primary ? colors.primaryText : colors.iconContainer},
+    ]}>
+    <Icon name={icon} size={14} color={primary ? colors.buttonText : colors.primaryText} />
+    <PrimaryText size={13} weight="semibold" color={primary ? colors.buttonText : colors.primaryText}>
+      {label}
+    </PrimaryText>
+  </TouchableOpacity>
+);
+
+/** The line under the balance: the last count and what it found (thesis S7 for a priced account). */
+const countLineOf = (view: AccountView, t: TFunction, format: (n: number) => string): string => {
+  const last = view.lastCount;
+  if (last === null) {
+    return t('accounts.neverChecked');
+  }
+  const date = formatDisplayDate(last.date, 'dayMonth');
+  if (view.priced) {
+    return view.entriesSinceCount
+      ? t('accounts.valueCheckedEntriesSince', {date})
+      : t('accounts.valueCheckedNoEntriesSince', {date});
+  }
+  return last.gap === 0
+    ? t('accounts.checkedMatched', {date})
+    : t('accounts.checkedFound', {date, amount: signedAmount(format, last.gap)});
+};
 
 /**
- * One account (UX revamp v2). What it shows first depends on what it is: a
- * card says what is owed and offers to pay its bill; an investment says what
- * it is worth and offers to update that; anything else shows its balance and
- * moves money. Entries are grouped by day, and money moved between accounts
- * never looks like spending. Managing the account sits at the bottom.
+ * One account, or one person read as an account (boards a-account, a-card,
+ * a-priced, a-person; the lead's decision: a person's screen is the same
+ * screen). The balance today with its word, the last count, Check balance
+ * (Update value on a priced account; not on a person, whose counts zero does
+ * not keep) and Move. Then the month so far as the account of its change
+ * (thesis F7, S4), or since the start for a priced account with its Opening,
+ * and the entries by day.
  */
 export const AccountScreen = () => {
-  const {accountId} = useRoute<RouteProp<HomeStackParamList, 'AccountScreen'>>().params;
+  const params = useRoute<RouteProp<HomeStackParamList, 'AccountScreen'>>().params;
   const {t} = useTranslation();
   const colors = useThemeColors();
   const formatAmount = useFormatAmount();
-  const {account, balance, entries, missing, month, period, makeDefault, toggleArchived, removeCheckpoint} =
-    useAccountDetail(accountId);
+  const {view, missing, accountId, debtorId, removeCheckpoint, canShowOlder, showOlder} = useAccountDetail(params);
+  const period = useCurrentPeriod();
+  const [showAll, setShowAll] = useState(false);
+  const today = formatDate(undefined);
 
   const openEntry = useCallback(
     (entry: AccountEntry) => {
@@ -69,29 +180,65 @@ export const AccountScreen = () => {
           return;
         case 'lent':
         case 'borrowed':
+        case 'personIn':
+        case 'personOut':
           navigate('UpdateDebtScreen', {debtId: entry.id});
           return;
         case 'checkpoint':
+          // The starting count is the account form's own field: it is changed there, not deleted.
+          if (isFormStartingCount(entry.id)) {
+            if (accountId) {
+              navigate('AccountFormScreen', {accountId});
+            }
+            return;
+          }
           logRejection(removeCheckpoint(entry.id));
       }
     },
-    [removeCheckpoint],
+    [removeCheckpoint, accountId],
   );
 
-  // Newest first, as the service gives them; one group per day.
-  const days = useMemo(() => {
-    const groups: Array<{day: string; entries: AccountEntry[]}> = [];
-    for (const entry of entries) {
-      const day = toDayKey(entry.date);
-      const last = groups[groups.length - 1];
-      if (last && last.day === day) {
-        last.entries.push(entry);
-      } else {
-        groups.push({day, entries: [entry]});
-      }
+  const shown = useMemo(
+    () => (view ? (showAll ? view.entries : view.entries.slice(0, FIRST_ROWS)) : []),
+    [view, showAll],
+  );
+  const items = useMemo((): ListItem[] => {
+    if (!view) {
+      return [];
     }
-    return groups;
-  }, [entries]);
+    const figureOf = (rows: readonly ShownEntry[]) => signedAmount(formatAmount, sumUnits(rows.map(row => row.effect)));
+    const inPeriod = itemsOf(
+      shown,
+      day => (view.priced ? formatDisplayDate(day, 'date') : dayLabelOf(day, today, t)),
+      figureOf,
+    );
+    if (view.older === null || view.older.length === 0) {
+      return inPeriod;
+    }
+    // Before the period: every row still opens where it is edited (audit H4, thesis P7).
+    return [
+      ...inPeriod,
+      {type: 'title', key: 'title:older', label: t('accounts.beforeMonth', {month: monthNameOf(period)})},
+      ...itemsOf(view.older, day => formatDisplayDate(day, 'date'), figureOf),
+    ];
+  }, [view, shown, formatAmount, today, t, period]);
+
+  const renderItem = useCallback(
+    ({item}: {item: ListItem}) => {
+      if (item.type === 'row') {
+        return (
+          <AccountEntryRow
+            entry={item.row.entry}
+            effect={item.row.effect}
+            count={item.row.count}
+            onPress={() => openEntry(item.row.entry)}
+          />
+        );
+      }
+      return <AccountHeadingTitle label={item.label} figure={item.type === 'day' ? item.figure : undefined} />;
+    },
+    [openEntry],
+  );
 
   if (missing) {
     return (
@@ -105,144 +252,215 @@ export const AccountScreen = () => {
       </PrimaryView>
     );
   }
-  if (!account || !balance) {
+  if (!view) {
     return <PrimaryView colors={colors} />;
   }
-  const group = classOf(account.type);
-  const owed = isOwedType(account.type) && balance.balance < 0;
-  const stale = balance.anchorDate !== null && daysSince(balance.anchorDate) >= STALE_AFTER_DAYS;
-  const check = () => navigate('ReconcileScreen', {accountId});
-  const move = () => navigate('TransferScreen', {fromAccountId: accountId});
-  // A card's bill is what is owed; a loan is paid an EMI at a time, so its amount is left to type.
-  const payBill = () =>
-    navigate(
-      'TransferScreen',
-      group === 'card' ? {toAccountId: accountId, amount: 0 - balance.balance} : {toAccountId: accountId},
-    );
-  // The one thing most often done here, by what the account is.
-  const primary = owed
-    ? {title: t(group === 'card' ? 'accounts.payBill' : 'accounts.payLoan'), onPress: payBill}
-    : group === 'save'
-      ? {title: t(CHECK_LABEL.save), onPress: check}
-      : {title: t('accounts.transfer'), onPress: move};
-  const secondary =
-    group === 'save' ? {title: t('accounts.transfer'), onPress: move} : {title: t(CHECK_LABEL[group]), onPress: check};
+
+  const name = displayAccountName(view.name, t);
+  const word = balanceWordOf(view.side, view.balance);
+  const date = formatDisplayDate(today, 'dayMonth');
+  const heading =
+    word === 'youOwe'
+      ? t('accounts.youOweToday', {date})
+      : word === 'owesYou'
+        ? t('accounts.owesYouToday', {date})
+        : t('accounts.balanceToday', {date});
+  const figure = word === 'balance' ? formatBalance(formatAmount, view.balance) : formatAmount(Math.abs(view.balance));
+  const figureColor =
+    word === 'youOwe' || (word === 'balance' && view.balance < 0)
+      ? colors.accentRed
+      : word === 'owesYou'
+        ? colors.accentGreen
+        : colors.primaryText;
+  const countLine = countLineOf(view, t, formatAmount);
+
+  const check = () => {
+    if (accountId) {
+      navigate('ReconcileScreen', {accountId});
+    }
+  };
+  // Move: from a held account; to an owed one (paying a card's bill, board a-paybill); to a person (lending, a-lend).
+  const move = () => {
+    if (debtorId) {
+      navigate('TransferScreen', {toDebtorId: debtorId});
+    } else if (accountId) {
+      navigate('TransferScreen', view.side === 'held' ? {fromAccountId: accountId} : {toAccountId: accountId});
+    }
+  };
+  const checkLabel = view.type ? t(CHECK_LABEL[classOf(view.type)]) : '';
+  // Settle up: a person only (board a-settle). A card or a loan is paid with Move (a-card, a-paybill).
+  const settleTarget = debtorId ? {debtorId} : undefined;
+
+  const p = view.period;
+  const moreCount = view.entries.length - shown.length;
+  const opening = view.priced && p.opening !== 0;
+
   return (
     <PrimaryView colors={colors}>
-      <View style={[gs.mb20, gs.mt20]}>
-        <AppHeader
-          onPress={goBack}
-          colors={colors}
-          text={displayAccountName(account.name, t)}
-          subtitle={[t(CLASS_LABEL[group]), kindLabelOf(account, t)].filter(Boolean).join(' · ')}
-          rightAction={
-            <TouchableOpacity
-              onPress={() => navigate('AccountFormScreen', {accountId})}
-              accessibilityRole="button"
-              accessibilityLabel={t('accounts.editTitle')}
-              style={gs.minTouch}>
-              <Icon name="pencil" size={20} color={colors.primaryText} />
-            </TouchableOpacity>
-          }
-        />
+      <View style={[gs.mb10, gs.mt20]}>
+        <AppHeader onPress={goBack} colors={colors} text={name} />
       </View>
-      <ScrollView showsVerticalScrollIndicator={false}>
-        <View style={[gs.py12, gs.px14, gs.rounded12, gs.mb15, {backgroundColor: colors.containerColor}]}>
-          <PrimaryText size={11} weight="medium" color={colors.secondaryText}>
-            {owed ? t('accounts.lineYouOwe') : group === 'save' ? t('accounts.worth') : t('accounts.balance')}
-          </PrimaryText>
-          <Amount size={28} weight="bold">
-            {owed ? formatAmount(-balance.balance) : formatBalance(formatAmount, balance.balance)}
-          </Amount>
-          <View style={[gs.row, gs.mt6]}>
-            {stale && balance.anchorDate ? (
-              <StatusChip
-                tone="attention"
-                label={t('accounts.notCheckedSince', {date: formatDisplayDate(balance.anchorDate, 'date')})}
-              />
-            ) : (
-              <PrimaryText size={11} color={colors.secondaryText}>
-                {balance.anchorDate
-                  ? t('accounts.reconciledOn', {date: formatDisplayDate(balance.anchorDate, 'date')})
-                  : t('accounts.fromOpening')}
-              </PrimaryText>
-            )}
-          </View>
-          <View style={[gs.row, gs.gap10, gs.mt10]}>
-            {account.active || primary.onPress === check ? (
-              <View style={gs.flex1}>
-                <PrimaryButton onPress={primary.onPress} colors={colors} buttonTitle={primary.title} size="sm" />
+      <FlashList
+        data={items}
+        renderItem={renderItem}
+        keyExtractor={keyOf}
+        getItemType={typeOf}
+        showsVerticalScrollIndicator={false}
+        contentContainerStyle={gs.pb20}
+        ListHeaderComponent={
+          <>
+            <View
+              style={[gs.rounded12, gs.px14, gs.py12, {backgroundColor: colors.containerColor}]}
+              testID="account-balance">
+              <View accessible accessibilityLabel={[heading, figure, countLine].join(', ')}>
+                <PrimaryText size={11} color={colors.secondaryText}>
+                  {heading}
+                </PrimaryText>
+                <Amount size={24} weight="bold" color={figureColor}>
+                  {figure}
+                </Amount>
+                <PrimaryText size={11} color={colors.secondaryText}>
+                  {countLine}
+                </PrimaryText>
               </View>
-            ) : null}
-            {account.active || secondary.onPress === check ? (
-              <View style={gs.flex1}>
-                <PrimaryButton
-                  onPress={secondary.onPress}
-                  colors={colors}
-                  buttonTitle={secondary.title}
-                  variant="outline"
-                  size="sm"
-                />
+              <View style={[gs.row, gs.gap8, gs.mt10]}>
+                {accountId ? <Pill label={checkLabel} icon="check" onPress={check} primary colors={colors} /> : null}
+                {view.active ? (
+                  <Pill
+                    label={t('money.move')}
+                    icon="arrow-left-right"
+                    onPress={move}
+                    primary={false}
+                    colors={colors}
+                  />
+                ) : null}
+                {settleTarget && view.balance !== 0 ? (
+                  <Pill
+                    label={t('debtsTab.settleUp')}
+                    icon="check"
+                    onPress={() => navigate('SettleScreen', settleTarget)}
+                    primary={false}
+                    colors={colors}
+                  />
+                ) : null}
               </View>
-            ) : null}
-          </View>
-        </View>
+            </View>
+            {/* A card or loan tally of the free app: Pro offers to make it a full card or loan (approved A2). */}
+            {debtorId ? <MoveTally debtorId={debtorId} /> : null}
 
-        {group === 'card' ? (
-          <PrimaryText size={11} color={colors.secondaryText} style={[gs.mb15, gs.px3]}>
-            {t('accounts.cardBillNote')}
-          </PrimaryText>
-        ) : null}
-
-        <View style={[gs.rowBetweenCenter, gs.mb10]}>
-          <PrimaryText size={12} weight="semibold" color={colors.secondaryText}>
-            {t('accounts.monthEntries')}
-          </PrimaryText>
-          <MonthNavigator
-            label={formatMonthLabel(period)}
-            canGoForward={month.canGoForward}
-            onShift={month.shiftMonth}
-            color={colors.primaryText}
-            compact
-          />
-        </View>
-        {entries.length === 0 ? (
-          <PrimaryText size={13} color={colors.secondaryText} style={gs.mb15}>
-            {t('accounts.noEntries')}
-          </PrimaryText>
-        ) : (
-          days.map(({day, entries: ofDay}) => (
-            <ListSection key={day} title={formatDisplayDate(day, 'dayMonth')} style={gs.mb12}>
-              {ofDay.map(entry => (
-                <AccountEntryRow key={`${entry.kind}:${entry.id}`} entry={entry} onPress={() => openEntry(entry)} />
-              ))}
-            </ListSection>
-          ))
-        )}
-
-        <ListSection title={t('accounts.manage')} style={[gs.mt10, gs.mb20]}>
-          <ListRow
-            icon="pencil"
-            title={t('accounts.editTitle')}
-            onPress={() => navigate('AccountFormScreen', {accountId})}
-          />
-          {account.active && !account.isDefault ? (
-            <ListRow
-              icon="star"
-              title={t('accounts.makeDefault')}
-              subtitle={t('accounts.makeDefaultSubtitle')}
-              onPress={() => logRejection(makeDefault())}
-              chevron={false}
+            <AccountHeadingTitle
+              label={view.priced ? t('accounts.sinceStart') : t('accounts.periodSoFar', {month: monthNameOf(period)})}
+              figure={view.side === 'owed' ? t('accounts.belowZeroOwe') : undefined}
             />
-          ) : null}
-          <ListRow
-            icon="archive"
-            title={account.active ? t('accounts.archive') : t('accounts.unarchive')}
-            onPress={() => logRejection(toggleArchived())}
-            chevron={false}
-          />
-        </ListSection>
-      </ScrollView>
+            <View
+              style={[gs.rounded12, gs.px14, gs.py12, {backgroundColor: colors.containerColor}]}
+              testID="account-period">
+              {view.priced ? (
+                <>
+                  <FigureLine label={t('accounts.opening')} figure={formatBalance(formatAmount, p.opening)} />
+                  {p.received !== 0 ? (
+                    <FigureLine
+                      label={t('accounts.incomeLine')}
+                      figure={signedAmount(formatAmount, p.received)}
+                      color={colors.accentGreen}
+                    />
+                  ) : null}
+                  {p.spent !== 0 ? (
+                    <FigureLine label={t('accounts.spentWord')} figure={signedAmount(formatAmount, -p.spent)} />
+                  ) : null}
+                  <FigureLine label={t('accounts.movesLine')} figure={signedAmount(formatAmount, p.moves)} />
+                  <FigureLine label={t('accounts.valueChange')} figure={signedAmount(formatAmount, p.revaluations)} />
+                  <FigureRule colors={colors} />
+                  <FigureLine label={t('accounts.balance')} figure={formatBalance(formatAmount, p.end)} bold />
+                </>
+              ) : (
+                <>
+                  <FigureLine
+                    label={t('accounts.onDay', {date: formatDisplayDate(view.after ?? today, 'dayMonth')})}
+                    figure={formatBalance(formatAmount, p.start)}
+                  />
+                  <FigureLine
+                    label={t('accounts.incomeLine')}
+                    figure={signedAmount(formatAmount, p.received)}
+                    color={colors.accentGreen}
+                  />
+                  <FigureLine label={t('accounts.spentWord')} figure={signedAmount(formatAmount, -p.spent)} />
+                  <FigureLine label={t('accounts.movesLine')} figure={signedAmount(formatAmount, p.moves)} />
+                  <FigureLine label={t('accounts.unexplained')} figure={signedAmount(formatAmount, p.adjustments)} />
+                  {p.grossAdjustments !== 0 ? (
+                    <FigureNote
+                      colors={colors}
+                      text={t('accounts.grossLine', {amount: formatAmount(p.grossAdjustments)})}
+                    />
+                  ) : null}
+                  <FigureRule colors={colors} />
+                  <FigureLine
+                    label={t('accounts.changeWord')}
+                    figure={signedAmount(formatAmount, sumUnits([p.end, -p.start]))}
+                    bold
+                  />
+                </>
+              )}
+            </View>
+
+            {view.entries.length === 0 && !opening ? (
+              <PrimaryText size={13} color={colors.secondaryText} style={gs.mt15}>
+                {t('accounts.noEntries')}
+              </PrimaryText>
+            ) : null}
+          </>
+        }
+        ListFooterComponent={
+          <>
+            {moreCount > 0 ? (
+              <TouchableOpacity
+                onPress={() => setShowAll(true)}
+                accessibilityRole="button"
+                style={[gs.rowCenter, gs.justifyEnd, gs.gap4, gs.minTouch, gs.mt4]}>
+                <PrimaryText size={12} weight="medium">
+                  {view.priced
+                    ? t('accounts.earlierMore', {count: moreCount})
+                    : t('accounts.earlierInMore', {month: monthNameOf(period), count: moreCount})}
+                </PrimaryText>
+                <Icon name="chevron-down" size={14} color={colors.primaryText} />
+              </TouchableOpacity>
+            ) : null}
+            {moreCount === 0 && canShowOlder && view.older === null ? (
+              <TouchableOpacity
+                onPress={showOlder}
+                accessibilityRole="button"
+                style={[gs.rowCenter, gs.justifyEnd, gs.gap4, gs.minTouch, gs.mt4]}>
+                <PrimaryText size={12} weight="medium">
+                  {t('accounts.beforeMonth', {month: monthNameOf(period)})}
+                </PrimaryText>
+                <Icon name="chevron-down" size={14} color={colors.primaryText} />
+              </TouchableOpacity>
+            ) : null}
+            {view.older !== null && view.older.length === 0 ? (
+              <PrimaryText size={13} color={colors.secondaryText} style={gs.mt15}>
+                {t('accounts.nothingBefore', {month: monthNameOf(period)})}
+              </PrimaryText>
+            ) : null}
+            {opening ? (
+              <>
+                <AccountHeadingTitle label={t('accounts.atTheStart')} figure={signedAmount(formatAmount, p.opening)} />
+                <AccountListRow
+                  icon="flag"
+                  iconColor={colors.secondaryText}
+                  title={t('accounts.opening')}
+                  subtitle={t('accounts.openingWhy')}
+                  amount={formatBalance(formatAmount, p.opening)}
+                  onPress={() => {
+                    if (accountId) {
+                      navigate('AccountFormScreen', {accountId});
+                    }
+                  }}
+                />
+              </>
+            ) : null}
+          </>
+        }
+      />
     </PrimaryView>
   );
 };

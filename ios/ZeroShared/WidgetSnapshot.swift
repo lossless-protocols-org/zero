@@ -57,6 +57,8 @@ struct WidgetSnapshot: Codable, Equatable {
     var spentToday: Decimal
     var received: Decimal
     var budget: Decimal?
+    /// Bills still due this month (WID-1): "left" is Home's "Free". Absent in older snapshots: 0.
+    var billsStillDue: Decimal
     var templates: Templates
 
     /// JSONDecoder reads numbers as Double before Decimal sees them; going
@@ -67,14 +69,19 @@ struct WidgetSnapshot: Codable, Equatable {
       spentToday = .shortest(try c.decode(Double.self, forKey: .spentToday))
       received = .shortest(try c.decode(Double.self, forKey: .received))
       budget = try c.decodeIfPresent(Double.self, forKey: .budget).map(Decimal.shortest)
+      billsStillDue = try c.decodeIfPresent(Double.self, forKey: .billsStillDue).map(Decimal.shortest) ?? 0
       templates = try c.decode(Templates.self, forKey: .templates)
     }
 
-    init(spentMonth: Decimal, spentToday: Decimal, received: Decimal, budget: Decimal?, templates: Templates) {
+    init(
+      spentMonth: Decimal, spentToday: Decimal, received: Decimal, budget: Decimal?, billsStillDue: Decimal = 0,
+      templates: Templates
+    ) {
       self.spentMonth = spentMonth
       self.spentToday = spentToday
       self.received = received
       self.budget = budget
+      self.billsStillDue = billsStillDue
       self.templates = templates
     }
   }
@@ -140,13 +147,24 @@ struct WidgetSnapshot: Codable, Equatable {
 
   // MARK: - The calendar
 
+  /// The calendar every key is read in (audit 2026-11-29 M12): the app's keys are Gregorian
+  /// 'YYYY-MM-DD' days, so a phone set to the Buddhist or Japanese calendar must not turn
+  /// 2026 into 2569 or 8 (Reiwa). Gregorian, the POSIX locale, and the given calendar's time
+  /// zone, so the day still turns at the user's own midnight.
+  static func keyCalendar(_ calendar: Calendar) -> Calendar {
+    var gregorian = Calendar(identifier: .gregorian)
+    gregorian.locale = Locale(identifier: "en_US_POSIX")
+    gregorian.timeZone = calendar.timeZone
+    return gregorian
+  }
+
   static func monthKey(_ date: Date, _ calendar: Calendar = .current) -> String {
-    let c = calendar.dateComponents([.year, .month], from: date)
+    let c = keyCalendar(calendar).dateComponents([.year, .month], from: date)
     return String(format: "%04d-%02d", c.year ?? 0, c.month ?? 0)
   }
 
   static func dayKey(_ date: Date, _ calendar: Calendar = .current) -> String {
-    let c = calendar.dateComponents([.day], from: date)
+    let c = keyCalendar(calendar).dateComponents([.day], from: date)
     return monthKey(date, calendar) + String(format: "-%02d", c.day ?? 0)
   }
 
@@ -154,7 +172,8 @@ struct WidgetSnapshot: Codable, Equatable {
   static func monthName(_ date: Date, languageTag: String, _ calendar: Calendar = .current) -> String {
     let formatter = DateFormatter()
     formatter.locale = Locale(identifier: languageTag)
-    formatter.calendar = calendar
+    // The Gregorian month the key names, in the user's language.
+    formatter.calendar = keyCalendar(calendar)
     formatter.timeZone = calendar.timeZone
     formatter.setLocalizedDateFormatFromTemplate("LLLL")
     let name = formatter.string(from: date)
@@ -164,7 +183,7 @@ struct WidgetSnapshot: Codable, Equatable {
   /// The key of the month `date` falls in when months start on `startDay`: its calendar
   /// month, or the one before while the day is still before the start day (src/domain/period.ts).
   static func periodKey(_ date: Date, startDay: Int, _ calendar: Calendar = .current) -> String {
-    let c = calendar.dateComponents([.year, .month, .day], from: date)
+    let c = keyCalendar(calendar).dateComponents([.year, .month, .day], from: date)
     guard (c.day ?? 1) < startDay else { return monthKey(date, calendar) }
     let index = (c.year ?? 0) * 12 + (c.month ?? 1) - 2
     return String(format: "%04d-%02d", index / 12, index % 12 + 1)
@@ -184,6 +203,7 @@ struct WidgetSnapshot: Codable, Equatable {
   static func monthLabel(
     _ monthKey: String, startDay: Int, languageTag: String, _ calendar: Calendar = .current
   ) -> String {
+    let calendar = keyCalendar(calendar)
     let parts = monthKey.split(separator: "-").compactMap { Int($0) }
     guard parts.count == 2,
       let first = calendar.date(from: DateComponents(year: parts[0], month: parts[1], day: startDay))
@@ -276,7 +296,9 @@ struct WidgetSnapshot: Codable, Equatable {
       budget = Budget(
         progress: max(0, min(1, share)),
         over: left < 0,
-        text: left < 0 ? Self.fill(live.templates.over, [money(-left)]) : Self.fill(live.templates.left, [money(left)])
+        text: left < 0
+          ? Self.fill(live.templates.over, [money(-left)])
+          : Self.fill(live.templates.left, [money(max(left - max(live.billsStillDue, 0), 0))])
       )
     }
     incomeLine = nil
@@ -318,7 +340,7 @@ struct PendingEntry: Codable, Equatable {
   var date: String
 
   static func localDateTime(_ date: Date, _ calendar: Calendar = .current) -> String {
-    let c = calendar.dateComponents([.year, .month, .day, .hour, .minute, .second], from: date)
+    let c = WidgetSnapshot.keyCalendar(calendar).dateComponents([.year, .month, .day, .hour, .minute, .second], from: date)
     return String(
       format: "%04d-%02d-%02dT%02d:%02d:%02d", c.year ?? 0, c.month ?? 0, c.day ?? 0, c.hour ?? 0,
       c.minute ?? 0, c.second ?? 0)

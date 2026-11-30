@@ -8,6 +8,7 @@ import {navigate} from '../../../../platform/navigationUtils';
 import {useDialog} from '../../../../ui/context/DialogContext';
 import {isOnboardedPreference} from '../../../../platform/onboarding';
 import {appendErrorLog} from '../../../../platform/errorLog';
+import {wipeUserStorage} from '../../../../platform/storageInventory';
 
 type ShowDialog = ReturnType<typeof useDialog>['showDialog'];
 
@@ -24,6 +25,9 @@ const askAboutExistingRecords = async (
 
   // Seeded rows (the user, categories, currency, default account) are not something the user
   // entered; everything else is, in every table, including ones added after this was written.
+  // Only seeded rows = an onboarding left before its end (Personalize writes the user and
+  // categories, Choose currency the currency and then the onboarded flag): the user is about to
+  // make the same choices again, so nothing they would miss goes unasked.
   if (counts.entered === 0) {
     return 'delete';
   }
@@ -109,6 +113,13 @@ export const useWelcome = () => {
           await showAlert({type: 'error', message: t('welcome.deleteFailed')});
           return;
         }
+      }
+      // A fresh start clears what Delete all clears (audit 2026-11-29): automatic backup left on
+      // would otherwise replace the old file with the new, empty record. Kept keys stay.
+      try {
+        wipeUserStorage();
+      } catch (error) {
+        appendErrorLog(error, false);
       }
       navigate('PersonalizeScreen');
     } finally {

@@ -12,6 +12,7 @@ import {
   expenseSchema,
   createAmountSchema,
   expenseDescriptionSchema,
+  optionalTitleSchema,
   getAmountLimits,
 } from '../../../src/i18n/validationSchema';
 
@@ -145,5 +146,11 @@ describe('every rule set reports each broken rule', () => {
     expect(expenseDescriptionSchema.isValid('')).toBe(true);
     expect(expenseDescriptionSchema.isValid('a'.repeat(50))).toBe(true);
     expect(expenseDescriptionSchema.issues('a'.repeat(51))).toHaveLength(1);
+  });
+
+  it('a debt being edited may have no description, and up to 25 characters (IOS-3)', () => {
+    expect(optionalTitleSchema.isValid('')).toBe(true);
+    expect(optionalTitleSchema.isValid('a'.repeat(25))).toBe(true);
+    expect(optionalTitleSchema.issues('a'.repeat(26))).toHaveLength(1);
   });
 });

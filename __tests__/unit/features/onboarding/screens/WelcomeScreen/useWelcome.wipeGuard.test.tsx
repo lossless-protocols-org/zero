@@ -20,6 +20,9 @@ jest.mock('../../../../../../src/data/services/deleteService', () => ({
   countAllRecords: () => Promise.resolve(mockCounts),
   deleteAllData: () => mockDeleteAllData(),
 }));
+const mockWipeUserStorage = jest.fn((): string[] => []);
+jest.mock('../../../../../../src/platform/storageInventory', () => ({wipeUserStorage: () => mockWipeUserStorage()}));
+jest.mock('../../../../../../src/pro/producers', () => ({rerunProducers: () => Promise.resolve()}));
 jest.mock('../../../../../../src/ui/context/DialogContext', () => ({
   useDialog: () => ({showDialog: mockShowDialog, showAlert: jest.fn(() => Promise.resolve())}),
 }));
@@ -48,6 +51,7 @@ const pressGetStarted = async () => {
 
 beforeEach(() => {
   mockDeleteAllData.mockClear();
+  mockWipeUserStorage.mockClear();
   mockShowDialog.mockClear();
   mockNavigate.mockClear();
   mockShowDialog.mockImplementation(() => Promise.resolve(false));
@@ -100,5 +104,54 @@ describe('Get Started on a device that already holds records', () => {
     expect(mockShowDialog).not.toHaveBeenCalled();
     expect(mockDeleteAllData).toHaveBeenCalledTimes(1);
     expect(mockNavigate).toHaveBeenCalledWith('PersonalizeScreen');
+  });
+});
+
+/**
+ * Audit 2026-11-29 §7a: Get Started deleted the database but left the app's own storage (the
+ * years cache, automatic backup switched on, the swipe hints), which Delete all clears. With
+ * automatic backup left on, the next backup would replace the old file with the new, empty
+ * record. It now clears the same storage, and only when it deletes.
+ */
+describe('Get Started clears the same storage Delete all clears', () => {
+  it('when nothing was entered (a half-finished onboarding), without asking', async () => {
+    setCounts({users: 1, categories: 8});
+    await pressGetStarted();
+    expect(mockShowDialog).not.toHaveBeenCalled();
+    expect(mockDeleteAllData).toHaveBeenCalledTimes(1);
+    expect(mockWipeUserStorage).toHaveBeenCalledTimes(1);
+  });
+
+  it('on an empty database too: storage left from an earlier install goes', async () => {
+    setCounts({});
+    await pressGetStarted();
+    expect(mockDeleteAllData).not.toHaveBeenCalled();
+    expect(mockWipeUserStorage).toHaveBeenCalledTimes(1);
+    expect(mockNavigate).toHaveBeenCalledWith('PersonalizeScreen');
+  });
+
+  it('after the user confirms deleting what they entered', async () => {
+    setCounts({expenses: 5, categories: 8});
+    mockShowDialog.mockImplementation(() => Promise.resolve(true));
+    await pressGetStarted();
+    expect(mockWipeUserStorage).toHaveBeenCalledTimes(1);
+  });
+
+  it('never when the user keeps the data or cancels', async () => {
+    setCounts({users: 1, categories: 8, expenses: 3});
+    mockShowDialog.mockImplementationOnce(() => Promise.resolve(true)); // keep
+    await pressGetStarted();
+    setCounts({expenses: 5});
+    await pressGetStarted(); // cancel
+    expect(mockDeleteAllData).not.toHaveBeenCalled();
+    expect(mockWipeUserStorage).not.toHaveBeenCalled();
+  });
+
+  it('never when the delete failed: the data is still there', async () => {
+    setCounts({users: 1, categories: 8});
+    mockDeleteAllData.mockImplementationOnce(() => Promise.reject(new Error('locked')));
+    await pressGetStarted();
+    expect(mockWipeUserStorage).not.toHaveBeenCalled();
+    expect(mockNavigate).not.toHaveBeenCalled();
   });
 });

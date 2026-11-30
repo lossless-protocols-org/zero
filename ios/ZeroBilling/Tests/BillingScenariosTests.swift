@@ -32,6 +32,19 @@ final class BillingScenariosTests: XCTestCase {
     XCTAssertGreaterThan(checked, 15, "the fixture was read")
   }
 
+  /// M5 (audit 2026-11-29): an App Review tester who never bought taps Restore purchases.
+  func testARestoreThatSyncedAndFoundNothingSaysNoPurchases() {
+    let empty = BillingAnswer.answer(facts: [])
+    XCTAssertEqual(BillingAnswer.afterRestore(empty, synced: true).json, #"{"kind":"unknown","reason":"noPurchases"}"#)
+    // The sync failed or was cancelled: the empty cache still only cannot say.
+    XCTAssertEqual(BillingAnswer.afterRestore(empty, synced: false).json, #"{"kind":"unknown","reason":"noTransactions"}"#)
+    // Anything the cache does hold is passed on as it is.
+    let owned = StoreAnswer.known([
+      StoreRecord(productId: "zero_pro_lifetime", status: "active", expiresAtMs: nil, willRenew: nil, verified: true)
+    ])
+    XCTAssertEqual(BillingAnswer.afterRestore(owned, synced: true).json, owned.json)
+  }
+
   func testAnAbsentValueIsWrittenAsNullNeverLeftOut() throws {
     let answer = StoreAnswer.known([
       StoreRecord(productId: "zero_pro_lifetime", status: "active", expiresAtMs: nil, willRenew: nil, verified: true)

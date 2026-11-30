@@ -3,6 +3,7 @@ import {getAllData} from '../../../../data/services/getService';
 import {requestStoragePermission} from '../../../../platform/storagePermission';
 import {exportCsv, exportJson, type ExportDeps} from '../../../../data/backup/export/exportFiles';
 import type {ExportOutcome} from '../../../../data/backup/export/exportFiles';
+import {useProFeature} from '../../../../ui/hooks/useProFeature';
 
 /** The JSON backup and CSV exports, wired to the real data, permission prompt and copy. */
 export const useExportFile = (
@@ -10,6 +11,9 @@ export const useExportFile = (
   requestStorageViaDialog: ExportDeps['requestStorageViaDialog'],
 ) => {
   const {t} = useTranslation();
+  // A CSV holds what this tier shows (owner decision 4): no accounts or hidden income categories without Pro.
+  const accounts = useProFeature('accounts');
+  const incomeCategories = useProFeature('incomeCategories');
   const deps: ExportDeps = {
     getAllData,
     handleExportResult,
@@ -21,6 +25,6 @@ export const useExportFile = (
   };
   return {
     exportData: (): Promise<ExportOutcome> => exportJson(deps),
-    exportCsvFile: (): Promise<ExportOutcome> => exportCsv(deps),
+    exportCsvFile: (): Promise<ExportOutcome> => exportCsv(deps, {accounts, incomeCategories}),
   };
 };

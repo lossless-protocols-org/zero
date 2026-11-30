@@ -13,19 +13,27 @@ import {positionLineOf, type AccountType} from './accounts';
  * is every row dated after `after` and on or before `upTo`; `after: null`
  * means from the beginning.
  *
- * The balance rule, one sentence each:
- * - A checkpoint is the balance at the END of its day, as the user read it.
+ * The balance rule (ZERO_THESIS.md Rule 3), one sentence each:
+ * - A checkpoint is a count: the balance at the END of its day, as the user read it.
  * - The anchor is the last checkpoint on or before the day asked for
- *   (same day: the one made last). Without one, the opening balance.
- * - The opening balance counts from its opening date; no date means from the beginning.
+ *   (same day: the one made last stands). Without one, the Opening amount.
+ * - The Opening amount is dated at the start: in every balance on every day,
+ *   in no period, and never a cause of change (thesis Result 4).
  * - Every row of the account counts on its own day after the anchor.
  */
 
-/** An account's opening balance and the day it applies from (null: from the beginning). */
+/** An account's Opening amount, dated at the start (worked out by `openingAtStart` when the starting count has a day). */
 export interface Opening {
   units: number;
-  date: string | null;
 }
+
+/**
+ * The Opening amount from a starting count (thesis Rule 3): the counted
+ * balance less what the account's entries had already done by the end of
+ * the count's day. With no day the count is at the start and is the amount.
+ */
+export const openingAtStart = (countUnits: number, entriesUpToCountDay: number): number =>
+  countUnits - entriesUpToCountDay;
 
 /** A checkpoint as the position rules need it. */
 export interface CheckpointPoint {
@@ -36,6 +44,17 @@ export interface CheckpointPoint {
   createdAt: number;
   kind: CheckpointKind;
 }
+
+/** The id of an account's starting count among its counts (as of a day); no checkpoint row has it. */
+export const startingCountId = (accountId: string): string => `start:${accountId}`;
+
+/**
+ * True for the count that is the account form's "has a balance already … as
+ * of" (no checkpoint row: it is changed in the account form, not deleted).
+ * The account screen lists it only when a Check balance dated before it made
+ * it an ordinary count with a gap of its own (thesis "Starting count").
+ */
+export const isFormStartingCount = (countId: string): boolean => countId.startsWith('start:');
 
 /** Net money into one account over `(after, upTo]`, in units: money in positive, money out negative. */
 export type FlowsBetween = (after: string | null, upTo: string) => number;
@@ -64,17 +83,19 @@ export const anchorOn = (ordered: readonly CheckpointPoint[], asOf: string): Che
 };
 
 /**
- * The opening balance if it is brought in during `(after, upTo]`. An opening
- * with no date belongs to the very beginning, so only a range from the
- * beginning holds it; an anchor after it has already taken it in.
+ * The Opening amount if a range `(after, …]` holds it: only a range from the
+ * start does, because the amount is dated at the start. An anchor has
+ * already taken it in.
  * @internal Used by the functions below; tests check it alone.
  */
-export const openingBetween = (opening: Opening, after: string | null, upTo: string): number => {
-  if (opening.date === null) {
-    return after === null ? opening.units : 0;
-  }
-  return (after === null || opening.date > after) && opening.date <= upTo ? opening.units : 0;
-};
+export const openingBetween = (opening: Opening, after: string | null): number => (after === null ? opening.units : 0);
+
+/**
+ * The checkpoints that stand (thesis "Count"): of two or more on one day,
+ * only the one made last. Input and output in `compareCheckpoints` order.
+ */
+export const standingOf = (ordered: readonly CheckpointPoint[]): CheckpointPoint[] =>
+  ordered.filter((checkpoint, i) => ordered[i + 1]?.date !== checkpoint.date);
 
 /** An account's balance at the end of `asOf` (the anchor plus everything after it). */
 export const balanceOn = (
@@ -85,7 +106,7 @@ export const balanceOn = (
 ): number => {
   const anchor = anchorOn(ordered, asOf);
   const after = anchor?.date ?? null;
-  return (anchor?.balanceUnits ?? 0) + openingBetween(opening, after, asOf) + flows(after, asOf);
+  return (anchor?.balanceUnits ?? 0) + openingBetween(opening, after) + flows(after, asOf);
 };
 
 /**
@@ -94,7 +115,7 @@ export const balanceOn = (
  * it was accepted until an entry is added, edited or removed on or before
  * that day; from then on this one is the true gap, so the articulation stays
  * exact while the stored gap stays the record of what the user was shown.
- * @internal Used by movementOf; tests check it alone.
+ * Used by movementOf and by the account screen's counts (getAccountCounts).
  */
 export const effectiveGap = (
   ordered: readonly CheckpointPoint[],
@@ -108,22 +129,50 @@ export const effectiveGap = (
   }
   const previous = index > 0 ? ordered[index - 1] : undefined;
   const after = previous?.date ?? null;
-  const without =
-    (previous?.balanceUnits ?? 0) + openingBetween(opening, after, checkpoint.date) + flows(after, checkpoint.date);
+  const without = (previous?.balanceUnits ?? 0) + openingBetween(opening, after) + flows(after, checkpoint.date);
   return checkpoint.balanceUnits - without;
 };
 
-/** One account's movement over `(after, upTo]`, split by cause. `end − start` is always the sum of the rest. */
+/** One account's movement over `(after, upTo]`, split by cause. `end − start = flows + revaluations + adjustments`. */
 export interface AccountMovement {
   start: number;
   end: number;
   /** Rows: entries, transfers and debts through the account. */
   flows: number;
-  /** The opening balance, when its date falls in the period. */
-  opening: number;
+  /** Value change total: gaps of standing counts in the period on a priced account. */
   revaluations: number;
+  /** Unexplained total: gaps of standing counts in the period on an account that is not priced. */
   adjustments: number;
+  /** Gross Unexplained (thesis S6): the same gaps added without regard to direction. */
+  grossAdjustments: number;
 }
+
+/** The gaps of the standing counts dated in `(after, upTo]` (`after` null: since the start), split by kind. */
+export const gapsOf = (
+  ordered: readonly CheckpointPoint[],
+  opening: Opening,
+  flows: FlowsBetween,
+  after: string | null,
+  upTo: string,
+): Pick<AccountMovement, 'revaluations' | 'adjustments' | 'grossAdjustments'> => {
+  let revaluations = 0;
+  let adjustments = 0;
+  let grossAdjustments = 0;
+  // Only counts that stand have a gap of their own; one set aside on its day has none (thesis Rule 3).
+  const standing = standingOf(ordered);
+  standing.forEach((checkpoint, index) => {
+    if ((after === null || checkpoint.date > after) && checkpoint.date <= upTo) {
+      const gap = effectiveGap(standing, index, opening, flows);
+      if (checkpoint.kind === 'revaluation') {
+        revaluations += gap;
+      } else {
+        adjustments += gap;
+        grossAdjustments += Math.abs(gap);
+      }
+    }
+  });
+  return {revaluations, adjustments, grossAdjustments};
+};
 
 export const movementOf = (
   ordered: readonly CheckpointPoint[],
@@ -131,28 +180,12 @@ export const movementOf = (
   flows: FlowsBetween,
   after: string,
   upTo: string,
-): AccountMovement => {
-  let revaluations = 0;
-  let adjustments = 0;
-  ordered.forEach((checkpoint, index) => {
-    if (checkpoint.date > after && checkpoint.date <= upTo) {
-      const gap = effectiveGap(ordered, index, opening, flows);
-      if (checkpoint.kind === 'revaluation') {
-        revaluations += gap;
-      } else {
-        adjustments += gap;
-      }
-    }
-  });
-  return {
-    start: balanceOn(ordered, opening, flows, after),
-    end: balanceOn(ordered, opening, flows, upTo),
-    flows: flows(after, upTo),
-    opening: openingBetween(opening, after, upTo),
-    revaluations,
-    adjustments,
-  };
-};
+): AccountMovement => ({
+  start: balanceOn(ordered, opening, flows, after),
+  end: balanceOn(ordered, opening, flows, upTo),
+  flows: flows(after, upTo),
+  ...gapsOf(ordered, opening, flows, after, upTo),
+});
 
 /** Net worth's four lines (design §2.1), each a non-negative reading except where an account itself is below zero. */
 export interface NetWorthLines {
@@ -192,30 +225,56 @@ export const linesOf = (
 };
 
 /**
- * R16 for a period: the change in net worth on one side, its causes on the
- * other. `holds` is exact equality in units; anything else means a row sits
- * outside every account (an orphaned reference) and Diagnostics says so.
+ * The above-zero part and the below-zero part of a set of balances (thesis
+ * section 4), each as it stands with no sign turned. They add up to the sum.
+ */
+export interface Parts {
+  above: number;
+  below: number;
+}
+
+export const partsOf = (balances: Iterable<number>): Parts => {
+  const parts: Parts = {above: 0, below: 0};
+  for (const units of balances) {
+    if (units > 0) {
+      parts.above += units;
+    } else {
+      parts.below += units;
+    }
+  }
+  return parts;
+};
+
+/**
+ * Why net worth changed over a period (thesis Result 4, R16): the change on
+ * one side; In − Out + Value change + Unexplained on the other. There is no
+ * Opening term and no other term. `holds` is exact equality in units;
+ * anything else means a row sits outside every account (an orphaned
+ * reference) and Diagnostics says so.
  */
 export interface Articulation {
   netWorthChange: number;
+  /** In total (Money in). */
+  received: number;
+  /** Out total (Spent: expenses less refunds). */
+  spent: number;
   kept: number;
   revaluations: number;
   adjustments: number;
-  openings: number;
-  /** Lent or borrowed without an account: the person's debt changed, no account did. */
-  debtsOutsideAccounts: number;
+  grossAdjustments: number;
   explained: number;
   holds: boolean;
 }
 
 export const articulationOf = (parts: {
   netWorthChange: number;
-  kept: number;
+  received: number;
+  spent: number;
   revaluations: number;
   adjustments: number;
-  openings: number;
-  debtsOutsideAccounts: number;
+  grossAdjustments: number;
 }): Articulation => {
-  const explained = parts.kept + parts.revaluations + parts.adjustments + parts.openings + parts.debtsOutsideAccounts;
-  return {...parts, explained, holds: explained === parts.netWorthChange};
+  const kept = parts.received - parts.spent;
+  const explained = kept + parts.revaluations + parts.adjustments;
+  return {...parts, kept, explained, holds: explained === parts.netWorthChange};
 };

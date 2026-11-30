@@ -43,6 +43,7 @@ const figures = (over: Partial<WidgetFigures> = {}): WidgetFigures => ({
   spentToday: 120,
   received: 80_000,
   budget: 30_000,
+  billsStillDue: 0,
   quick: [
     {id: 'c1', name: 'Food'},
     {id: 'c2', name: 'Transport'},
@@ -64,6 +65,20 @@ const figures = (over: Partial<WidgetFigures> = {}): WidgetFigures => ({
 });
 
 describe('buildWidgetSnapshot', () => {
+  it('WID-1: "left" takes the bills still due off, as Home\'s "Free" does, never below 0', () => {
+    expect(buildWidgetSnapshot(figures({spentMonth: 7_500, billsStillDue: 2_000}), text).budget?.text).toBe(
+      '₹20,500 left',
+    );
+    expect(buildWidgetSnapshot(figures({spentMonth: 29_000, billsStillDue: 2_000}), text).budget).toEqual({
+      progress: 29_000 / 30_000,
+      over: false,
+      text: '₹0 left',
+    });
+    // Over budget stays "over" by what was spent past it; bills do not deepen it.
+    expect(buildWidgetSnapshot(figures({billsStillDue: 2_000}), text).budget?.text).toBe('₹15,029 over budget');
+    expect(buildWidgetSnapshot(figures({billsStillDue: 2_000}), text).live?.billsStillDue).toBe(2_000);
+  });
+
   it('offers "add again" entries as finished text, never an archived category', () => {
     const s = buildWidgetSnapshot(figures(), text);
     expect(s.again).toEqual([

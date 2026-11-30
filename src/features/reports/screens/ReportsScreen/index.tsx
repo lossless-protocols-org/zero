@@ -7,7 +7,8 @@ import {MonthCalendarHeatmap} from '../../components/MonthCalendarHeatmap';
 import {CategoryDonut} from '../../components/CategoryDonut';
 import {MoneyInStrip} from '../../components/MoneyInStrip';
 import {useReports} from './useReports';
-import {useUnexplained} from '../../hooks/useUnexplained';
+import {usePeriodArticulation} from '../../../../ui/hooks/usePeriodArticulation';
+import {lastDayOf} from '../../../../domain/period';
 import {useMonthPdf} from '../../hooks/useMonthPdf';
 import {PrimaryView} from '../../../../ui/atoms/PrimaryView';
 import {PrimaryText} from '../../../../ui/atoms/PrimaryText';
@@ -27,9 +28,14 @@ import {useBudgetScopes} from '../../../../ui/hooks/useBudgetScopes';
 import {DataErrorBanner} from '../../../../ui/atoms/DataErrorBanner';
 import {useDataError} from '../../../../ui/hooks/useDataError';
 import {logRejection} from '../../../../platform/errorLog';
+import type {PeriodArticulation} from '../../../../data/services/netWorthService';
 
 /** The meter's bills link: the list of what is coming up. */
 const openComingUp = () => navigate('RecurringScreen');
+
+/** Whether a period moved net worth other than through Kept: then the card shows even with no money in. */
+const hasGaps = (change: PeriodArticulation | null): boolean =>
+  change !== null && (change.revaluations !== 0 || change.grossAdjustments !== 0);
 
 /** Thunk domains Reports loads from. */
 const REPORTS_DOMAINS = ['expense', 'budget', 'user'];
@@ -38,15 +44,16 @@ export const ReportsScreen = () => {
   // A failed load is not "no insights yet": the banner says so.
   const dataError = useDataError(REPORTS_DOMAINS);
   const {colors, month, totals, budget, chart, currency} = useReports();
-  // Pro (P8): 0 without it, and nothing is read.
-  const unexplained = useUnexplained(month.yearMonth);
+  // Pro: the month's whole sum (thesis S4, S6). Null without Pro, and nothing is read.
+  const change = usePeriodArticulation(month.period.start, lastDayOf(month.period));
   // Pro (P12): this month as a PDF, built from the rows on screen at the tap.
   const rangeOn = useProFeature('monthStart');
   const monthPdf = useMonthPdf({
     yearMonth: month.yearMonth,
     period: month.period,
     received: totals.received,
-    budget: budget.status?.amount ?? null,
+    // The meter's own figures, so the PDF's budget line is the screen's (bills held back included).
+    budget: budget.status ?? null,
   });
   const {t} = useTranslation();
   const {width: windowWidth, fontScale} = useWindowDimensions();
@@ -111,14 +118,14 @@ export const ReportsScreen = () => {
         accessible
         accessibilityLabel={t('common.fieldValue', {
           field: t('reports.avgPerDay'),
-          value: formatAmount(totals.spent / month.days),
+          value: formatAmount(totals.spent / month.daysSoFar),
         })}
         style={[gs.flex1, gs.px12, gs.py10, gs.rounded8, {backgroundColor: colors.secondaryAccent}]}>
         <PrimaryText size={11} color={colors.secondaryText} numberOfLines={1} adjustsFontSizeToFit>
           {t('reports.avgPerDay')}
         </PrimaryText>
         <Amount size={14} weight="semibold">
-          {formatAmount(totals.spent / month.days)}
+          {formatAmount(totals.spent / month.daysSoFar)}
         </Amount>
       </View>
     </>
@@ -231,13 +238,14 @@ export const ReportsScreen = () => {
         <DataErrorBanner domains={REPORTS_DOMAINS} />
         {/* Pro (P11, P12): trends, a custom range and this month as a PDF. Nothing is drawn without Pro. */}
         {/* Money in: only when the month has income or refunds. Donut and heatmap stay spending. */}
-        {totals.received > 0 || totals.refunded > 0 || unexplained !== 0 ? (
+        {totals.received > 0 || totals.refunded > 0 || hasGaps(change) ? (
           <MoneyInStrip
             colors={colors}
-            received={totals.received}
-            spent={totals.spent}
+            // With Pro, one read gives every figure of the card, so its lines always add up.
+            received={change?.received ?? totals.received}
+            spent={change?.spent ?? totals.spent}
             refunded={totals.refunded}
-            unexplained={unexplained}
+            gaps={change}
           />
         ) : null}
         {chart.rows.length === 0 ? (

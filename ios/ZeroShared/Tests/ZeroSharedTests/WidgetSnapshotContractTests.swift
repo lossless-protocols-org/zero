@@ -75,6 +75,18 @@ final class WidgetSnapshotContractTests: XCTestCase {
     XCTAssertEqual(under.quick ?? [], [])
   }
 
+  func testBillsStillDueComeOffLeftAsHomesFreeDoes() throws {
+    // WID-1: 30,000 budget, 7,500 spent, 2,000 of bills still due.
+    let bills = try snapshot("billsDue")
+    XCTAssertEqual(bills.budget?.text, "₹20,500 left")
+    XCTAssertEqual(bills.live?.billsStillDue, 2000)
+    // Redone after an entry made outside the app, the bills still come off.
+    let after = bills.applying(
+      PendingEntry(id: "e1", kind: .expense, amount: 500, categoryId: "cat_food", title: "", date: "2026-11-06T18:00:00"),
+      sign: 1, now: Fixtures.at(2026, 11, 6, 18), Fixtures.calendar)
+    XCTAssertEqual(after.budget?.text, "₹20,000 left")
+  }
+
   func testTheSetupStateReadsAsNotReady() throws {
     XCTAssertFalse(try snapshot("setup").ready)
   }
@@ -144,6 +156,38 @@ final class WidgetSnapshotContractTests: XCTestCase {
   func testMonthNamesFollowTheSnapshotLanguage() {
     XCTAssertEqual(WidgetSnapshot.monthName(Fixtures.at(2026, 12, 1), languageTag: "fr-FR", Fixtures.calendar), "Décembre")
     XCTAssertEqual(WidgetSnapshot.monthName(Fixtures.at(2026, 12, 1), languageTag: "pt-BR", Fixtures.calendar), "Dezembro")
+  }
+
+  // M12 (audit 2026-11-29): a phone set to another calendar still writes Gregorian keys.
+
+  /// The user's calendar, in the fixtures' time zone: 6 Nov 2026 is Buddhist year 2569 and Japanese Reiwa 8.
+  private func phone(_ identifier: Calendar.Identifier) -> Calendar {
+    var calendar = Calendar(identifier: identifier)
+    calendar.timeZone = Fixtures.calendar.timeZone
+    calendar.locale = Locale(identifier: identifier == .buddhist ? "th-TH" : "ja-JP")
+    return calendar
+  }
+
+  func testKeysAreGregorianUnderTheBuddhistAndJapaneseCalendars() throws {
+    for identifier in [Calendar.Identifier.buddhist, .japanese] {
+      let c = phone(identifier)
+      let name = "\(identifier)"
+      XCTAssertEqual(WidgetSnapshot.monthKey(Fixtures.at(2026, 11, 6, 9), c), "2026-11", name)
+      XCTAssertEqual(WidgetSnapshot.dayKey(Fixtures.at(2026, 11, 6, 9), c), "2026-11-06", name)
+      XCTAssertEqual(WidgetSnapshot.periodKey(Fixtures.at(2026, 11, 6), startDay: 7, c), "2026-10", name)
+      XCTAssertEqual(WidgetSnapshot.periodKey(Fixtures.at(2027, 1, 3), startDay: 7, c), "2026-12", name)
+      XCTAssertEqual(PendingEntry.localDateTime(Fixtures.at(2026, 11, 6, 9), c), "2026-11-06T09:00:00", name)
+      XCTAssertEqual(WidgetSnapshot.monthName(Fixtures.at(2026, 12, 1), languageTag: "en-IN", c), "December", name)
+      XCTAssertEqual(WidgetSnapshot.monthLabel("2026-12", startDay: 1, languageTag: "en-IN", c), "December", name)
+      XCTAssertEqual(WidgetSnapshot.monthLabel("2026-11", startDay: 7, languageTag: "en-IN", c), "7 Nov – 6 Dec", name)
+      // The snapshot read the same day is unchanged, and a new month is named by its Gregorian key.
+      let s = try snapshot("ready")
+      XCTAssertEqual(s.asOf(Fixtures.at(2026, 11, 6, 23), c), s, name)
+      let december = try XCTUnwrap(s.asOf(Fixtures.at(2026, 12, 1, 0), c), name)
+      XCTAssertEqual(december.monthKey, "2026-12", name)
+      XCTAssertEqual(december.todayKey, "2026-12-01", name)
+      XCTAssertEqual(december.monthLabel, "December", name)
+    }
   }
 
   // 3.0 (P11): months that start on the user's salary day.

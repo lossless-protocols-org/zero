@@ -91,14 +91,20 @@ for (const d of seed.data.debts) {
     type: d.type,
     account_id: d.account ?? null,
   });
-  if (d.account) {
-    events.push({
-      account: d.account,
-      day: d.date.slice(0, 10),
-      units: (d.type === 'Borrow' ? 1 : -1) * units(d.amount),
-    });
-  }
+  // A debt that names no account is a move through the default account (§19 G2).
+  events.push({
+    account: d.account ?? cash,
+    day: d.date.slice(0, 10),
+    units: (d.type === 'Borrow' ? 1 : -1) * units(d.amount),
+  });
 }
+// The accounts themselves (ids are their names here), so the SQL can find the default one.
+for (const a of seed.data.accounts) {
+  db.prepare(
+    `insert into accounts (id, _changed, _status, user_id, name, type, currency, opening_balance, sort_order, account_status, is_default, icon, color) values (?, '', 'created', ?, ?, 'cash', 'INR', 0, 0, 1, ?, 'wallet', '#000000')`,
+  ).run(a.name, USER, a.name, a.isDefault ? 1 : 0);
+}
+expect(seed.data.debts.some(d => !d.account)).toBe(true);
 // A deleted row and another user's row: neither may count.
 insert('expenses', {
   title: 'gone',

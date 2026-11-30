@@ -61,4 +61,7 @@ export const entitlementStoreMock = () => ({
   getStoreStatus: () => ({entitlement: current, lastAnswer}),
   refreshEntitlement: ask('refresh'),
   restoreEntitlement: ask('restore'),
+  restoreAndSay: async () => ({entitlement: await ask('restore')(), answer: lastAnswer}),
+  restoreFoundNothing: jest.requireActual('../../../src/pro/entitlementStore').restoreFoundNothing,
+  NO_PURCHASES: 'noPurchases',
 });

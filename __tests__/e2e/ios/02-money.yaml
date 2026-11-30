@@ -1,0 +1,250 @@
+# iOS, Pro forced: Money. Restores the small fixture, then
+#  H2  add an account with "Has a balance already" (as-of date shown = saved), edit it;
+#      edit an account with older spending, switch the balance on, leave the date: balance = typed
+#  M3  Check balance with a gap (sentence = what is recorded), a second count the same day,
+#      a count dated before the "as of" day
+#  H4  "Before {Month}" opens older rows, and one opens and edits (account side and person side)
+#
+# Dates: written for a run on 2026-11-29 (the date wheel steps count back from today).
+# Hand figures from small_fixture.expected(2026-11-29):
+#   Axis 59,550 · Wallet 1,450 · Gold 5,500 · Visa −1,850 · Car loan −95,000 · Asha +1,000 · Ravi −400
+#   Held 66,500 · Net worth −29,750
+appId: com.anotherwhy.zero
+---
+- runFlow: common/restore-small.yaml
+- tapOn: 'Money'
+- assertVisible: 'Held · today, Nov 29, ₹66,500.*'
+- assertVisible: 'Net worth, −₹29,750'
+- assertVisible: 'Axis, Never checked, ₹59,550'
+- assertVisible: 'Wallet, Never checked, ₹1,450'
+
+# --- H2 add: QA Savings 10,000 as of Nov 10 ---
+- tapOn: 'Add account'
+- tapOn: 'Main account, travel card.*'
+- inputText: 'QA Savings'
+- hideKeyboard
+- tapOn: 'Bank'
+- tapOn:
+    point: '354,361' # the "Has a balance already" switch
+- tapOn: 'Balance'
+- inputText: '10000'
+- hideKeyboard
+- tapOn: 'Date, .*'
+- repeat:
+    times: 6
+    commands:
+      - runFlow: common/day-back-3.yaml # 29 → 11
+- runFlow: common/day-back-1.yaml # → 10
+- tapOn: 'Done'
+- assertVisible: 'Date, Nov 10, 2026'
+- tapOn: 'Add'
+# Held 66,500 + 10,000 = 76,500 · net worth −29,750 + 10,000 = −19,750
+- assertVisible: 'QA Savings, Checked Nov 10, ₹10,000'
+- assertVisible: 'Held · today, Nov 29, ₹76,500.*'
+- assertVisible: 'Net worth, −₹19,750'
+# edit: the saved date shows, a rename saves
+- swipe:
+    from: 'QA Savings, .*'
+    direction: RIGHT
+- tapOn:
+    text: 'Edit account'
+    below: 'Axis, .*'
+- assertVisible: 'Edit account'
+- assertVisible: 'Date, Nov 10, 2026'
+- tapOn: 'QA Savings'
+- inputText: ' 2'
+- hideKeyboard
+- tapOn: 'Update'
+- assertVisible: 'QA Savings 2, Checked Nov 10, ₹10,000'
+
+# --- H2 edit: an account with older spending, switch the balance on, leave the date ---
+- tapOn: 'Add account'
+- tapOn: 'Main account, travel card.*'
+- inputText: 'QA Cash'
+- hideKeyboard
+- tapOn: 'Cash'
+- tapOn: 'Add'
+- tapOn: 'Home'
+- tapOn: 'Add new transaction'
+- tapOn: 'eg. Biryani'
+- inputText: 'QA Old spend'
+- tapOn: '0'
+- inputText: '2000'
+- runFlow: common/close-pad.yaml
+- tapOn: 'Account, .*'
+- runFlow:
+    when:
+      notVisible: 'Pick an account'
+    commands:
+      - tapOn: 'Account, .*' # the first tap can land while the number pad closes
+- tapOn: 'QA Cash'
+- tapOn: 'Date, .*'
+- repeat:
+    times: 3
+    commands:
+      - runFlow: common/day-back-3.yaml # 29 → 20
+- tapOn: 'Done'
+- assertVisible: 'Date, Nov 20, 2026'
+# IOS-2 fixed: the form scrolls, so "Other" and Add are scrolled to, not tapped by a strip
+- scrollUntilVisible:
+    element:
+      text: 'Other'
+    direction: DOWN
+- tapOn: 'Other'
+- scrollUntilVisible:
+    element:
+      text: 'Add'
+    direction: DOWN
+- tapOn: 'Add'
+- tapOn: 'Money'
+- assertVisible: 'QA Cash, Never checked, −₹2,000'
+- swipe:
+    from: 'QA Cash, .*'
+    direction: RIGHT
+- tapOn:
+    text: 'Edit account'
+    below: 'Wallet, .*'
+- assertVisible: 'QA Cash'
+- tapOn:
+    point: '354,361'
+- assertVisible: 'Date, Nov 29, 2026' # today, untouched
+- tapOn: 'Balance'
+- inputText: '5000'
+- hideKeyboard
+- tapOn: 'Update'
+# the typed balance holds; the 2,000 spent on Nov 20 is before it (audit H2: was 3,000)
+- assertVisible: 'QA Cash, Checked Nov 29, ₹5,000'
+# Held 59,550 + 10,000 + 1,450 + 5,000 + 5,500 = 81,500 · net worth 81,500 − 1,850 − 95,000 + 1,000 − 400 = −14,750
+- assertVisible: 'Held · today, Nov 29, ₹81,500.*'
+- assertVisible: 'Net worth, −₹14,750'
+
+# --- M3: Check balance with a gap on Axis (record 59,550) ---
+- tapOn: 'Axis, .*'
+- tapOn: 'Check balance'
+- inputText: '59000'
+- hideKeyboard
+- assertVisible: '₹550 less than the record'
+- tapOn: 'Save'
+- assertVisible: 'Balance · today, Nov 29, ₹59,000, Checked Nov 29 · Unexplained −₹550'
+# period: 20,000 + 50,250 − 2,700 − 8,000 − 550 = 59,000
+- assertVisible: 'On Oct 31, ₹20,000'
+- assertVisible: 'Unexplained, −₹550'
+- assertVisible: 'Change, \+₹39,000'
+# a second count the same day: its gap is from the entries (58,800 − 59,550 = −750), the first is set aside
+- swipe:
+    start: '50%,30%'
+    end: '50%,80%'
+- tapOn: 'Check balance'
+- inputText: '58800'
+- hideKeyboard
+- assertVisible: '₹750 less than the record'
+- tapOn: 'Save'
+- assertVisible: 'Balance · today, Nov 29, ₹58,800, Checked Nov 29 · Unexplained −₹750'
+- assertVisible: 'Checked: ₹59,000, Set aside by a later check that day, ₹0'
+- assertVisible: 'Checked: ₹58,800, Unexplained, −₹750'
+- tapOn: 'Go back'
+
+# --- M3: a count dated before the "as of" day (QA Savings 2: 10,000 as of Nov 10) ---
+# By the rule (checkpointService test "a count dated before the as of day"): the Nov 5 count of 9,500
+# becomes the starting count with no gap; the Nov 10 count still holds, so today's balance stays 10,000
+# and the Nov 10 count shows +500. The sentence must say that, not that the balance becomes 9,500.
+- tapOn: 'QA Savings 2, .*'
+- tapOn: 'Check balance'
+- inputText: '9500'
+- hideKeyboard
+- tapOn: 'At the end of, .*'
+- repeat:
+    times: 8
+    commands:
+      - runFlow: common/day-back-3.yaml # 29 → 5
+- tapOn: 'Done'
+- assertVisible: 'At the end of, Nov 5, 2026'
+- tapOn: 'Save'
+- assertVisible: 'Balance · today, Nov 29, ₹10,000, Checked Nov 10 · Unexplained \+₹500'
+- assertVisible: 'Checked: ₹9,500, Unexplained, ₹0'
+- assertVisible: 'Checked: ₹10,000, Unexplained, \+₹500'
+- tapOn: 'Go back'
+
+# --- H4: older rows on an unpriced account and on a person ---
+# a move Wallet → Asha of 300 dated Oct 20, and one Wallet → Axis of 200 dated Oct 20
+- tapOn: 'Wallet, .*'
+- tapOn: 'Move'
+- tapOn: 'To, .*'
+- tapOn: 'Asha'
+- assertNotVisible: 'Repeat, .*' # DEBT-5: no Repeat on a move with a person
+- tapOn: '0'
+- inputText: '300'
+- runFlow: common/close-pad.yaml
+- tapOn: 'Date, .*'
+- runFlow: common/month-back-1.yaml
+- repeat:
+    times: 3
+    commands:
+      - runFlow: common/day-back-3.yaml
+- tapOn: 'Done'
+- assertVisible: 'Date, Oct 20, 2026'
+- assertVisible: 'After this: Wallet ₹1,150 · Asha owes you ₹1,300.'
+- tapOn:
+    text: 'Move'
+    below: 'A move is between .*'
+- assertVisible: 'Balance · today, Nov 29, ₹1,150.*'
+- tapOn: 'Move'
+- tapOn: 'To, .*'
+- tapOn: 'Axis'
+- tapOn: '0'
+- inputText: '200'
+- runFlow: common/close-pad.yaml
+- tapOn: 'Date, .*'
+- runFlow: common/month-back-1.yaml
+- repeat:
+    times: 3
+    commands:
+      - runFlow: common/day-back-3.yaml
+- tapOn: 'Done'
+- assertVisible: 'Date, Oct 20, 2026'
+- tapOn:
+    text: 'Move'
+    below: 'A move is between .*'
+# Wallet 1,450 − 300 − 200 = 950
+- assertVisible: 'Balance · today, Nov 29, ₹950.*'
+- scrollUntilVisible:
+    element: 'Before November'
+- tapOn: 'Before November'
+- scrollUntilVisible:
+    element: 'To Axis, Move, −₹200'
+- tapOn: 'To Axis, Move, −₹200'
+- assertVisible: 'Edit move'
+# edit the note (an amount retyped by the test driver does not reach the form's state on iOS; see report)
+- tapOn: 'SIP, card bill, cash from an ATM…'
+- inputText: 'QA fixed'
+- runFlow: common/return-key.yaml
+- tapOn: 'Update'
+- runFlow:
+    when:
+      visible: 'Edit move'
+    commands: # a tap while the keyboard slides away lands on it and reopens it
+      - runFlow: common/return-key.yaml
+      - tapOn: 'Update'
+- assertVisible: 'To Axis, Move · QA fixed, −₹200'
+- assertVisible: 'Balance · today, Nov 29, ₹950.*'
+- tapOn: 'Go back'
+- tapOn: 'Debts'
+# Asha 1,000 + 300 = 1,300 owed to me
+- assertVisible: 'Asha, Owes you · .*, owes you ₹1,300'
+- tapOn: 'Asha, .*'
+- scrollUntilVisible:
+    element: 'Before November'
+- tapOn: 'Before November'
+- scrollUntilVisible:
+    element: 'From Wallet, Move, .*300'
+- tapOn: 'From Wallet, Move, .*300'
+- assertVisible: 'Edit Debt'
+# the row was made by Move with no note; Update stays dim until a description is typed (IOS-3, see 02b)
+- tapOn: 'eg. Coffee'
+- inputText: 'QA lend'
+- hideKeyboard
+- tapOn: 'Update'
+- assertVisible: 'From Wallet, Move · QA lend, \+₹300'
+# 1,000 + 300 = 1,300
+- assertVisible: 'Owes you · today, Nov 29, ₹1,300.*'
+- assertVisible: 'On Oct 31, ₹300'

@@ -4,33 +4,37 @@ import {useAppSelector} from '../../../store/hooks';
 import {selectUserId} from '../../../store/slices/userIdSlice';
 import {getAccountById, type AccountRecord} from '../../../data/services/accountService';
 import {acceptCheckpoint, previewCheckpoint, type CheckpointPreview} from '../../../data/services/checkpointService';
-import {getISODateTime, isIsoDay, toDayKey} from '../../../domain/dates';
-import {goBack, navigate} from '../../../platform/navigationUtils';
-import {setIncomeDraft, setQuickAddDraft} from '../../../ui/quickAddDraft';
+import {getAccountCounts, hasEntriesBetween, type AccountCount} from '../../../data/services/netWorthService';
+import {formatDate, getISODateTime, isIsoDay, toDayKey} from '../../../domain/dates';
+import {goBack} from '../../../platform/navigationUtils';
 import {useFreshWhileFocused} from '../../../ui/hooks/useFreshWhileFocused';
 import {POSITION_TABLES} from '../../../ui/hooks/useNetWorth';
 import {appendErrorLog} from '../../../platform/errorLog';
 import {useDialog} from '../../../ui/context/DialogContext';
 import {parseSignedAmount} from '../accountCopy';
 import {normalizeSignedAmountInput} from '../../../domain/amountInput';
-import {classOf, isOwedType} from '../../../domain/accounts';
+import {isOwedType, isPricedType} from '../../../domain/accounts';
 
 /**
- * Reconciling (ZERO_3.0_PRO.md §5): the user types what the account really
- * held at the end of a day; zero shows what the entries give and the gap,
- * then records the balance. The entries are never changed. The gap shown is
- * worked out again when saving, against the rows as they are then.
+ * Check balance, or Update value on a priced account (boards a-count,
+ * a-value): what zero says the account held at the end of a day, what the
+ * owner counts, and the gap in words, kept as Unexplained or as value change
+ * (thesis Rule 3). The entries are never changed. The gap shown is worked
+ * out again when saving, against the rows as they are then.
  */
 export const useReconcile = (accountId: string) => {
   const {t} = useTranslation();
   const {showAlert} = useDialog();
   const userId = useAppSelector(selectUserId);
   const [account, setAccount] = useState<AccountRecord | null>(null);
+  const [lastCount, setLastCount] = useState<AccountCount | null>(null);
+  const [entriesSince, setEntriesSince] = useState(false);
+  const [countDays, setCountDays] = useState<string[]>([]);
   const [balance, setBalanceText] = useState('');
   // The user's own decimal mark, shown as it will be read (world review W5).
   const setBalance = useCallback((text: string) => setBalanceText(normalizeSignedAmountInput(text)), []);
   const [pickerDate, setPickerDate] = useState(getISODateTime());
-  const [note, setNote] = useState('');
+  const [derived, setDerived] = useState<number | null>(null);
   const [preview, setPreview] = useState<CheckpointPreview | null>(null);
   const [saving, setSaving] = useState(false);
   const request = useRef(0);
@@ -49,29 +53,55 @@ export const useReconcile = (accountId: string) => {
     };
   }, [accountId]);
 
-  // A card: the user types what is owed, as the statement prints it, and the sign is ours to
-  // apply. Asking for a minus sign turned debts into savings with one missed key (UX revamp v2).
+  // A card or a loan: the owner types what is owed, as the statement prints it, and the sign is
+  // ours to apply. Asking for a minus sign turned debts into savings with one missed key (UX revamp v2).
   const owes = account !== null && isOwedType(account.type);
-  const typed = parseSignedAmount(balance);
+  const priced = account !== null && isPricedType(account.type);
+  const typed = balance.trim() === '' ? Number.NaN : parseSignedAmount(balance);
   const value = owes ? -typed : typed;
   const day = toDayKey(pickerDate);
-  // Worked out again when the screen comes back into view, or the rows change under it
-  // (an entry recorded through "Record what's missing").
+  // Worked out again when the screen comes back into view, or the rows change under it.
   const [freshness, setFreshness] = useState(0);
   const refresh = useCallback(() => setFreshness(n => n + 1), []);
   useFreshWhileFocused(refresh, POSITION_TABLES);
 
   useEffect(() => {
-    // Every change of input makes any read still in flight stale, the invalid ones included.
-    const mine = ++request.current;
-    if (!userId || !isIsoDay(day) || !Number.isFinite(value)) {
-      setPreview(null);
+    if (!userId) {
       return;
     }
-    previewCheckpoint(userId, accountId, value, day)
+    let live = true;
+    const today = formatDate(undefined);
+    getAccountCounts(userId, accountId)
+      .then(async counts => {
+        const last = [...counts].reverse().find(count => count.date <= today) ?? null;
+        const since = last ? await hasEntriesBetween(userId, accountId, last.date, today) : false;
+        if (live) {
+          setLastCount(last);
+          setEntriesSince(since);
+          setCountDays(counts.map(count => count.date));
+        }
+      })
+      .catch((error: unknown) => appendErrorLog(error, false));
+    return () => {
+      live = false;
+    };
+  }, [userId, accountId, freshness]);
+
+  useEffect(() => {
+    // Every change of input makes any read still in flight stale, the invalid ones included.
+    const mine = ++request.current;
+    setPreview(null);
+    if (!userId || !isIsoDay(day)) {
+      setDerived(null);
+      return;
+    }
+    // What zero says is shown before anything is typed; the gap once a number is.
+    const counted = Number.isFinite(value);
+    previewCheckpoint(userId, accountId, counted ? value : 0, day)
       .then(next => {
         if (mine === request.current) {
-          setPreview(next);
+          setDerived(next.derived);
+          setPreview(counted ? next : null);
         }
       })
       .catch((error: unknown) => appendErrorLog(error, false));
@@ -79,13 +109,21 @@ export const useReconcile = (accountId: string) => {
 
   const isValid = account !== null && Number.isFinite(value) && isIsoDay(day);
 
+  // A starting count dated before the "as of" day, or before a later count, does not set the
+  // balance from then on: that later count still stands, and finds the difference (IOS-4).
+  const laterCount = preview?.starting
+    ? ([account?.openingDate, ...countDays]
+        .filter((later): later is string => typeof later === 'string' && later > day)
+        .sort()[0] ?? null)
+    : null;
+
   const save = useCallback(async () => {
     if (!isValid || saving || !isIsoDay(day)) {
       return;
     }
     setSaving(true);
     try {
-      await acceptCheckpoint(userId, {accountId, balance: value, date: day, note: note.trim()});
+      await acceptCheckpoint(userId, {accountId, balance: value, date: day, note: ''});
     } catch (error) {
       appendErrorLog(error, false);
       setSaving(false);
@@ -94,58 +132,27 @@ export const useReconcile = (accountId: string) => {
     }
     setSaving(false);
     goBack();
-  }, [isValid, saving, day, userId, accountId, value, note, showAlert, t]);
-
-  /**
-   * "Record what's missing" (ZERO_3.0_PRO.md §5): a gap on a cash or bank
-   * account is usually an entry never made. This opens the ordinary add form,
-   * filled in with the gap, the day and this account; the entry is written by
-   * the usual service, and the gap shown here shrinks when the user comes back.
-   * Not offered on an investment, where a gap is a value change.
-   */
-  const canRecordMissing =
-    account !== null && classOf(account.type) !== 'save' && preview !== null && preview.gap !== 0 && isIsoDay(day);
-  /**
-   * A card or a loan that the lender says is owed more than the entries give: the gap is
-   * interest or a fee, an expense charged to the debt (approved A4), never an adjustment.
-   */
-  const gapIsInterest = canRecordMissing && owes && preview !== null && preview.gap < 0;
-  const recordMissing = useCallback(() => {
-    if (!canRecordMissing || !preview) {
-      return;
-    }
-    const amount = String(Math.abs(preview.gap));
-    if (preview.gap < 0) {
-      // Less in the account than the entries say: money went out that was never entered.
-      setQuickAddDraft({
-        title: gapIsInterest ? t('accounts.interestTitle') : '',
-        amount,
-        categoryId: '',
-        date: `${day}T12:00:00`,
-        accountId,
-      });
-      navigate('AddTransactionsScreen');
-    } else {
-      setIncomeDraft({amount, date: day, accountId});
-      navigate('AddIncomeScreen', {});
-    }
-  }, [canRecordMissing, preview, day, accountId, gapIsInterest, t]);
+  }, [isValid, saving, day, userId, accountId, value, showAlert, t]);
 
   return {
     account,
     owes,
+    priced,
+    lastCount,
+    entriesSince,
     balance,
     setBalance,
     pickerDate,
     setPickerDate,
-    note,
-    setNote,
+    day,
+    derived,
     preview,
+    /** A starting count only: the day of the count after it that still stands, or null when none does. */
+    laterCount,
+    /** The balance once saved, as typed with its sign. */
+    value,
     isValid,
     saving,
     save,
-    canRecordMissing,
-    gapIsInterest,
-    recordMissing,
   };
 };

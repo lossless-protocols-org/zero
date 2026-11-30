@@ -8,11 +8,12 @@ import {TITLE_HISTORY_SQL} from './titleHistory';
 import {titleKey} from '../../domain/titleKey';
 import {dayDateClauses, periodClauses} from './expenseDateRange';
 import type {Period} from '../../domain/period';
-import {assertEntryAccount, resolveDefaultAccount} from './accountService';
+import {assertPayingAccount, resolveDefaultAccount} from './accountService';
 import {assertExpenseEditKeepsRefunds, prepareDestroyRefundsOf} from './refundService';
 import {isUsersCategoryOfKind} from './categoryKind';
 import {categoryRefsOf} from './categoryRefs';
 import {toMoneyUnits} from '../../domain/money';
+import {isLocalIsoDate, toDayKey, todayIsoDay} from '../../domain/dates';
 import type {CategoryRef, ExpenseWithCategory} from '../../domain/types';
 
 const mapExpenseWithCategory = (e: Expense, categoryMap: ReadonlyMap<string, CategoryRef>): ExpenseWithCategory => ({
@@ -25,6 +26,7 @@ const mapExpenseWithCategory = (e: Expense, categoryMap: ReadonlyMap<string, Cat
   date: e.date,
   category: categoryMap.get(e.categoryId),
   recurringId: e.recurringId,
+  accountId: e.accountId,
 });
 
 /**
@@ -36,6 +38,7 @@ const mapExpenseWithCategory = (e: Expense, categoryMap: ReadonlyMap<string, Cat
 interface RawExpenseRow {
   id: string;
   recurring_id?: string | null;
+  account_id?: string | null;
   title: string;
   amount: number;
   description: string | null;
@@ -88,6 +91,7 @@ const mapRawExpense = (row: RawExpenseRow, categoryMap: ReadonlyMap<string, Cate
   date: row.date,
   category: categoryMap.get(row.category_id),
   recurringId: row.recurring_id ?? null,
+  accountId: row.account_id ?? null,
 });
 
 /** One expense with its category, or null when the id no longer exists (M19). */
@@ -106,7 +110,7 @@ export const getExpenseAccountId = async (expenseId: string): Promise<string | n
 };
 
 /** The rule an expense write broke. The forms validate first; this is the backstop (audit 2026-11-08 §4.3). */
-type ExpenseRule = 'amountNotPositive' | 'notAnExpenseCategory';
+type ExpenseRule = 'amountNotPositive' | 'notAnExpenseCategory' | 'dateMalformed' | 'dateInFuture';
 
 /** A write refused because it would store an invalid expense. */
 class ExpenseRuleError extends Error {
@@ -124,6 +128,19 @@ const assertAmount = (amount: number): void => {
   }
 };
 
+/**
+ * The form's date rule (DatePicker maxDate = now; a day picker, so any time
+ * today is allowed): a stored local date, on or before today. No future window.
+ */
+const assertExpenseDate = (date: string): void => {
+  if (!isLocalIsoDate(date)) {
+    throw new ExpenseRuleError('dateMalformed');
+  }
+  if (toDayKey(date) > todayIsoDay()) {
+    throw new ExpenseRuleError('dateInFuture');
+  }
+};
+
 /** The category is the user's and an expense one; an archived one is allowed (an old row keeps its category). */
 const assertExpenseCategory = async (userId: string, categoryId: string): Promise<void> => {
   if (!(await isUsersCategoryOfKind(userId, categoryId, 'expense'))) {
@@ -132,8 +149,9 @@ const assertExpenseCategory = async (userId: string, categoryId: string): Promis
 };
 
 /**
- * Creates a new expense. Refuses an amount that is not above zero and a
- * category that is not one of the user's expense categories (ExpenseRuleError).
+ * Creates a new expense. Refuses an amount that is not above zero, a date
+ * that is malformed or after today, and a category that is not one of the
+ * user's expense categories (ExpenseRuleError).
  */
 export const createExpense = async (
   userId: string,
@@ -161,10 +179,11 @@ export const createExpense = async (
       return;
     }
     assertAmount(amount);
+    assertExpenseDate(date);
     await assertExpenseCategory(userId, categoryId);
     // Every expense is paid from an account (schema v5): the one chosen, else the user's default.
     if (options.accountId !== undefined) {
-      await assertEntryAccount(userId, options.accountId);
+      await assertPayingAccount(userId, options.accountId);
     }
     const {accountId, prepared} =
       options.accountId === undefined
@@ -207,7 +226,7 @@ export const updateExpenseById = async (
   await database.write(async () => {
     const expense = await database.get<Expense>('expenses').find(expenseId);
     if (newAccountId !== undefined) {
-      await assertEntryAccount(expense.userId, newAccountId, expense.accountId);
+      await assertPayingAccount(expense.userId, newAccountId, expense.accountId);
     }
     if (newAmount !== undefined) {
       assertAmount(newAmount);

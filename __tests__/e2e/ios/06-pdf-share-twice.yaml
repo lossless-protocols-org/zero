@@ -1,0 +1,31 @@
+# iOS, Pro forced: Share as PDF, close the sheet, Share as PDF again (IOS-6). Before the fix
+# the native side said "could not be shown" under an open sheet, the error alert could not
+# show over it, and the button stayed busy until a relaunch. Starts from the small fixture.
+appId: com.anotherwhy.zero
+---
+- runFlow: common/restore-small.yaml
+- tapOn: 'Reports'
+- tapOn: 'Share as PDF'
+- extendedWaitUntil:
+    visible: 'Copy'
+    timeout: 15000
+# close the sheet by swiping it down (the cancel path)
+- swipe:
+    start: '50%,45%'
+    end: '50%,95%'
+- waitForAnimationToEnd
+- assertNotVisible: 'Copy'
+- assertVisible: 'Share as PDF'
+# again: the sheet must open, and no error is said
+- tapOn: 'Share as PDF'
+- extendedWaitUntil:
+    visible: 'Copy'
+    timeout: 15000
+- assertNotVisible: 'The PDF could not be made.*'
+# close it with Copy (the done path), then once more
+- tapOn: 'Copy'
+- waitForAnimationToEnd
+- tapOn: 'Share as PDF'
+- extendedWaitUntil:
+    visible: 'Copy'
+    timeout: 15000

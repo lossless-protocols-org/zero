@@ -7,6 +7,7 @@
 import React from 'react';
 import {fireEvent, screen} from '@testing-library/react-native';
 import {AccountSections} from '../../../../src/ui/molecules/AccountSections';
+import {navigate} from '../../../../src/platform/navigationUtils';
 import {createAccount} from '../../../../src/data/services/accountService';
 import {getNetWorth, type AccountBalance} from '../../../../src/data/services/netWorthService';
 import {todayIsoDay} from '../../../../src/domain/dates';
@@ -15,6 +16,7 @@ import {seedAccounts, type AccountsSeed} from '../../../harness/accountsSeed';
 import {renderInApp} from '../../../harness/render';
 
 jest.mock('react-i18next', () => require('../../../harness/mocks/reactI18next'));
+jest.mock('../../../../src/platform/navigationUtils', () => ({goBack: jest.fn(), navigate: jest.fn()}));
 
 let seed: AccountsSeed;
 let accounts: AccountBalance[];
@@ -85,8 +87,27 @@ it('what is owed reads as a positive figure; a card offers its bill, a loan does
   expect(onPayBill).toHaveBeenCalledWith(expect.objectContaining({accountId: seed.card}));
 });
 
-it('a class with no account has no section, and archived accounts are left out', async () => {
-  const active = accounts.map(account => (account.name === 'Bike loan' ? {...account, active: false} : account));
+it('a class with no account has no section; an archived account with nothing in it is left out', async () => {
+  const active = accounts.map(account =>
+    account.name === 'Bike loan' ? {...account, active: false, balance: 0} : account,
+  );
   await renderInApp(<AccountSections classes={['loan']} accounts={active} onOpen={onOpen} />);
   expect(screen.queryByText('accounts.classLoan')).toBeNull();
+});
+
+it('an archived account that still owes is listed, marked, and in the subtotal (the rows add up)', async () => {
+  const closed = accounts.map(account => (account.name === 'Bike loan' ? {...account, active: false} : account));
+  await renderInApp(<AccountSections classes={['loan']} accounts={closed} onOpen={onOpen} />);
+  expect(screen.getByText('accounts.classLoan')).toBeTruthy();
+  expect(screen.getByText('Bike loan')).toBeTruthy();
+  expect(screen.getByText('accounts.groupArchived')).toBeTruthy();
+  expect(screen.getAllByText('₹20,000')).toHaveLength(2); // the section's subtotal and the loan's own row
+});
+
+it('an opened group ends with a row that renames it, everywhere it is used', async () => {
+  await renderInApp(<AccountSections classes={['spend']} accounts={accounts} onOpen={onOpen} />);
+  expect(screen.queryByText('accounts.groupRenameTitle')).toBeNull();
+  await fireEvent.press(screen.getByText('Bank'));
+  await fireEvent.press(screen.getByText('accounts.groupRenameTitle'));
+  expect(navigate).toHaveBeenLastCalledWith('GroupFormScreen', {accountClass: 'spend', groupKey: 'bank'});
 });

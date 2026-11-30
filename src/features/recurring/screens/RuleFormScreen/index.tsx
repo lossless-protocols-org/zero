@@ -28,10 +28,10 @@ import {gs} from '../../../../ui/globalStyles';
 
 /** Add or edit something that repeats: what it is, how much, where, how often, from when, and a reminder. */
 export const RuleFormScreen = () => {
-  const ruleId = useRoute<RouteProp<HomeStackParamList, 'RuleFormScreen'>>().params?.ruleId;
+  const params = useRoute<RouteProp<HomeStackParamList, 'RuleFormScreen'>>().params;
   const {t} = useTranslation();
   const colors = useThemeColors();
-  const form = useRuleForm(ruleId);
+  const form = useRuleForm(params?.ruleId, params?.fromEntryId);
   const [showStart, setShowStart] = useState(false);
   const [showEnd, setShowEnd] = useState(false);
   const selected = form.categories.filter(category => category.id === form.categoryId);

@@ -23,7 +23,7 @@ export const DayHeader: React.FC<{
       {label}
     </PrimaryText>
     {/* A day whose refunds outweigh its spending reads as money back, not a minus sign. */}
-    <Amount size={12} color={isBack ? colors.accentGreen : colors.secondaryText}>
+    <Amount size={12} color={isBack ? colors.accentGreen : colors.primaryText}>
       {spend}
     </Amount>
   </View>

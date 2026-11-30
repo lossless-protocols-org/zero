@@ -54,13 +54,16 @@ export const AccountBalanceRow: React.FC<AccountBalanceRowProps> = ({account, on
       iconColor={account.color || colors.primaryText}
       title={name}
       subtitle={
-        overdrawn
-          ? t('accounts.belowZero')
-          : account.isDefault
-            ? t('accounts.defaultBadge')
-            : inCredit
-              ? t('accounts.owesYou')
-              : checked
+        // Closed but still holding or owing money (AccountSections.isListed): say so first.
+        !account.active
+          ? t('accounts.groupArchived')
+          : overdrawn
+            ? t('accounts.belowZero')
+            : account.isDefault
+              ? t('accounts.defaultBadge')
+              : inCredit
+                ? t('accounts.owesYou')
+                : checked
       }
       amount={figure}
       amountColor={inCredit ? colors.accentGreen : owed || overdrawn ? colors.accentRed : undefined}

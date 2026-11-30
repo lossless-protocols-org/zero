@@ -25,6 +25,7 @@ import {V5_TABLES} from '../../src/data/database/v5Tables';
 import {V6_TABLES} from '../../src/data/database/v6Tables';
 import {EXPENSES_USER_DATE_INDEX_SQL} from '../../src/data/database/indexes';
 import {epochFromIsoDate} from '../../src/domain/isoEpoch';
+import {positionSumsArgs, positionSumsSql} from '../../src/data/services/positionSumsQuery';
 
 interface SchemaRow {
   name: string;
@@ -314,7 +315,7 @@ describe('schema v5 backfill, by value (2.8)', () => {
   });
 });
 
-describe('schema v6 (3.0): additive only', () => {
+describe('schema v6 (3.0): additive, and every debt row stamped with its account', () => {
   const snapshot = (db: Database, tables: readonly string[], skip: Record<string, string[]> = {}) =>
     Object.fromEntries(
       tables.map(table => [
@@ -328,7 +329,7 @@ describe('schema v6 (3.0): additive only', () => {
       ]),
     );
 
-  it('upgrading 2.8.0’s database changes no value of any row it held, and adds no row', () => {
+  it('upgrading 2.8.0’s database changes no value of any row it held but the debts’ new account, and adds no row', () => {
     const db = historicDb(5);
     const tables = userTables(db);
     const before = snapshot(db, tables);
@@ -343,8 +344,9 @@ describe('schema v6 (3.0): additive only', () => {
         accounts: ['kind'],
       }),
     ).toEqual(before);
-    // …which are empty: no debt before 3.0 moved money through an account, no row came from a rule.
-    expect(db.query('select id, account_id from debts').all()).toEqual([{id: 'db1', account_id: null}]);
+    // …which are empty but one: every debt before 3.0 is stamped with the default account it was read
+    // against (audit 2026-11-29 H1), so a later change of default moves nothing; no row came from a rule.
+    expect(db.query('select id, account_id from debts').all()).toEqual([{id: 'db1', account_id: 'acct_u1'}]);
     expect(db.query('select recurring_id from expenses where recurring_id is not null').all()).toEqual([]);
     expect(db.query('select recurring_id from incomes where recurring_id is not null').all()).toEqual([]);
     // Held and owed (A2): no account before 3.0 had a kind of the user's own.
@@ -366,12 +368,70 @@ describe('schema v6 (3.0): additive only', () => {
       ?.steps.filter(step => step.type === 'sql');
     expect(sqlSteps?.length).toBeGreaterThan(0);
     const before = structure(db);
+    const rows = Object.fromEntries(userTables(db).map(t => [t, db.query(`select * from ${t} order by id`).all()]));
     for (const step of sqlSteps ?? []) {
       if (step.type === 'sql') {
         expect(() => db.exec(step.sql)).not.toThrow();
       }
     }
     expect(structure(db)).toEqual(before);
+    expect(Object.fromEntries(userTables(db).map(t => [t, db.query(`select * from ${t} order by id`).all()]))).toEqual(
+      rows,
+    );
+    db.close();
+  });
+
+  it.each([1, 2, 3, 4, 5] as const)('from schema %i, every debt row ends on the user’s default account', from => {
+    const db = historicDb(from);
+    upgrade(db, from);
+    expect(db.query('select id, account_id from debts').all()).toEqual([{id: 'db1', account_id: 'acct_u1'}]);
+    db.close();
+  });
+
+  it('a user with no default account keeps debts with no account; a named account is never changed', () => {
+    const db = historicDb(5);
+    db.exec(
+      'update accounts set is_default = 0;' +
+        "insert into debts (id, _changed, _status, description, amount, debtor_id, user_id, date, type, created_at, updated_at) values ('db2', '', 'created', 'x', 1, 'd1', 'u2', '2026-10-05', 'Lend', 7, 7)",
+    );
+    upgrade(db, 5);
+    expect(db.query('select id, account_id from debts order by id').all()).toEqual([
+      {id: 'db1', account_id: null},
+      {id: 'db2', account_id: null},
+    ]);
+    db.close();
+    const named = historicDb(5);
+    upgrade(named, 5);
+    named.exec("update debts set account_id = 'acct_other'");
+    for (const step of migrations.sortedMigrations.find(m => m.toVersion === 6)?.steps ?? []) {
+      if (step.type === 'sql') {
+        named.exec(step.sql);
+      }
+    }
+    expect(named.query('select account_id from debts').all()).toEqual([{account_id: 'acct_other'}]);
+    named.close();
+  });
+
+  // Audit 7a: what a 2.8 upgrader's default account reads on first opening Pro. It has no opening
+  // balance and no count, so it is the sum of all its history: 50,000 in (salary) − 12.5 (lunch)
+  // + 2.5 (refund) + 500 (borrowed from Rohit) = 50,490. The stamp keeps that number on it when the
+  // user makes another account the default.
+  it('an upgrader’s default reads all its history, 50,490, and keeps it when another account becomes the default', () => {
+    const db = historicDb(5);
+    upgrade(db, 5);
+    const balance = (accountId: string): number => {
+      const row = db
+        .query<Record<string, number | null>>(positionSumsSql(1))
+        .get(...positionSumsArgs('u1', accountId, null, ['2026-11-29']));
+      return Math.round(row?.['s0'] ?? 0) / 10_000;
+    };
+    expect(balance('acct_u1')).toBe(50490);
+    db.exec(
+      'update accounts set is_default = 0;' +
+        "insert into accounts (id, _changed, _status, user_id, name, type, currency, opening_balance, opening_date, is_default, account_status, sort_order, icon, color, created_at, updated_at, kind) values ('a2', '', 'created', 'u1', 'HDFC', 'bank', 'INR', 0, null, 1, 1, 1, 'landmark', '#224466', 9, 9, null)",
+    );
+    expect(balance('acct_u1')).toBe(50490);
+    expect(balance('a2')).toBe(0);
     db.close();
   });
 

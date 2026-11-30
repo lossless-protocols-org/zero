@@ -12,12 +12,13 @@ import {useFormatSpend} from '../../../ui/hooks/useFormatSpend';
 import {useOpenEntry} from '../../../ui/hooks/useOpenEntry';
 import type {ExpenseWithCategory, RefundListRow} from '../../../domain/types';
 import {arrangeRows, listSortPreference} from '../listSort';
-import {toListRows, type ListRow} from '../listRows';
+import {toListRows, type IncomeListInput, type IncomeListItemRow, type ListRow} from '../listRows';
 import {useListDeletion} from '../hooks/useListDeletion';
 import {SortChip} from './SortChip';
 import {UndoStrip} from './UndoStrip';
 import {ExpenseRow} from './ExpenseRow';
 import {RefundRow} from './RefundRow';
+import {IncomeRow} from './IncomeRow';
 import {DayHeader} from './DayHeader';
 
 interface TransactionListProps {
@@ -26,11 +27,17 @@ interface TransactionListProps {
   refunds?: readonly RefundListRow[];
   /** How much came back on each expense, for its "refunded" badge. */
   refundedByExpense?: Readonly<Record<string, number>>;
+  /** Home (round three, the thesis): the month's money in, drawn in its day and never added to it. */
+  incomes?: readonly IncomeListInput[];
   targetDate?: string;
   targetMonth?: string;
   edgeToEdge?: boolean;
   ListHeaderComponent?: React.ReactElement;
   ListEmptyComponent?: React.ReactElement;
+  /** Drawn under the last row (the day screen's line about moves). */
+  ListFooterComponent?: React.ReactElement;
+  /** No day headings: a list of one day, whose total the screen already shows (the day screen). */
+  withoutDayHeaders?: boolean;
   refreshing?: boolean;
   onRefresh?: () => void;
   contentContainerStyle?: {paddingBottom?: number};
@@ -39,12 +46,16 @@ interface TransactionListProps {
   onRowsCommitted?: () => void;
   /** Home and the day screen (2.8): a "Sort" chip under the header and the chosen order. Else by date. */
   sortable?: boolean;
+  /** Pro: account names by id (useAccountNames), so each row says "Category · Account". Empty without Pro. */
+  accountNames?: ReadonlyMap<string, string>;
 }
 
 type ListItem = DayListItem<ListRow>;
 
 const EMPTY_REFUNDS: readonly RefundListRow[] = [];
 const EMPTY_REFUNDED: Readonly<Record<string, number>> = {};
+const EMPTY_INCOMES: readonly IncomeListInput[] = [];
+const NO_NAMES: ReadonlyMap<string, string> = new Map();
 
 const keyExtractor = (item: ListItem): string => item.key;
 // Each shape recycles among its own: an undo strip, a refund and an expense
@@ -67,17 +78,21 @@ const TransactionListComponent: React.FC<TransactionListProps> = ({
   allExpenses,
   refunds = EMPTY_REFUNDS,
   refundedByExpense = EMPTY_REFUNDED,
+  incomes = EMPTY_INCOMES,
   targetDate,
   targetMonth,
   edgeToEdge = false,
   ListHeaderComponent,
   ListEmptyComponent,
+  ListFooterComponent,
+  withoutDayHeaders = false,
   refreshing,
   onRefresh,
   contentContainerStyle,
   tutorialSwipeRef,
   onRowsCommitted,
   sortable = false,
+  accountNames = NO_NAMES,
 }) => {
   const colors = useThemeColors();
   const {t} = useTranslation();
@@ -103,9 +118,11 @@ const TransactionListComponent: React.FC<TransactionListProps> = ({
   }, [sort]);
 
   // Expenses and the period's refunds as one signed list (refunds negative): day headers net.
+  // Money in rides along at amount 0, so a day's spent figure never counts it.
   const rows = useMemo(
-    () => toListRows(allExpenses, refunds, refundedByExpense),
-    [allExpenses, refunds, refundedByExpense],
+    () =>
+      toListRows(allExpenses, refunds, refundedByExpense, incomes, category => displayCategoryName(category.name, t)),
+    [allExpenses, refunds, refundedByExpense, incomes, t],
   );
   const presentIds = useMemo(() => rows.map(r => String(r.id)), [rows]);
   const {pendingIds, removedIds, remove, undo, undoHeightOf} = useListDeletion({
@@ -116,27 +133,40 @@ const TransactionListComponent: React.FC<TransactionListProps> = ({
   });
 
   // An entry a recurring rule made asks "this one or the rule?" first (Pro, P9).
-  const {openExpense, showsRepeat} = useOpenEntry();
+  const {openExpense, openIncome, showsRepeat} = useOpenEntry();
   const handleEdit = useCallback(
     (expense: ExpenseWithCategory) => {
       void openExpense({id: String(expense.id), recurringId: expense.recurringId});
     },
     [openExpense],
   );
+  const handleOpenIncome = useCallback(
+    (income: IncomeListItemRow) => {
+      void openIncome({id: income.id, recurringId: income.recurringId});
+    },
+    [openIncome],
+  );
 
   const groupedData = useMemo(
     () => arrangeRows(rows, sort, row => (row.category?.name ? displayCategoryName(row.category.name, t) : '')),
     [rows, sort, t],
   );
-  const listData: ListItem[] = useMemo(
-    () => flattenDayGroups(groupedData, pendingIds, removedIds),
-    [groupedData, pendingIds, removedIds],
-  );
+  const listData: ListItem[] = useMemo(() => {
+    const items = flattenDayGroups(groupedData, pendingIds, removedIds);
+    return withoutDayHeaders ? items.filter(item => item.type !== 'header') : items;
+  }, [groupedData, pendingIds, removedIds, withoutDayHeaders]);
 
   const renderItem = useCallback(
     ({item}: {item: ListItem}) => {
       if (item.type === 'header') {
-        const spend = formatSpend(item.total);
+        // A day of money in alone says what came in, in green; otherwise its spent figure, as always.
+        const spent = formatSpend(item.total);
+        // "₹52 · in ₹2": a day with money in says what came in beside what it spent (board a-home).
+        const spend = item.onlyIncome
+          ? {text: t('money.inAmount', {amount: formatAmount(item.received)}), isBack: true}
+          : item.received > 0
+            ? {...spent, text: [spent.text, t('home.dayIn', {amount: formatAmount(item.received)})].join(' · ')}
+            : spent;
         return (
           <DayHeader
             label={item.label}
@@ -155,6 +185,21 @@ const TransactionListComponent: React.FC<TransactionListProps> = ({
             onUndo={undo}
             edgeToEdge={edgeToEdge}
             rowHeight={undoHeightOf(String(item.row.id))}
+          />
+        );
+      }
+      if (item.row.kind === 'income') {
+        return (
+          <IncomeRow
+            income={item.row}
+            colors={colors}
+            onOpen={handleOpenIncome}
+            edgeToEdge={edgeToEdge}
+            dayLabel={item.dayLabel}
+            showRepeat={showsRepeat}
+            t={t}
+            formatAmount={formatAmount}
+            accountName={accountNames.get(item.row.accountId)}
           />
         );
       }
@@ -185,6 +230,7 @@ const TransactionListComponent: React.FC<TransactionListProps> = ({
           t={t}
           formatAmount={formatAmount}
           showRepeat={showsRepeat}
+          accountName={accountNames.get(item.row.accountId ?? '')}
         />
       );
     },
@@ -193,6 +239,7 @@ const TransactionListComponent: React.FC<TransactionListProps> = ({
       edgeToEdge,
       undo,
       handleEdit,
+      handleOpenIncome,
       remove,
       tutorialSwipeRef,
       undoHeightOf,
@@ -200,6 +247,7 @@ const TransactionListComponent: React.FC<TransactionListProps> = ({
       formatAmount,
       formatSpend,
       showsRepeat,
+      accountNames,
     ],
   );
 
@@ -234,6 +282,7 @@ const TransactionListComponent: React.FC<TransactionListProps> = ({
       getItemType={getItemType}
       ListHeaderComponent={header}
       ListEmptyComponent={ListEmptyComponent}
+      ListFooterComponent={ListFooterComponent}
       refreshControl={refreshControl}
       showsVerticalScrollIndicator={false}
       contentContainerStyle={contentContainerStyle}

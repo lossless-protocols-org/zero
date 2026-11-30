@@ -10,7 +10,9 @@ import {ensureYearInCache} from '../../../data/services/availableYearsCache';
 import {findCategoryIdForTitle} from '../../../data/services/expenseService';
 import {appendErrorLog} from '../../../platform/errorLog';
 import {createAmountSchema, expenseDescriptionSchema, expenseSchema} from '../../../i18n/validationSchema';
-import {formatDate, getISODateTime} from '../../../domain/dates';
+import {formatDate, getISODateTime, toDayKey} from '../../../domain/dates';
+import type {IsoDay} from '../../../domain/types';
+import {saveRepeating, useRepeat} from '../../../ui/hooks/useRepeat';
 import {goBack, navigate} from '../../../platform/navigationUtils';
 import {useReportSaveFailure} from '../../../ui/hooks/useReportFailure';
 import {RefundRuleError, getRefundsByExpense} from '../../../data/services/refundService';
@@ -72,6 +74,11 @@ export const useExpenseForm = (editing?: EditedExpense, draft?: QuickAddDraft) =
     };
   }, [editingId]);
   const account = useEntryAccount(currentAccountId, draft?.accountId);
+  // Repeat (Pro, adding only): the rule starts on the entry's day (board a-add-repeat).
+  const repeat = useRepeat(toDayKey(createdAt) as IsoDay); // toDayKey gives YYYY-MM-DD
+  const repeating = !editing && repeat.repeats;
+  /** A rule names its account: the one picked, else the one the row shows (the default). */
+  const ruleAccountId = account.chosen ?? account.selected?.id;
 
   // Limits follow the currency: a yen has no decimals, COP amounts run into
   // the millions. A flat 1,000,000 cap blocked ordinary expenses (B6).
@@ -80,7 +87,8 @@ export const useExpenseForm = (editing?: EditedExpense, draft?: QuickAddDraft) =
   const isValid =
     expenseSchema.isValid(expenseTitle) &&
     expenseDescriptionSchema.isValid(expenseDescription) &&
-    amountSchema.isValid(Number(expenseAmount));
+    amountSchema.isValid(Number(expenseAmount)) &&
+    (!repeating || ruleAccountId !== undefined);
 
   // In edit mode (or from a quick-add draft) the initial state above runs
   // before the category slice is populated, which would leave the expense
@@ -160,11 +168,16 @@ export const useExpenseForm = (editing?: EditedExpense, draft?: QuickAddDraft) =
     [showAlert, t, formatAmount],
   );
 
+  // M7 (audit 2026-11-29): two taps in one frame both got past `isValid`, and with Repeat on made
+  // two rules. A ref, not state: it holds before React renders again. Released only on a failure;
+  // a saved form is leaving the screen.
+  const savingRef = useRef(false);
   const save = useCallback(async () => {
     const category = selectedCategories[0];
-    if (!isValid || !category) {
+    if (!isValid || !category || savingRef.current) {
       return;
     }
+    savingRef.current = true;
     try {
       if (editing) {
         await updateExpenseById(
@@ -176,12 +189,25 @@ export const useExpenseForm = (editing?: EditedExpense, draft?: QuickAddDraft) =
           createdAt,
           account.chosen,
         );
+      } else if (repeating && repeat.cadence !== null && ruleAccountId !== undefined) {
+        await saveRepeating(
+          userId,
+          {
+            target: 'expense',
+            title: expenseTitle,
+            categoryId: category.id,
+            accountId: ruleAccountId,
+            amount: Number(expenseAmount),
+          },
+          {cadence: repeat.cadence, day: toDayKey(createdAt) as IsoDay, endDate: repeat.endDate}, // toDayKey gives YYYY-MM-DD
+        );
       } else {
         await createExpense(userId, expenseTitle, Number(expenseAmount), expenseDescription, category.id, createdAt, {
           accountId: account.chosen,
         });
       }
     } catch (error) {
+      savingRef.current = false;
       if (editing && error instanceof RefundRuleError) {
         await explainRefundRule(error, editing.id);
         return;
@@ -201,6 +227,10 @@ export const useExpenseForm = (editing?: EditedExpense, draft?: QuickAddDraft) =
     expenseDescription,
     createdAt,
     account.chosen,
+    repeating,
+    repeat.cadence,
+    repeat.endDate,
+    ruleAccountId,
     reportSaveFailure,
     explainRefundRule,
   ]);
@@ -246,6 +276,7 @@ export const useExpenseForm = (editing?: EditedExpense, draft?: QuickAddDraft) =
 
   return {
     account,
+    repeat,
     categories,
     selectedCategories,
     toggleCategorySelection,

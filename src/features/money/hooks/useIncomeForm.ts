@@ -1,4 +1,4 @@
-import {useCallback, useEffect, useMemo, useState} from 'react';
+import {useCallback, useEffect, useMemo, useRef, useState} from 'react';
 import {useTranslation} from 'react-i18next';
 import {useAppSelector} from '../../../store/hooks';
 import {selectUserId} from '../../../store/slices/userIdSlice';
@@ -9,19 +9,26 @@ import {getISODateTime, isIsoDay, isYearMonth, toDayKey} from '../../../domain/d
 import {goBack} from '../../../platform/navigationUtils';
 import {appendErrorLog} from '../../../platform/errorLog';
 import {useDialog} from '../../../ui/context/DialogContext';
-import type {IncomeData} from '../../../domain/types';
+import type {IncomeData, IsoDay} from '../../../domain/types';
+import {saveRepeating, useRepeat} from '../../../ui/hooks/useRepeat';
 import {useIncomeCategories} from '../../../ui/hooks/useIncomeCategories';
 import {useEntryAccount} from '../../../ui/hooks/useEntryAccount';
 import type {IncomeDraft} from '../../../ui/quickAddDraft';
+import {currentPeriodFor} from '../../../pro/monthStart';
 
-/** Where a new income's date starts: today in the current month, else the 1st of the month being viewed. */
+/**
+ * Where a new income's date starts: today when it falls in the month being viewed, else that
+ * month's first day, as the user's months are cut (the 20th with months from the 20th).
+ */
 const initialPickerDate = (yearMonth: string | undefined): string => {
   const today = getISODateTime();
   // A month that is not one (a hand-typed zero://money/add?yearMonth=…) means "today", never an invalid date.
-  if (!isYearMonth(yearMonth) || today.startsWith(yearMonth)) {
+  if (!isYearMonth(yearMonth)) {
     return today;
   }
-  return `${yearMonth}-01T09:00:00`;
+  const period = currentPeriodFor(yearMonth);
+  const day = toDayKey(today);
+  return day >= period.start && day < period.next ? today : `${period.start}T09:00:00`;
 };
 
 /**
@@ -63,8 +70,17 @@ export const useIncomeForm = (editing?: IncomeData, yearMonth?: string, draft?: 
   const schemaIssues = amountSchema.issues(Number(amount));
   const amountErrors = hasInteracted ? schemaIssues.map(issue => issue.message) : [];
   const day = toDayKey(pickerDate);
+  // Repeat (Pro, adding only): the rule starts on the entry's day (board a-add-in).
+  const repeat = useRepeat(day as IsoDay); // toDayKey gives YYYY-MM-DD
+  const repeating = !editing && repeat.repeats;
+  /** A rule names its account: the one picked, else the one the row shows (the default). */
+  const ruleAccountId = account.chosen ?? account.selected?.id;
   const isValid =
-    schemaIssues.length === 0 && categoryId.length > 0 && isIsoDay(day) && expenseDescriptionSchema.isValid(note);
+    schemaIssues.length === 0 &&
+    categoryId.length > 0 &&
+    isIsoDay(day) &&
+    expenseDescriptionSchema.isValid(note) &&
+    (!repeating || ruleAccountId !== undefined);
 
   const messageFor = useCallback(
     (error: unknown): string => {
@@ -76,27 +92,53 @@ export const useIncomeForm = (editing?: IncomeData, yearMonth?: string, draft?: 
     [t],
   );
 
+  // M7 (audit 2026-11-29): `saving` is render state, so two taps in one frame both read it as
+  // false (with Repeat on: two rules). The ref holds at once; released only on a failure.
+  const savingRef = useRef(false);
   const save = useCallback(async () => {
-    if (!isValid || saving || !isIsoDay(day)) {
+    if (!isValid || savingRef.current || !isIsoDay(day)) {
       return;
     }
+    savingRef.current = true;
     setSaving(true);
     try {
       const input = {categoryId, amount: Number(amount), date: day, note: note.trim(), accountId: account.chosen};
       if (editing) {
         await updateIncome(editing.id, input);
+      } else if (repeating && repeat.cadence !== null && ruleAccountId !== undefined) {
+        await saveRepeating(
+          userId,
+          {target: 'income', title: input.note, categoryId, accountId: ruleAccountId, amount: input.amount},
+          {cadence: repeat.cadence, day, endDate: repeat.endDate},
+        );
       } else {
         await createIncome(userId, input);
       }
     } catch (error) {
       appendErrorLog(error, false);
+      savingRef.current = false;
       setSaving(false);
       await showAlert({type: 'error', message: messageFor(error)});
       return;
     }
     setSaving(false);
     goBack(); // Money reads its month again on focus (useFreshWhileFocused)
-  }, [isValid, saving, day, categoryId, amount, note, account.chosen, editing, userId, showAlert, messageFor]);
+  }, [
+    isValid,
+    day,
+    categoryId,
+    amount,
+    note,
+    account.chosen,
+    editing,
+    userId,
+    showAlert,
+    messageFor,
+    repeating,
+    repeat.cadence,
+    repeat.endDate,
+    ruleAccountId,
+  ]);
 
   const remove = useCallback(async () => {
     if (!editing) {
@@ -118,6 +160,7 @@ export const useIncomeForm = (editing?: IncomeData, yearMonth?: string, draft?: 
 
   return {
     account,
+    repeat,
     categories,
     categoryId,
     setCategoryId,

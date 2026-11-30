@@ -1,4 +1,4 @@
-import {TouchableOpacity, View} from 'react-native';
+import {StyleSheet, TouchableOpacity, View} from 'react-native';
 import React, {useCallback} from 'react';
 import {useTranslation} from 'react-i18next';
 import {SheetManager, SheetProps} from 'react-native-actions-sheet';
@@ -6,6 +6,7 @@ import {useThemeColors} from '../hooks/useThemeColors';
 import {CustomBottomSheet} from '../atoms/CustomBottomSheet';
 import {PrimaryText} from '../atoms/PrimaryText';
 import {Icon} from '../atoms/Icons';
+import type {IconName} from '../atoms/IconRegistry';
 import {gs} from '../globalStyles';
 
 /**
@@ -17,7 +18,7 @@ import {gs} from '../globalStyles';
 export const RowActionsSheet: React.FC<SheetProps<'row-actions-sheet'>> = React.memo(props => {
   const {t} = useTranslation();
   const colors = useThemeColors();
-  const {title, onEdit, onDelete, editLabel, deleteLabel, extraActions} = props.payload ?? {};
+  const {title, onEdit, onDelete, editLabel, deleteLabel, extraActions, note} = props.payload ?? {};
 
   const run = useCallback(
     (action?: () => void) => {
@@ -27,6 +28,16 @@ export const RowActionsSheet: React.FC<SheetProps<'row-actions-sheet'>> = React.
     },
     [props.sheetId],
   );
+
+  // As drawn (canvas a-rowactions, a-cat-actions): Edit, Delete, then the row's own actions;
+  // flat rows, an 18 dp icon where the action has one.
+  const options: Array<{name: string; label: string; icon?: IconName; onPress?: () => void}> = [
+    ...(onEdit ? [{name: 'edit', label: editLabel ?? t('common.edit'), icon: 'pencil' as const, onPress: onEdit}] : []),
+    ...(onDelete
+      ? [{name: 'delete', label: deleteLabel ?? t('common.delete'), icon: 'trash-2' as const, onPress: onDelete}]
+      : []),
+    ...(extraActions ?? []),
+  ];
 
   return (
     <CustomBottomSheet
@@ -39,54 +50,32 @@ export const RowActionsSheet: React.FC<SheetProps<'row-actions-sheet'>> = React.
         },
       }}
       gestureEnabled>
-      <View style={[gs.px20, gs.pb10, gs.pt5]}>
-        {(extraActions ?? []).map(extra => (
+      <View style={[gs.px16, gs.pt10, gs.pb10]}>
+        {options.map(option => (
           <TouchableOpacity
-            key={extra.name}
-            onPress={() => run(extra.onPress)}
+            key={option.name}
+            onPress={() => run(option.onPress)}
             activeOpacity={0.6}
             accessibilityRole="button"
-            accessibilityLabel={extra.label}
-            style={[gs.rowCenter, gs.gap12, gs.py12]}>
-            <View style={[gs.size36, gs.roundedFull, gs.center, {backgroundColor: colors.lightAccent}]}>
-              <Icon name={extra.icon} size={16} color={colors.primaryText} />
-            </View>
-            <PrimaryText size={15} weight="medium">
-              {extra.label}
+            accessibilityLabel={option.label}
+            style={[gs.rowCenter, gs.gap12, styles.option]}>
+            {option.icon ? <Icon name={option.icon} size={18} color={colors.primaryText} /> : null}
+            <PrimaryText size={14} weight="medium" style={gs.flex1}>
+              {option.label}
             </PrimaryText>
           </TouchableOpacity>
         ))}
-        {onEdit ? (
-          <TouchableOpacity
-            onPress={() => run(onEdit)}
-            activeOpacity={0.6}
-            accessibilityRole="button"
-            accessibilityLabel={editLabel ?? t('common.edit')}
-            style={[gs.rowCenter, gs.gap12, gs.py12]}>
-            <View style={[gs.size36, gs.roundedFull, gs.center, {backgroundColor: colors.lightAccent}]}>
-              <Icon name="pencil" size={16} color={colors.accentGreen} />
-            </View>
-            <PrimaryText size={15} weight="medium">
-              {editLabel ?? t('common.edit')}
-            </PrimaryText>
-          </TouchableOpacity>
-        ) : null}
-        {onDelete ? (
-          <TouchableOpacity
-            onPress={() => run(onDelete)}
-            activeOpacity={0.6}
-            accessibilityRole="button"
-            accessibilityLabel={deleteLabel ?? t('common.delete')}
-            style={[gs.rowCenter, gs.gap12, gs.py12]}>
-            <View style={[gs.size36, gs.roundedFull, gs.center, {backgroundColor: colors.lightAccent}]}>
-              <Icon name="trash-2" size={16} color={colors.accentOrange} />
-            </View>
-            <PrimaryText size={15} weight="medium" color={colors.accentOrange}>
-              {deleteLabel ?? t('common.delete')}
-            </PrimaryText>
-          </TouchableOpacity>
+        {note ? (
+          <PrimaryText size={11} color={colors.secondaryText} style={styles.note}>
+            {note}
+          </PrimaryText>
         ) : null}
       </View>
     </CustomBottomSheet>
   );
+});
+
+const styles = StyleSheet.create({
+  option: {minHeight: 52},
+  note: {marginTop: 6, marginHorizontal: 3, lineHeight: 15},
 });

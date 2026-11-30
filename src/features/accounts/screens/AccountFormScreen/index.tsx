@@ -1,5 +1,5 @@
 import React, {useState} from 'react';
-import {ScrollView, TouchableOpacity, View} from 'react-native';
+import {Platform, ScrollView, Switch, View} from 'react-native';
 import {useTranslation} from 'react-i18next';
 import {useRoute, type RouteProp} from '@react-navigation/native';
 import {PrimaryView} from '../../../../ui/atoms/PrimaryView';
@@ -8,103 +8,84 @@ import {PrimaryText} from '../../../../ui/atoms/PrimaryText';
 import {PrimaryButton} from '../../../../ui/atoms/PrimaryButton';
 import {CustomInput} from '../../../../ui/atoms/CustomInput';
 import {DatePicker} from '../../../../ui/atoms/DatePicker';
-import {ChoiceChips} from '../../../../ui/molecules/ChoiceChips';
-import {useThemeColors} from '../../../../ui/hooks/useThemeColors';
-import {useAccountGroups} from '../../../../ui/hooks/useAccountGroups';
+import {ListSection} from '../../../../ui/molecules/ListSection';
+import {ListRow} from '../../../../ui/molecules/ListRow';
+import {HeadingPicker} from '../../../../ui/molecules/HeadingPicker';
+import {Segments} from '../../../../ui/molecules/Segments';
+import {useThemeColors, type ThemeColors} from '../../../../ui/hooks/useThemeColors';
 import {goBack} from '../../../../platform/navigationUtils';
 import {logRejection} from '../../../../platform/errorLog';
-import {
-  ACCOUNT_CLASSES,
-  ACCOUNT_KIND_MAX,
-  ACCOUNT_NAME_MAX,
-  accountKindKey,
-  sideOf,
-  type AccountClass,
-} from '../../../../domain/accounts';
+import {ACCOUNT_NAME_MAX, sideOf} from '../../../../domain/accounts';
 import {toDayKey} from '../../../../domain/dates';
-import type {ParseKeys} from 'i18next';
 import type {HomeStackParamList} from '../../../../navigation/types';
-import {REPAY_CADENCES, useAccountForm, type RepayCadence} from '../../hooks/useAccountForm';
-import {CLASS_LABEL, CLASS_MEANING} from '../../../../ui/accountWords';
+import {useAccountForm} from '../../hooks/useAccountForm';
+import {nameSchema} from '../../../../i18n/validationSchema';
 import {gs} from '../../../../ui/globalStyles';
 
-const ADD_TITLE: Record<AccountClass, ParseKeys> = {
-  spend: 'accounts.addSpend',
-  save: 'accounts.addSave',
-  card: 'accounts.addCard',
-  loan: 'accounts.addLoan',
-};
-const CADENCE_LABEL: Record<RepayCadence, ParseKeys> = {
-  weekly: 'accounts.everyWeek',
-  twoWeeks: 'accounts.everyTwoWeeks',
-  monthly: 'accounts.everyMonth',
-};
+/** A label with a switch at its end, and the line that says what it does (the `line` rows of the boards). */
+const SwitchLine: React.FC<{
+  label: string;
+  hint: string;
+  value: boolean;
+  onChange: (next: boolean) => void;
+  disabled?: boolean;
+  colors: ThemeColors;
+  testID?: string;
+}> = ({label, hint, value, onChange, disabled = false, colors, testID}) => (
+  <View style={gs.mt10}>
+    <View style={[gs.rowBetweenCenter, gs.h45]}>
+      <PrimaryText size={14} weight="medium" style={gs.flexShrink}>
+        {label}
+      </PrimaryText>
+      <Switch
+        value={value}
+        onValueChange={onChange}
+        disabled={disabled}
+        accessibilityLabel={label}
+        testID={testID}
+        trackColor={{false: colors.inputBorder, true: colors.accentGreen}}
+      />
+    </View>
+    <PrimaryText size={11} color={colors.secondaryText} style={gs.px3}>
+      {hint}
+    </PrimaryText>
+  </View>
+);
 
 /**
- * Add or edit an account (approved A2/A3; round two item 8; world review
- * W2 to W5). What it is was chosen at the plus, so the form is titled by it
- * and opens on the one thing the user knows, its name; then what it holds or
- * what is owed today (no minus sign to type for a card or a loan), and the
- * group, picked like a category or typed new. The day the figure is from is
- * a quiet link, for the rare case. A new loan may give its repayment and how
- * often it is paid. An edit may move the account between the two classes of
- * its own side. Currency is always the user's.
+ * Add account, the same form from Money (Held chosen) and from Debts (Owed
+ * chosen) (boards a-add-account, a-add-owed): Name; It is Held or Owed; List
+ * under one of the owner's headings, or a new one; a balance it already has,
+ * as of a day; whether a market price sets its worth (Held only; fixed once
+ * made); whether it pays. Editing an account opens the same form, with
+ * "Make default" and "Close" at its foot. A new entry on Owed may be "A
+ * person": then neither priced nor paying applies, and a person is made
+ * (audit 2026-11-29, owner answer 1).
  */
 export const AccountFormScreen = () => {
   const params = useRoute<RouteProp<HomeStackParamList, 'AccountFormScreen'>>().params;
   const accountId = params?.accountId;
+  const startSide = params?.side ?? (params?.accountClass ? sideOf(params.accountClass) : 'held');
   const {t} = useTranslation();
   const colors = useThemeColors();
-  const form = useAccountForm(accountId, params?.accountClass);
-  const groups = useAccountGroups();
+  const form = useAccountForm(accountId, startSide);
   const [showDatePicker, setShowDatePicker] = useState(false);
-  const [showNextPicker, setShowNextPicker] = useState(false);
-  const [typingGroup, setTypingGroup] = useState(false);
-  const kindKey = accountKindKey(form.kind);
-  const offered = groups.byClass[form.accountClass];
-  // A group of the user's own that is not among the chips is shown in the field it was typed in.
-  const ownWord = form.kind.trim() !== '' && !offered.some(group => group.key === kindKey);
-  const sameSide = ACCOUNT_CLASSES.filter(candidate => sideOf(candidate) === sideOf(form.accountClass));
-  const amountLabel = form.isEditing
-    ? form.owed
-      ? t('accounts.openingOwed')
-      : form.accountClass === 'save'
-        ? t('accounts.openingWorth')
-        : t('accounts.openingLabel')
-    : form.owed
-      ? t('accounts.todayOwed')
-      : form.accountClass === 'save'
-        ? t('accounts.todayWorth')
-        : t('accounts.todayBalance');
 
   return (
     <PrimaryView colors={colors}>
-      {/* Longer than a screen: it scrolls (FormScroll is one screen tall in portrait, for the short entry forms). */}
       <ScrollView
         keyboardShouldPersistTaps="handled"
+        // iOS: the page makes room for the keyboard, so Add can be scrolled to while it is up (IOS-5).
+        automaticallyAdjustKeyboardInsets={Platform.OS === 'ios'}
         showsVerticalScrollIndicator={false}
         contentContainerStyle={gs.pb80}>
         <View style={[gs.mb10, gs.mt20]}>
           <AppHeader
             onPress={goBack}
             colors={colors}
-            text={form.isEditing ? t('accounts.editTitle') : t(ADD_TITLE[form.accountClass])}
+            text={form.isEditing ? t('accounts.editTitle') : t('accounts.addTitle')}
           />
         </View>
-        <PrimaryText size={12} color={colors.secondaryText} style={gs.mb15}>
-          {t(CLASS_MEANING[form.accountClass])}
-        </PrimaryText>
-
-        {form.isEditing ? (
-          <ChoiceChips
-            choices={sameSide.map(key => ({key, label: t(CLASS_LABEL[key])}))}
-            value={form.accountClass}
-            onChange={accountClass => {
-              form.setAccountClass(accountClass);
-              form.setKind('');
-            }}
-          />
-        ) : null}
 
         <CustomInput
           colors={colors}
@@ -114,157 +95,147 @@ export const AccountFormScreen = () => {
           label={t('accounts.nameLabel')}
           maxLength={ACCOUNT_NAME_MAX}
           autoCapitalize="words"
+          schema={form.person ? nameSchema : undefined}
+          externalError={form.isDuplicate ? t('validation.duplicateDebtor') : undefined}
         />
 
-        <CustomInput
-          colors={colors}
-          input={form.opening}
-          setInput={form.setOpening}
-          placeholder="0"
-          label={amountLabel}
-          keyboardType={form.owed ? 'decimal-pad' : 'numbers-and-punctuation'}
-        />
-        {form.owed ? (
-          <PrimaryText size={11} color={colors.secondaryText} style={gs.mb15}>
-            {t('accounts.openingOwedHint')}
-          </PrimaryText>
-        ) : null}
-
-        <PrimaryText size={12} color={colors.secondaryText} style={gs.mb8}>
-          {t('accounts.groupLabel')}
+        <PrimaryText size={12} color={colors.secondaryText} style={gs.mb6}>
+          {t('accounts.itIs')}
         </PrimaryText>
-        <View style={[gs.row, gs.wrap, gs.gap8, gs.mb15]}>
-          {offered.map(group => {
-            const selected = group.key === kindKey;
-            return (
-              <TouchableOpacity
-                key={group.key}
-                onPress={() => {
-                  setTypingGroup(false);
-                  form.setKind(selected ? '' : group.label);
-                }}
-                accessibilityRole="button"
-                accessibilityState={{selected}}
-                accessibilityLabel={group.label}
-                style={[
-                  gs.py8,
-                  gs.px14,
-                  gs.rounded12,
-                  gs.minTouch,
-                  gs.center,
-                  {backgroundColor: selected ? colors.primaryText : colors.secondaryAccent},
-                ]}>
-                <PrimaryText size={13} weight="semibold" color={selected ? colors.buttonText : colors.secondaryText}>
-                  {group.label}
-                </PrimaryText>
-              </TouchableOpacity>
-            );
-          })}
-          <TouchableOpacity
-            onPress={() => {
-              setTypingGroup(true);
-              if (!ownWord) {
-                form.setKind('');
-              }
-            }}
-            accessibilityRole="button"
-            accessibilityState={{selected: typingGroup || ownWord}}
-            accessibilityLabel={t('accounts.groupNew')}
-            testID="group-new"
-            style={[
-              gs.py8,
-              gs.px14,
-              gs.rounded12,
-              gs.minTouch,
-              gs.center,
-              {backgroundColor: typingGroup || ownWord ? colors.primaryText : colors.secondaryAccent},
-            ]}>
-            <PrimaryText
-              size={13}
-              weight="semibold"
-              color={typingGroup || ownWord ? colors.buttonText : colors.secondaryText}>
-              {t('accounts.groupNew')}
-            </PrimaryText>
-          </TouchableOpacity>
-        </View>
-        {typingGroup || ownWord ? (
-          <CustomInput
+        <Segments
+          choices={[
+            {key: 'held', label: t('accounts.itIsHeld')},
+            {key: 'owed', label: t('accounts.itIsOwed')},
+          ]}
+          value={form.side}
+          onChange={form.setSide}
+          disabled={form.sideLocked}
+        />
+        {form.personOffered ? (
+          <SwitchLine
+            label={t('accounts.isPerson')}
+            hint={t('debts.meansPerson')}
+            value={form.person}
+            onChange={form.setPerson}
             colors={colors}
-            input={form.kind}
-            setInput={form.setKind}
-            placeholder={t('accounts.groupPlaceholder')}
-            label={t('accounts.groupOwn')}
-            maxLength={ACCOUNT_KIND_MAX}
-            autoCapitalize="words"
+            testID="is-person"
           />
         ) : null}
 
-        {form.asksRepay ? (
-          <View>
-            <CustomInput
-              colors={colors}
-              input={form.repay}
-              setInput={form.setRepay}
-              placeholder="0"
-              label={t('accounts.repayLabel')}
-              keyboardType="decimal-pad"
-            />
-            {form.repay.trim() !== '' ? (
-              <>
-                <PrimaryText size={12} color={colors.secondaryText} style={gs.mb8}>
-                  {t('accounts.repayOften')}
-                </PrimaryText>
-                <ChoiceChips
-                  choices={REPAY_CADENCES.map(key => ({key, label: t(CADENCE_LABEL[key])}))}
-                  value={form.repayCadence}
-                  onChange={form.setRepayCadence}
-                />
-                <DatePicker
-                  setShowDatePicker={setShowNextPicker}
-                  createdAt={`${form.repayNext}T09:00:00`}
-                  showDatePicker={showNextPicker}
-                  setCreatedAt={value => form.setRepayNext(toDayKey(value))}
-                  label={t('accounts.repayNext')}
-                  minDate={new Date()}
-                />
-              </>
-            ) : null}
-            <PrimaryText size={11} color={colors.secondaryText} style={[gs.mt6, gs.mb15]}>
-              {t('accounts.repayHint')}
+        <HeadingPicker headings={form.headings} heading={form.heading} onChange={form.setHeading} />
+
+        {/* A person is only a name and a heading: their lends and borrows go on their screen. */}
+        {form.person ? null : (
+          <View style={[gs.rowBetweenCenter, gs.h45, gs.mt10]}>
+            <PrimaryText size={14} weight="medium">
+              {t('accounts.hasBalance')}
             </PrimaryText>
-          </View>
-        ) : null}
-
-        {form.openingDate !== null ? (
-          <View style={gs.mb10}>
-            <DatePicker
-              setShowDatePicker={setShowDatePicker}
-              createdAt={`${form.openingDate}T09:00:00`}
-              showDatePicker={showDatePicker}
-              setCreatedAt={value => form.setOpeningDate(toDayKey(value))}
-              label={t('accounts.openingDateLabel')}
-              maxDate={new Date()}
+            <Switch
+              value={form.hasBalance}
+              onValueChange={form.setHasBalance}
+              accessibilityLabel={t('accounts.hasBalance')}
+              testID="has-balance"
+              trackColor={{false: colors.inputBorder, true: colors.accentGreen}}
             />
           </View>
+        )}
+        {form.hasBalance && !form.person ? (
+          <>
+            {form.side === 'owed' ? (
+              <View style={gs.mb8}>
+                <Segments
+                  choices={[
+                    {key: 'iOwe', label: t('accounts.iOwe')},
+                    {key: 'owedToMe', label: t('accounts.owedToMe')},
+                  ]}
+                  value={form.owedWay}
+                  onChange={form.setOwedWay}
+                />
+              </View>
+            ) : null}
+            <View style={[gs.row, gs.gap8]}>
+              <View style={gs.flex1}>
+                <CustomInput
+                  colors={colors}
+                  input={form.balance}
+                  setInput={form.setBalance}
+                  placeholder={t('accounts.balance')}
+                  // Both sides: a keyboard with a Done key (iOS's number pad has none, IOS-5). On
+                  // Owed a minus is dropped as typed; I owe / Owed to me says which way it runs.
+                  keyboardType="numbers-and-punctuation"
+                  returnKeyType="done"
+                />
+              </View>
+              <View style={gs.flex1}>
+                <DatePicker
+                  setShowDatePicker={setShowDatePicker}
+                  createdAt={`${form.asOf}T09:00:00`}
+                  showDatePicker={showDatePicker}
+                  setCreatedAt={value => form.setAsOf(toDayKey(value))}
+                  maxDate={new Date()}
+                  shownText={form.fromStart ? t('accounts.fromTheStart') : undefined}
+                />
+              </View>
+            </View>
+            <PrimaryText size={11} color={colors.secondaryText} style={[gs.px3, gs.mt5]}>
+              {t('accounts.openingSentence')}
+            </PrimaryText>
+          </>
         ) : null}
-        <TouchableOpacity
-          onPress={() => form.setOpeningDate(form.openingDate === null ? toDayKey(new Date()) : null)}
-          accessibilityRole="button"
-          testID="other-day"
-          style={[gs.minTouch, gs.mb10]}>
-          <PrimaryText size={12} color={colors.secondaryText}>
-            {form.openingDate === null ? t('accounts.otherDay') : t('accounts.otherDayOff')}
-          </PrimaryText>
-        </TouchableOpacity>
 
-        <View style={gs.mt5}>
+        {form.side === 'held' ? (
+          <SwitchLine
+            label={t('accounts.pricedLabel')}
+            hint={t('accounts.pricedHint')}
+            value={form.priced}
+            onChange={form.setPriced}
+            disabled={form.pricedLocked}
+            colors={colors}
+            testID="priced"
+          />
+        ) : null}
+        {form.person ? null : (
+          <SwitchLine
+            label={t('accounts.paysLabel')}
+            hint={t('accounts.paysHint')}
+            value={form.paysWith}
+            onChange={form.setPaysWith}
+            disabled={form.paysLocked}
+            colors={colors}
+            testID="pays-with"
+          />
+        )}
+
+        <View style={gs.mt15}>
           <PrimaryButton
             onPress={() => logRejection(form.save())}
             colors={colors}
-            buttonTitle={form.isEditing ? t('common.update') : t(ADD_TITLE[form.accountClass])}
+            buttonTitle={form.isEditing ? t('common.update') : t('accounts.addButton')}
             disabled={!form.isValid || form.saving || !form.ready}
           />
         </View>
+
+        {form.loaded ? (
+          <ListSection style={gs.mt20}>
+            {form.canMakeDefault ? (
+              <ListRow
+                icon="star"
+                title={t('accounts.makeDefault')}
+                subtitle={t('accounts.makeDefaultSubtitle')}
+                onPress={() => logRejection(form.makeDefault())}
+                chevron={false}
+              />
+            ) : null}
+            {form.loaded.isDefault ? null : (
+              <ListRow
+                icon="archive"
+                title={form.loaded.active ? t('accounts.closeAccount') : t('accounts.reopenAccount')}
+                onPress={() => logRejection(form.toggleClosed())}
+                chevron={false}
+              />
+            )}
+          </ListSection>
+        ) : null}
       </ScrollView>
     </PrimaryView>
   );

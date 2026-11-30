@@ -150,9 +150,14 @@ public actor StoreKitBilling {
   /// Asks the App Store to sync first, then answers. `AppStore.sync()` shows
   /// the system's sign-in, so this runs only from the Restore purchases button.
   public func restoreJSON() async -> String {
-    // A cancelled or failed sync changes nothing about what the cache holds, which is still the answer.
-    try? await AppStore.sync()
-    return await entitlementsJSON()
+    // A cancelled or failed sync changes nothing about what the cache holds, which is still the answer;
+    // only a sync that went through can say the account has nothing to restore.
+    var synced = false
+    do {
+      try await AppStore.sync()
+      synced = true
+    } catch {}
+    return BillingAnswer.afterRestore(BillingAnswer.answer(facts: await facts()), synced: synced).json
   }
 
   // MARK: - Buying

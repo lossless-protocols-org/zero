@@ -50,11 +50,19 @@ export const SegmentedTabs = <K extends string>({tabs, value, onChange, colors}:
               styles.tab,
               selected && {backgroundColor: colors.primaryText},
             ]}>
-            <PrimaryText size={13} weight="semibold" color={selected ? colors.buttonText : colors.secondaryText}>
+            {/* As drawn (canvas a-categories, "Expense 16"): one size; only the selected tab is bold. */}
+            <PrimaryText
+              size={13}
+              weight={selected ? 'semibold' : 'regular'}
+              color={selected ? colors.buttonText : colors.secondaryText}>
               {tab.label}
             </PrimaryText>
             {tab.count === undefined ? null : (
-              <PrimaryText size={11} variant="number" color={selected ? colors.buttonText : colors.secondaryText}>
+              <PrimaryText
+                size={13}
+                weight={selected ? 'semibold' : 'regular'}
+                variant="number"
+                color={selected ? colors.buttonText : colors.secondaryText}>
                 {tab.count}
               </PrimaryText>
             )}

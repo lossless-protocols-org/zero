@@ -1,5 +1,5 @@
 import React, {memo, useState} from 'react';
-import {View} from 'react-native';
+import {StyleSheet, View} from 'react-native';
 import {useTranslation} from 'react-i18next';
 import {PrimaryView} from '../../../ui/atoms/PrimaryView';
 import {FormScroll} from '../../../ui/atoms/FormScroll';
@@ -10,7 +10,9 @@ import {CustomInput} from '../../../ui/atoms/CustomInput';
 import {AmountInput} from '../../../ui/atoms/AmountInput';
 import {DatePicker} from '../../../ui/atoms/DatePicker';
 import {CategoryContainer} from '../../../ui/molecules/CategoryContainer';
-import {AccountRow} from '../../../ui/molecules/AccountRow';
+import {EntryLine} from '../../../ui/molecules/EntryLine';
+import {RepeatPicker} from '../../../ui/molecules/RepeatPicker';
+import {displayAccountName} from '../../../i18n/displayNames';
 import {useThemeColors} from '../../../ui/hooks/useThemeColors';
 import {useIncomeForm} from '../hooks/useIncomeForm';
 import {expenseDescriptionSchema} from '../../../i18n/validationSchema';
@@ -23,18 +25,22 @@ import type {IncomeDraft} from '../../../ui/quickAddDraft';
 interface IncomeEntryProps {
   /** The income being edited; absent when adding one. */
   editing?: IncomeData;
-  /** The month the Money tab showed, for a new entry's date. */
+  /** A month to date a new entry in (its first day when not the current month); today when absent. */
   yearMonth?: string;
   /** Filled in by reconcile's "Record what's missing" (3.0). */
   draft?: IncomeDraft;
+  /** Home's add form: the Spent or Money in switch under the header (round three). */
+  kindSwitch?: React.ReactNode;
 }
 
 /**
- * Money in: amount, day, note. Deliberately unlike the expense form (R11):
+ * Money in (board a-add-in): note, amount, day, the account it came into
+ * and Repeat (Pro), the category when there is more than one, and what money
+ * in is. Deliberately unlike the expense form (R11):
  * no title, no category grid while there is one income category, no
  * daily-allowance hint, no time of day.
  */
-const IncomeEntryComponent: React.FC<IncomeEntryProps> = ({editing, yearMonth, draft}) => {
+const IncomeEntryComponent: React.FC<IncomeEntryProps> = ({editing, yearMonth, draft, kindSwitch}) => {
   const {t} = useTranslation();
   const colors = useThemeColors();
   const [showDatePicker, setShowDatePicker] = useState(false);
@@ -48,9 +54,20 @@ const IncomeEntryComponent: React.FC<IncomeEntryProps> = ({editing, yearMonth, d
           <AppHeader
             onPress={() => goBack()}
             colors={colors}
-            text={editing ? t('money.editTitle') : t('money.addTitle')}
+            text={editing ? t('money.editTitle') : kindSwitch ? t('transaction.addTitle') : t('money.addTitle')}
           />
         </View>
+        {kindSwitch}
+
+        <CustomInput
+          colors={colors}
+          input={form.note}
+          setInput={form.setNote}
+          placeholder={t('money.notePlaceholder')}
+          label={t('money.noteLabel')}
+          schema={expenseDescriptionSchema}
+          returnKeyType="done"
+        />
 
         <PrimaryText size={12} color={colors.secondaryText} style={gs.mb5}>
           {t('transaction.amountLabel')}
@@ -79,22 +96,19 @@ const IncomeEntryComponent: React.FC<IncomeEntryProps> = ({editing, yearMonth, d
           maxDate={new Date()}
         />
 
-        <AccountRow {...form.account} />
-
-        <CustomInput
-          colors={colors}
-          input={form.note}
-          setInput={form.setNote}
-          placeholder={t('money.notePlaceholder')}
-          label={t('money.noteLabel')}
-          schema={expenseDescriptionSchema}
-          returnKeyType="done"
-        />
+        {form.account.shown && form.account.selected ? (
+          <EntryLine
+            label={t('transaction.intoLabel')}
+            value={displayAccountName(form.account.selected.name, t)}
+            onPress={form.account.pick}
+          />
+        ) : null}
+        {editing ? null : <RepeatPicker repeat={form.repeat} />}
 
         {/* Free has one income category; the choice appears only once there are more (3.0). */}
         {form.categories.length > 1 ? (
           <>
-            <PrimaryText size={12} color={colors.secondaryText} style={gs.mb8}>
+            <PrimaryText size={12} color={colors.secondaryText} style={[gs.mb6, gs.mt15]}>
               {t('money.categoryLabel')}
             </PrimaryText>
             <CategoryContainer
@@ -110,8 +124,11 @@ const IncomeEntryComponent: React.FC<IncomeEntryProps> = ({editing, yearMonth, d
             />
           </>
         ) : null}
+        <PrimaryText size={11} color={colors.secondaryText} style={[gs.mt4, gs.mx3, styles.hint]}>
+          {t('transaction.moneyInHint')}
+        </PrimaryText>
 
-        <View style={[gs.mt5, gs.gap10]}>
+        <View style={[gs.mt15, gs.gap10]}>
           <PrimaryButton
             onPress={() => logRejection(form.save())}
             colors={colors}
@@ -133,3 +150,7 @@ const IncomeEntryComponent: React.FC<IncomeEntryProps> = ({editing, yearMonth, d
 };
 
 export const IncomeEntry = memo(IncomeEntryComponent);
+
+const styles = StyleSheet.create({
+  hint: {lineHeight: 15},
+});

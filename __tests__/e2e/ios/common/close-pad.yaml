@@ -1,0 +1,17 @@
+# Close the iOS number pad through its Done bar. The bar can show a moment after
+# the pad, so a first tap may miss; "Dictate" is on screen while any keyboard is up.
+appId: com.anotherwhy.zero
+---
+- waitForAnimationToEnd
+- tapOn:
+    text: 'Done'
+    optional: true
+- runFlow:
+    when:
+      visible: 'Dictate'
+    commands:
+      - waitForAnimationToEnd
+      - tapOn:
+          text: 'Done'
+          optional: true
+- assertNotVisible: 'Dictate'

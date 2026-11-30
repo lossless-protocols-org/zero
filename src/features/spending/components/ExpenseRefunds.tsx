@@ -18,7 +18,12 @@ import {gs} from '../../../ui/globalStyles';
  * refund belongs to its expense). Each refund opens for editing; "Got money
  * back" stays while anything is left to come back.
  */
-const ExpenseRefundsComponent: React.FC<{expenseId: string; expenseAmount: number}> = ({expenseId, expenseAmount}) => {
+const ExpenseRefundsComponent: React.FC<{
+  expenseId: string;
+  expenseAmount: number;
+  /** What the expense is called (its title, else its category): a refund is read as "Refund on" it (ADD-2). */
+  expenseName: string;
+}> = ({expenseId, expenseAmount, expenseName}) => {
   const {t} = useTranslation();
   const colors = useThemeColors();
   const formatAmount = useFormatAmount();
@@ -38,8 +43,9 @@ const ExpenseRefundsComponent: React.FC<{expenseId: string; expenseAmount: numbe
           onPress={() => navigate('RefundScreen', {expenseId, refundId: refund.id})}
           activeOpacity={0.7}
           accessibilityRole="button"
-          accessibilityLabel={t('refund.rowLabel', {
-            title: refund.note || t('refund.section'),
+          accessibilityLabel={t(refund.note ? 'refund.rowLabelNote' : 'refund.rowLabel', {
+            title: expenseName,
+            note: refund.note,
             amount: formatAmount(refund.amount),
             date: formatDisplayDate(refund.date, 'dayMonth'),
           })}

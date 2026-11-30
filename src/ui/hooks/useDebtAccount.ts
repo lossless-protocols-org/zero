@@ -1,5 +1,4 @@
 import {useCallback, useEffect, useMemo, useState} from 'react';
-import {useTranslation} from 'react-i18next';
 import {SheetManager} from 'react-native-actions-sheet';
 import {useAppSelector} from '../../store/hooks';
 import {selectUserId} from '../../store/slices/userIdSlice';
@@ -10,19 +9,18 @@ import {useProFeature} from './useProFeature';
 
 /**
  * The account row of the debt form (3.0, Pro): which account the money moved
- * through, or none. Unlike an entry, a debt starts on NO account, as every
- * debt before 3.0: lending cash from your pocket is a choice, not a default.
- * Hidden without Pro; then the save sends nothing and an edit keeps the
- * account it has (L6).
+ * through. A new debt shows the default account, which is where it is written
+ * when nothing else is picked (every debt row names its account). Hidden
+ * without Pro; then the save sends nothing and an edit keeps the account it
+ * has (L6).
  *
- * `chosen`: undefined until the user picks; null for "No account".
+ * `chosen`: undefined until the user picks.
  */
 export const useDebtAccount = (current: string | null | undefined) => {
-  const {t} = useTranslation();
   const pro = useProFeature('accounts');
   const userId = useAppSelector(selectUserId);
   const [accounts, setAccounts] = useState<AccountSummary[]>([]);
-  const [chosen, setChosen] = useState<string | null | undefined>(undefined);
+  const [chosen, setChosen] = useState<string | undefined>(undefined);
 
   useEffect(() => {
     if (!pro || !userId) {
@@ -43,25 +41,22 @@ export const useDebtAccount = (current: string | null | undefined) => {
 
   // Lent or borrowed through money to spend or through a card (a friend used it); never a loan or savings.
   const active = useMemo(() => accounts.filter(account => account.active && canPayFrom(account.type)), [accounts]);
-  const selectedId = chosen === undefined ? (current ?? null) : chosen;
+  const selectedId = chosen ?? current ?? accounts.find(account => account.isDefault)?.id;
   const pick = useCallback(() => {
     void SheetManager.show('account-picker-sheet', {
       payload: {
         accounts: active,
         selectedId: selectedId ?? '',
-        noneLabel: t('accounts.noAccount'),
-        // '' is the sheet's "No account" row.
-        onSelect: (id: string) => setChosen(id === '' ? null : id),
+        onSelect: (id: string) => setChosen(id),
       },
     });
-  }, [active, selectedId, t]);
+  }, [active, selectedId]);
 
   return {
     shown: pro && active.length > 0,
     selected: accounts.find(account => account.id === selectedId),
-    emptyLabel: t('accounts.noAccount'),
     pick,
-    /** What the save passes on: undefined unless the user picked (null: no account). */
+    /** What the save passes on: undefined unless the user picked. */
     chosen: pro ? chosen : undefined,
   };
 };

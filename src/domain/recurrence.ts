@@ -42,6 +42,22 @@ const fromUtc = (date: Date): IsoDay =>
 
 const daysIn = (year: number, monthIndex: number): number => new Date(Date.UTC(year, monthIndex + 1, 0)).getUTCDate();
 
+/**
+ * Orders two days: negative when `a` is first. As numbers, not text: a far
+ * occurrence (year 10078, or the 1,024-step probe below) compared as text
+ * reads as before 2026 (audit M2). A day that is not one (a probe past the
+ * last year a JS Date holds) is after every day.
+ */
+export const compareDays = (a: string, b: string): number => {
+  const key = (day: string): number => {
+    const [y, m, d] = parts(day);
+    const value = y * 10_000 + m * 100 + d;
+    return Number.isFinite(value) ? value : Infinity;
+  };
+  const [ka, kb] = [key(a), key(b)];
+  return ka === kb ? 0 : ka < kb ? -1 : 1;
+};
+
 /** The `index`-th occurrence (0 is the first day itself). */
 export const occurrence = (rule: Recurrence, index: number): IsoDay => {
   const [y, m, d] = parts(rule.startDate);
@@ -66,7 +82,7 @@ export const occurrence = (rule: Recurrence, index: number): IsoDay => {
 
 /** Whether the `index`-th occurrence is before the rule's end (or the rule has none). */
 const withinEnd = (rule: Recurrence, index: number): boolean =>
-  rule.endDate === null || occurrence(rule, index) <= rule.endDate;
+  rule.endDate === null || compareDays(occurrence(rule, index), rule.endDate) <= 0;
 
 /**
  * The occurrences due by the end of `today`, from `fromIndex` on: at most
@@ -75,7 +91,7 @@ const withinEnd = (rule: Recurrence, index: number): boolean =>
 export const dueIndexes = (rule: Recurrence, fromIndex: number, today: string, limit: number): number[] => {
   const due: number[] = [];
   for (let index = fromIndex; due.length < limit; index++) {
-    if (!withinEnd(rule, index) || occurrence(rule, index) > today) {
+    if (!withinEnd(rule, index) || compareDays(occurrence(rule, index), today) > 0) {
       break;
     }
     due.push(index);
@@ -92,11 +108,11 @@ export const firstIndexOnOrAfter = (rule: Recurrence, fromIndex: number, day: st
   // Occurrences only move forward, so a walk ends; a skip in large steps first keeps it short
   // for a daily rule years behind.
   for (let jump = 1024; jump >= 1; jump = Math.floor(jump / 2)) {
-    while (occurrence(rule, index + jump) < day) {
+    while (compareDays(occurrence(rule, index + jump), day) < 0) {
       index += jump;
     }
   }
-  return occurrence(rule, index) < day ? index + 1 : index;
+  return compareDays(occurrence(rule, index), day) < 0 ? index + 1 : index;
 };
 
 /** The rule's next occurrence from `index`, or null when it has ended. */
@@ -118,6 +134,3 @@ export const toRuleTarget = (value: string): RuleTarget =>
  * and is never repaired silently (ZERO_3.0_ENTITLEMENT.md §4).
  */
 export type RuleStatus = 'active' | 'paused' | 'ended' | 'needsCategory' | 'needsAccount';
-
-/** The most occurrences one automatic run writes for a rule (plan P9: bounded catch-up). */
-export const MAX_DUE_PER_RUN = 12;

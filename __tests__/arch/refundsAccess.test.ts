@@ -28,6 +28,8 @@ const ALLOWED = new Set([
   'src/data/services/trendsService.ts',
   // 3.0: removing Pro data moves refunds on other accounts to the default (law L9).
   'src/data/services/accountsFold.ts',
+  // Build brief 2026-11-22: whether any row names an account before it is deleted (thesis P7). Counts; reads no amount.
+  'src/data/services/accountService.ts',
 ]);
 
 const walk = (dir: string, out: string[] = []): string[] => {

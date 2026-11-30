@@ -27,7 +27,7 @@ it('holds the month on screen: its rows, its refunds, its money in and its budge
       yearMonth: '2026-11',
       period: periodFor('2026-11'),
       received: 0,
-      budget: 2000,
+      budget: {amount: 2000, exceeded: false, over: 0, free: 1830, billsStillDue: 0},
     }),
   );
   await act(() => result.current.sharePdf());

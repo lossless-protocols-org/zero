@@ -22,7 +22,7 @@ export const PickCategoriesScreen = () => {
       <View style={gs.flex1}>
         <TouchableOpacity
           style={[gs.selfEnd, gs.mt5p, gs.minTouch, gs.px10]}
-          onPress={handleSkip}
+          onPress={() => logRejection(handleSkip())}
           accessibilityRole="button">
           <PrimaryText size={13} weight="medium" color={colors.secondaryText}>
             {t('common.skip')}

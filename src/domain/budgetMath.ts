@@ -92,6 +92,14 @@ interface BudgetStatus {
 }
 
 /**
+ * Home's "Free": what is left of the budget once the bills still due this
+ * month are paid, never below 0. One rule for Home and the widget (WID-1).
+ * `balance` is budget − spent; `bills` is ignored when below 0.
+ */
+export const freeOf = (balance: number, bills: number): number =>
+  Math.max(fromMoneyUnits(toMoneyUnits(balance) - toMoneyUnits(Math.max(bills, 0))), 0);
+
+/**
  * One month against its budget (audit 2026-11-08 §5): Home and Reports each
  * computed this in the component, in floats. Money is added in exact units
  * (R10); money back today is spread over the days left (splitForAllowance).
@@ -139,7 +147,7 @@ export const budgetStatus = ({
     dailyBudget: allowance,
     dailyLeft: fromMoneyUnits(toMoneyUnits(allowance) - toMoneyUnits(split.spentToday)),
     billsStillDue: bills,
-    free: Math.max(fromMoneyUnits(toMoneyUnits(balance) - toMoneyUnits(bills)), 0),
+    free: freeOf(balance, bills),
     billsFill: budget > 0 ? Math.min((bills / budget) * 100, 100 - fill) : 0,
   };
 };

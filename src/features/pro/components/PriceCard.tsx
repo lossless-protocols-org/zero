@@ -1,6 +1,5 @@
 import React from 'react';
-import {View} from 'react-native';
-import {PrimaryButton} from '../../../ui/atoms/PrimaryButton';
+import {ActivityIndicator, StyleSheet, TouchableOpacity, View} from 'react-native';
 import {PrimaryText} from '../../../ui/atoms/PrimaryText';
 import {gs} from '../../../ui/globalStyles';
 import {useThemeColors} from '../../../ui/hooks/useThemeColors';
@@ -18,28 +17,62 @@ interface PriceCardProps {
   disabled: boolean;
 }
 
-/** One way to buy zero Pro: its price, its terms in full, and the button. */
+/**
+ * One way to buy zero Pro, as drawn (canvas a-pro): its name, the store's
+ * price, its terms in full, and the button. Two sit side by side.
+ */
 export const PriceCard: React.FC<PriceCardProps> = ({title, price, terms, note, action, onPress, busy, disabled}) => {
   const colors = useThemeColors();
+  const off = disabled || busy;
   return (
-    <View style={[gs.rounded12, gs.p14, gs.gap8, {backgroundColor: colors.containerColor}]}>
-      <View style={gs.rowBetweenCenter}>
-        <PrimaryText size={15} weight="semibold" accessibilityRole="header">
-          {title}
-        </PrimaryText>
-        <PrimaryText size={15} weight="semibold" variant="number">
-          {price}
-        </PrimaryText>
-      </View>
-      <PrimaryText size={12} color={colors.secondaryText}>
+    <View style={[gs.flex1, gs.rounded12, styles.card, {backgroundColor: colors.primaryBackground}]}>
+      <PrimaryText size={14} weight="semibold" accessibilityRole="header">
+        {title}
+      </PrimaryText>
+      <PrimaryText size={13} variant="number" style={styles.price}>
+        {price}
+      </PrimaryText>
+      <PrimaryText size={11} color={colors.secondaryText} style={styles.terms}>
         {terms}
       </PrimaryText>
       {note ? (
-        <PrimaryText size={12} color={colors.accentGreen}>
+        <PrimaryText size={11} color={colors.accentGreen} style={styles.note}>
           {note}
         </PrimaryText>
       ) : null}
-      <PrimaryButton onPress={onPress} colors={colors} buttonTitle={action} loading={busy} disabled={disabled} />
+      <TouchableOpacity
+        onPress={onPress}
+        disabled={off}
+        activeOpacity={0.7}
+        accessibilityRole="button"
+        accessibilityLabel={action}
+        accessibilityState={{disabled: off, busy}}
+        // 36 dp as drawn; the slop brings the touch target to 44.
+        hitSlop={PILL_SLOP}
+        style={[
+          gs.rounded12,
+          gs.center,
+          styles.pill,
+          {backgroundColor: disabled && !busy ? colors.secondaryText : colors.primaryText},
+        ]}>
+        {busy ? (
+          <ActivityIndicator color={colors.buttonText} />
+        ) : (
+          <PrimaryText size={13} weight="semibold" color={colors.buttonText}>
+            {action}
+          </PrimaryText>
+        )}
+      </TouchableOpacity>
     </View>
   );
 };
+
+const PILL_SLOP = {top: 4, bottom: 4, left: 0, right: 0};
+
+const styles = StyleSheet.create({
+  card: {padding: 12},
+  price: {marginTop: 4},
+  terms: {marginTop: 2, minHeight: 30, lineHeight: 15},
+  note: {marginTop: 2, lineHeight: 15},
+  pill: {height: 36, marginTop: 8},
+});

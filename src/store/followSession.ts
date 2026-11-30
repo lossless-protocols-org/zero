@@ -5,6 +5,7 @@ import {fetchUserData} from './slices/userIdSlice';
 import {monthStartChanged} from './monthStartChanged';
 import {subscribeMonthStartDay} from '../pro/monthStart';
 import {observeTables, type WatchedTable} from '../data/services/tableChanges';
+import {isOnboardedPreference} from '../platform/onboarding';
 
 /** Session data, the table it comes from, and how to read it again. */
 const FOLLOWED: ReadonlyArray<{table: WatchedTable; read: (dispatch: AppDispatch) => unknown}> = [
@@ -24,7 +25,8 @@ const FOLLOWED: ReadonlyArray<{table: WatchedTable; read: (dispatch: AppDispatch
  * the screen showing it (ui/hooks/useFreshWhileFocused). The user row is
  * followed for the day their month starts on (3.0, P11).
  *
- * Writes in the same tick are read once. Returns the function that stops.
+ * Writes in the same tick are read once. Stops by itself when the session
+ * ends (the onboarded flag is cleared). Returns the function that stops.
  */
 export const followSession = (dispatch: AppDispatch): (() => void) => {
   const stops = FOLLOWED.map(({table, read}) => {
@@ -51,5 +53,23 @@ export const followSession = (dispatch: AppDispatch): (() => void) => {
   // every month in the store was read for the old boundaries: drop them and show today's month.
   // The screens read again by themselves (useMonthView and the rest depend on the day).
   stops.push(subscribeMonthStartDay(() => dispatch(monthStartChanged())));
-  return () => stops.forEach(stop => stop());
+  let stopped = false;
+  const stop = () => {
+    if (!stopped) {
+      stopped = true;
+      stops.forEach(each => each());
+    }
+  };
+  // The session ends the moment the flag is cleared (Delete all data), not a
+  // render later when App's effect cleans up: a read already queued by the
+  // wipe would find no user row and show "your profile couldn't be found"
+  // over the Welcome screen (SET-1).
+  stops.push(
+    isOnboardedPreference.subscribe(() => {
+      if (!isOnboardedPreference.get()) {
+        stop();
+      }
+    }),
+  );
+  return stop;
 };

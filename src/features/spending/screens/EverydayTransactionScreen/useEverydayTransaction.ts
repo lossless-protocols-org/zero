@@ -19,7 +19,8 @@ export const useEverydayTransaction = (route: EverydayTransactionRouteProp) => {
     refunds,
     refundedByExpense,
   } = useAppSelector(state => selectFilteredPeriod(state, {kind: 'day', date: expenseDate}));
-  const formattedDate = formatDisplayDate(expenseDate, 'date');
+  // "5 November 2026": the screen's title.
+  const formattedDate = formatDisplayDate(expenseDate, 'dateLong');
   const colors = useThemeColors();
 
   useFreshWhileFocused(

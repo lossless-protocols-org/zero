@@ -5,8 +5,18 @@ import {useAppliedPro} from './useProFeature';
 import {useFreshWhileFocused} from './useFreshWhileFocused';
 import type {WatchedTable} from '../../data/services/tableChanges';
 
-/** Where Pro data lives: a restore, a removal, or a lapse while Settings is open changes the count. */
-const PRO_DATA_TABLES: readonly WatchedTable[] = ['accounts', 'transfers', 'checkpoints', 'categories'];
+/**
+ * Where Pro data lives (every table a PRO_DATA_PARTS count reads: rules, and a user's month
+ * start): a restore, a removal, or a lapse while Settings is open changes the count.
+ */
+const PRO_DATA_TABLES: readonly WatchedTable[] = [
+  'accounts',
+  'transfers',
+  'checkpoints',
+  'categories',
+  'recurring_rules',
+  'users',
+];
 
 /**
  * The rows this person owns and cannot see (3.0 law L9): how many, and their

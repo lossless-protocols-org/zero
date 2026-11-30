@@ -18,6 +18,9 @@ interface AppHeaderProps {
 export const AppHeader: React.FC<AppHeaderProps> = React.memo(
   ({onPress, colors, text, subtitle, iconSize = 24, rightAction}) => {
     const {t} = useTranslation();
+    // As drawn on the canvas (2026-11-21): with nothing on the right the title is centred, 15 dp,
+    // and a spacer as wide as the back arrow keeps it on the screen's middle; with an action it starts at the left.
+    const centred = !rightAction;
     return (
       <View style={[gs.row, gs.itemsCenter, gs.justifyBetween]}>
         <View style={[gs.row, gs.itemsCenter, gs.flex1]}>
@@ -30,15 +33,26 @@ export const AppHeader: React.FC<AppHeaderProps> = React.memo(
             <Icon name="arrow-left" size={iconSize} color={colors.primaryText} />
           </TouchableOpacity>
           <View style={gs.flex1}>
-            <PrimaryText numberOfLines={1} ellipsizeMode="tail" accessibilityRole="header">
+            <PrimaryText
+              size={centred ? 15 : 14}
+              numberOfLines={1}
+              ellipsizeMode="tail"
+              accessibilityRole="header"
+              style={centred ? gs.textCenter : undefined}>
               {text}
             </PrimaryText>
             {subtitle && (
-              <PrimaryText size={12} color={colors.secondaryText} numberOfLines={1} ellipsizeMode="tail">
+              <PrimaryText
+                size={12}
+                color={colors.secondaryText}
+                numberOfLines={1}
+                ellipsizeMode="tail"
+                style={centred ? gs.textCenter : undefined}>
                 {subtitle}
               </PrimaryText>
             )}
           </View>
+          {centred ? <View style={[gs.ml10, {width: iconSize}]} /> : null}
         </View>
         {rightAction && <View style={gs.ml10}>{rightAction}</View>}
       </View>

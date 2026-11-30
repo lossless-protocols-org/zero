@@ -50,6 +50,7 @@ const figures: Figures = {
   spentToday: 120,
   received: 80_000,
   budget: 30_000,
+  billsStillDue: 0,
   quick: [
     {id: 'cat_food', name: 'Food'},
     {id: 'cat_grocery', name: 'Grocery'},
@@ -66,6 +67,8 @@ const contract = {
   ready: buildWidgetSnapshot(figures, text),
   hidden: buildWidgetSnapshot({...figures, hideAmounts: true}, text),
   underBudget: buildWidgetSnapshot({...figures, spentMonth: 7_500, received: 0, quick: []}, text),
+  // WID-1: with bills still due, "left" is Home's "Free" (30,000 − 7,500 − 2,000).
+  billsDue: buildWidgetSnapshot({...figures, spentMonth: 7_500, received: 0, quick: [], billsStillDue: 2_000}, text),
   setup: setupSnapshot('en-IN', 1_793_980_000_000),
   // 3.0 (P11): months that start on the 7th. '2026-11' is 7 Nov to 6 Dec; the 8th is its second day.
   salaryDay: buildWidgetSnapshot(

@@ -6,8 +6,7 @@ import {Debtor} from '../database/models/Debtor';
 import {assertUserId} from './assertUserId';
 import {AccountRuleError} from './accountService';
 import {accountNameKey, cleanAccountName, isValidAccountName, storedTypeFor} from '../../domain/accounts';
-import {BORROW, LEND, debtorGroupOf, netDebt} from '../../domain/debtType';
-import type {IsoDay} from '../../domain/types';
+import {BORROW, LEND, isTallyKind, netDebt} from '../../domain/debtType';
 
 /**
  * The tally asked for is not one: it is a person, or not this user's.
@@ -23,10 +22,12 @@ export class NotATallyError extends Error {
 /**
  * Turns one of the free app's card or loan tallies into a full card or loan
  * (approved model A2, "Free and Pro"). One batch, and nothing is deleted:
- * - an account of the class asked for is made under the tally's name, owing
- *   what the tally nets to today (a tally you are owed on starts in credit);
- * - the tally gets one closing entry that brings it to nothing, so its
- *   history stays readable and net worth counts the debt once, not twice.
+ * - an account of the class asked for is made under the tally's name, with
+ *   nothing at the start;
+ * - one move from the tally to it (§19 G4): a debt row through the new
+ *   account that brings the tally to nothing, so the account now owes what
+ *   the tally netted to (a tally you are owed on leaves it in credit), the
+ *   tally's history stays readable, and net worth does not change.
  * Tier-blind like every service: the screen decides who is offered it.
  *
  * @param closingNote What the closing entry says ("Moved to accounts"), in the user's language.
@@ -37,7 +38,6 @@ export const moveTallyToAccount = async (
   userId: string,
   debtorId: string,
   accountClass: 'card' | 'loan',
-  today: IsoDay,
   when: string,
   closingNote: string,
   icon: string,
@@ -49,7 +49,7 @@ export const moveTallyToAccount = async (
       .get<Debtor>('debtors')
       .query(Q.where('id', debtorId), Q.where('user_id', userId))
       .fetch();
-    if (!debtor || debtorGroupOf(debtor.type) !== 'accounts') {
+    if (!debtor || !isTallyKind(debtor.type)) {
       throw new NotATallyError();
     }
     if (!isValidAccountName(debtor.title)) {
@@ -72,8 +72,8 @@ export const moveTallyToAccount = async (
       created.name = cleanAccountName(debtor.title);
       created.type = storedTypeFor(accountClass, '');
       created.currency = currency;
-      created.openingBalance = owed === 0 ? 0 : 0 - owed;
-      created.openingDate = today;
+      created.openingBalance = 0;
+      created.openingDate = null;
       created.isDefault = false;
       created.accountStatus = true;
       created.sortOrder = Math.max(-1, ...accounts.map(a => a.sortOrder)) + 1;
@@ -94,7 +94,8 @@ export const moveTallyToAccount = async (
               debt.date = when;
               // A lending cancels what was borrowed, and the other way round (domain/debtType.netDebt).
               debt.type = owed > 0 ? LEND : BORROW;
-              debt.accountId = null;
+              // Through the new account: a move between the two, never a debt with one name (G2, G4).
+              debt.accountId = account.id;
             }),
           ];
     await database.batch([account, ...closing]);

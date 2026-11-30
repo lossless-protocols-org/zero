@@ -1,5 +1,5 @@
 import React, {useCallback} from 'react';
-import {ActivityIndicator, Linking, Platform, ScrollView, TouchableOpacity, View} from 'react-native';
+import {ActivityIndicator, Linking, Platform, ScrollView, StyleSheet, TouchableOpacity, View} from 'react-native';
 import {useTranslation} from 'react-i18next';
 import {SheetManager, type SheetProps} from 'react-native-actions-sheet';
 import {PRIVACY_POLICY_URL, TERMS_URL} from '../../../constants/links';
@@ -36,7 +36,8 @@ const HIGHLIGHTS = {
 } as const satisfies Partial<Record<ProFeature, {icon: IconName; key: string; more: string}>>;
 
 type Described = keyof typeof HIGHLIGHTS;
-const isDescribed = (feature: ProFeature): feature is Described => feature in HIGHLIGHTS;
+// The keys of the literal above, in the order written there (the board's): exactly `Described`.
+const HIGHLIGHT_ORDER = Object.keys(HIGHLIGHTS) as Described[];
 
 /** States in which a subscription is running, so a second one is not offered. */
 const SUBSCRIBED: readonly EntitlementState[] = ['trial', 'subscribed', 'grace'];
@@ -66,7 +67,10 @@ export const UpgradeSheet: React.FC<SheetProps<'upgrade-sheet'>> = ({sheetId}) =
   const subscribed = SUBSCRIBED.includes(entitlement.state);
   // A payment is clearing: nothing more is sold until the store says how it ended.
   const clearing = entitlement.state === 'pending';
-  const highlights = SHIPPED_PRO_FEATURES.filter(isDescribed).map(feature => HIGHLIGHTS[feature]);
+  // In the sheet's own order (board a-pro, PRO-1), not the order features were shipped in.
+  const highlights = HIGHLIGHT_ORDER.filter(feature => SHIPPED_PRO_FEATURES.includes(feature)).map(
+    feature => HIGHLIGHTS[feature],
+  );
 
   const monthlyCard = (product: StoreProduct) => {
     const price = product.displayPrice;
@@ -120,14 +124,15 @@ export const UpgradeSheet: React.FC<SheetProps<'upgrade-sheet'>> = ({sheetId}) =
       sheetId={sheetId}
       header={{title: t('pro.title'), showCloseButton: true, onClosePress: close}}
       gestureEnabled>
-      <ScrollView contentContainerStyle={[gs.px20, gs.pb10, gs.pt5, gs.gap12]} showsVerticalScrollIndicator={false}>
-        <PrimaryText size={13} color={colors.secondaryText}>
+      {/* As drawn (canvas a-pro). */}
+      <ScrollView contentContainerStyle={[gs.px16, gs.pt10, gs.pb10]} showsVerticalScrollIndicator={false}>
+        <PrimaryText size={14} style={styles.lead}>
           {t('pro.lead')}
         </PrimaryText>
 
-        <View style={gs.gap8}>
+        <View>
           {highlights.length > 0 ? (
-            <PrimaryText size={13} weight="semibold" accessibilityRole="header">
+            <PrimaryText size={14} weight="semibold" accessibilityRole="header" style={styles.adds}>
               {t('pro.adds')}
             </PrimaryText>
           ) : null}
@@ -135,7 +140,7 @@ export const UpgradeSheet: React.FC<SheetProps<'upgrade-sheet'>> = ({sheetId}) =
           {highlights.map(({icon, key, more}) => (
             <View
               key={key}
-              style={[gs.rowCenter, gs.gap10]}
+              style={[gs.rowCenter, gs.gap12, styles.feature]}
               accessible
               accessibilityLabel={[t(key), t(more)].join('. ')}>
               <View style={[gs.size36, gs.center, gs.rounded10, {backgroundColor: colors.primaryBackground}]}>
@@ -151,13 +156,13 @@ export const UpgradeSheet: React.FC<SheetProps<'upgrade-sheet'>> = ({sheetId}) =
               </View>
             </View>
           ))}
-          <PrimaryText size={12} color={colors.secondaryText}>
+          <PrimaryText size={11} color={colors.secondaryText} style={styles.small}>
             {t('pro.staysFree')}
           </PrimaryText>
         </View>
 
         {entitlement.alsoSubscribed ? (
-          <View style={[gs.rounded12, gs.p14, gs.gap8, {backgroundColor: colors.containerColor}]}>
+          <View style={[gs.rounded12, gs.p14, gs.gap8, styles.small, {backgroundColor: colors.containerColor}]}>
             <PrimaryText size={13}>{t('pro.alsoSubscribed')}</PrimaryText>
             <PrimaryButton
               onPress={() => logRejection(manageSubscription())}
@@ -178,12 +183,12 @@ export const UpgradeSheet: React.FC<SheetProps<'upgrade-sheet'>> = ({sheetId}) =
           </View>
         ) : null}
         {state.phase === 'unavailable' ? (
-          <PrimaryText size={13} color={colors.secondaryText}>
+          <PrimaryText size={13} color={colors.secondaryText} style={styles.small}>
             {t('pro.unavailable')}
           </PrimaryText>
         ) : null}
         {state.phase === 'empty' ? (
-          <View style={gs.gap8}>
+          <View style={[gs.gap8, styles.small]}>
             <PrimaryText size={13} color={colors.secondaryText}>
               {t('pro.noProducts')}
             </PrimaryText>
@@ -195,26 +200,40 @@ export const UpgradeSheet: React.FC<SheetProps<'upgrade-sheet'>> = ({sheetId}) =
             />
           </View>
         ) : null}
-        {clearing ? <PrimaryText size={13}>{t('pro.pending')}</PrimaryText> : null}
-        {state.phase === 'ready' && !clearing ? cards(state.offer) : null}
+        {clearing ? (
+          <PrimaryText size={13} style={styles.small}>
+            {t('pro.pending')}
+          </PrimaryText>
+        ) : null}
+        {state.phase === 'ready' && !clearing ? (
+          <View style={[gs.row, gs.gap8, styles.small]}>{cards(state.offer)}</View>
+        ) : null}
 
         {state.phase === 'unavailable' ? null : (
           <>
-            <PrimaryButton
+            <TouchableOpacity
               onPress={() => logRejection(restore())}
-              colors={colors}
-              buttonTitle={t('pro.restore')}
-              variant="ghost"
-              loading={restoring}
               disabled={busy}
-            />
-            <PrimaryText size={11} color={colors.secondaryText}>
+              hitSlop={hitSlop}
+              accessibilityRole="button"
+              accessibilityState={{disabled: busy, busy: restoring}}
+              style={[gs.center, styles.small]}>
+              {restoring ? (
+                <ActivityIndicator color={colors.accentGreen} />
+              ) : (
+                <PrimaryText size={11} weight="medium" style={gs.textCenter}>
+                  {t('pro.restore')}
+                </PrimaryText>
+              )}
+            </TouchableOpacity>
+            <PrimaryText size={11} color={colors.secondaryText} style={[gs.textCenter, styles.accountNote]}>
               {t('pro.accountNote')}
             </PrimaryText>
           </>
         )}
 
-        <View style={[gs.rowCenter, gs.gap12, gs.center]}>
+        {/* Not on the board: the store's rules want the terms and the privacy policy beside a purchase. */}
+        <View style={[gs.rowCenter, gs.gap12, gs.center, styles.small]}>
           <TouchableOpacity onPress={() => openLink(TERMS_URL)} hitSlop={hitSlop} accessibilityRole="link">
             <PrimaryText size={12} color={colors.secondaryText}>
               {t('pro.terms')}
@@ -230,3 +249,12 @@ export const UpgradeSheet: React.FC<SheetProps<'upgrade-sheet'>> = ({sheetId}) =
     </CustomBottomSheet>
   );
 };
+
+// As drawn (canvas a-pro).
+const styles = StyleSheet.create({
+  lead: {lineHeight: 20},
+  adds: {marginTop: 14, marginBottom: 4, lineHeight: 20},
+  feature: {minHeight: 48},
+  small: {marginTop: 10},
+  accountNote: {marginTop: 6, lineHeight: 15},
+});

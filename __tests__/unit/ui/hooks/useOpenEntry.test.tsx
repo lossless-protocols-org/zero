@@ -44,7 +44,8 @@ it('with Pro: asks, and the answer decides; "no" (or a backdrop tap) is just thi
   const {result} = await renderHookInApp(() => useOpenEntry());
   answerNextDialog(true);
   await act(() => result.current.openIncome({id: 'i1', recurringId: rule}));
-  expect(navigate).toHaveBeenLastCalledWith('RuleFormScreen', {ruleId: rule});
+  // The rule's form opens with the entry, which then follows the edit (REC-1).
+  expect(navigate).toHaveBeenLastCalledWith('RuleFormScreen', {ruleId: rule, fromEntryId: 'i1'});
   answerNextDialog(false);
   await act(() => result.current.openIncome({id: 'i1', recurringId: rule}));
   expect(navigate).toHaveBeenLastCalledWith('UpdateIncomeScreen', {incomeId: 'i1'});

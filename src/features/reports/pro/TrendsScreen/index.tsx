@@ -37,6 +37,9 @@ import {useReportWords} from '../../hooks/useReportWords';
 import {useSharePdf} from '../../hooks/useSharePdf';
 import {insightText} from '../../insightText';
 import {trendsReportDoc} from '../../reportDocs';
+import {amountOrMinus, signedAmount} from '../../signedAmount';
+import {usePeriodArticulation} from '../../../../ui/hooks/usePeriodArticulation';
+import {lastDayOf} from '../../../../domain/period';
 
 /** The categories listed under the chart: the ones that matter in the months shown. */
 const MAX_CATEGORIES = 6;
@@ -85,11 +88,13 @@ export const TrendsScreen = () => {
   const usualShare = usual !== null && usual > 0 && chart.scale > 0 ? Math.min(usual / chart.scale, 1) : null;
 
   const finished = trends.ready ? trends.finished : null;
-  // The month whose figures are shown: the tapped one, else the last finished one. The newest is
-  // still running, and an unfinished month is no headline (and is never compared with a whole one).
-  const selected =
-    shown.find(point => point.key === pickedKey) ?? shown.find(point => point.key === finished?.key) ?? newest;
+  // The month whose figures are shown: the tapped one, else this month so far (board a-trends,
+  // REP-3: "November 2026 so far"). A month still running is never compared with a whole one
+  // (`running` below); what stood out is still read from the last finished month.
+  const selected = shown.find(point => point.key === pickedKey) ?? newest;
   const running = selected !== null && selected === newest;
+  // The rest of the sum for the month whose figures are shown (thesis S4, S6): under Kept.
+  const whole = usePeriodArticulation(selected?.period.start ?? null, selected ? lastDayOf(selected.period) : null);
   const selectedIndex = selected ? shown.indexOf(selected) : -1;
   const previous: TrendPoint | null =
     selectedIndex > 0 ? (shown[selectedIndex - 1] ?? null) : trends.ready ? trends.beforeShown : null;
@@ -215,6 +220,11 @@ export const TrendsScreen = () => {
   };
 
   const card = [gs.p15, gs.rounded12, gs.mb15, {backgroundColor: colors.containerColor}];
+  const runningWords = newest
+    ? startDay === 1
+      ? t('trends.monthStillRunning', {month: shortLabel(newest)})
+      : t('trends.startsOn', {day: startDay})
+    : '';
   const figure = (
     key: string,
     label: string,
@@ -293,7 +303,8 @@ export const TrendsScreen = () => {
             <View style={card}>
               <View style={[gs.rowBetweenCenter, gs.wrap, gs.gap8]}>
                 <PrimaryText size={14} weight="semibold" style={gs.flexShrink} accessibilityRole="header">
-                  {soFar(selected, fullLabel(selected))}
+                  {/* In full, as its column says it and board a-trends draws it: "November 2026 so far". */}
+                  {soFar(selected, formatMonthLabel(selected.period))}
                 </PrimaryText>
                 <TrendRangeSwitch
                   choices={TREND_CHOICES.map(key => ({
@@ -307,7 +318,7 @@ export const TrendsScreen = () => {
               </View>
 
               {/* The figures of the tapped month. They wrap onto more lines when the text is large. */}
-              <View style={[gs.row, gs.wrap, gs.itemsStart, gs.gap12, gs.mt10, gs.mb12]}>
+              <View style={[gs.row, gs.wrap, gs.itemsStart, gs.gap12, styles.figures]}>
                 {category === null ? (
                   <>
                     {figure(
@@ -321,15 +332,13 @@ export const TrendsScreen = () => {
                       t('trends.spent'),
                       fieldValue(t('trends.spent'), formatAmount(selected.spent)),
                       formatAmount(selected.spent),
-                      {swatch: colors.secondaryText},
                     )}
                     {figure(
                       'kept',
                       t('trends.kept'),
-                      fieldValue(t('trends.kept'), formatAmount(selected.kept)),
-                      formatAmount(selected.kept),
+                      fieldValue(t('trends.kept'), amountOrMinus(formatAmount, selected.kept)),
+                      amountOrMinus(formatAmount, selected.kept),
                       {
-                        swatch: colors.accentGreen,
                         // Below zero the figure says so itself (its sign), as well as its colour.
                         color: selected.kept >= 0 ? colors.accentGreen : colors.accentRed,
                         note:
@@ -363,49 +372,55 @@ export const TrendsScreen = () => {
                 )}
               </View>
 
-              <TrendColumns
-                columns={shown.map((point, index) => ({
-                  key: point.key,
-                  label: shortLabel(point),
-                  spoken:
-                    category === null
-                      ? t('trends.columnLabel', {
-                          month: soFar(point, formatMonthLabel(point.period)),
-                          received: formatAmount(point.received),
-                          spent: formatAmount(point.spent),
-                          kept: formatAmount(point.kept),
-                        })
-                      : t('trends.barLabel', {
-                          month: soFar(point, formatMonthLabel(point.period)),
-                          value: formatAmount(point.byCategory[category] ?? 0),
-                        }),
-                  spent: chart.columns[index]?.spent ?? 0,
-                  kept: chart.columns[index]?.kept ?? 0,
-                  over: chart.columns[index]?.over ?? 0,
-                }))}
-                selectedKey={selected.key}
-                runningKey={newest.key}
-                usual={usualShare}
-                onSelect={setPickedKey}
-              />
+              {category === null && whole ? (
+                <PrimaryText size={11} weight="regular" color={colors.secondaryText} style={styles.gaps}>
+                  {t('trends.gapsLine', {
+                    value: signedAmount(formatAmount, whole.revaluations),
+                    unexplained: signedAmount(formatAmount, whole.adjustments),
+                    gross: formatAmount(whole.grossAdjustments),
+                  })}
+                </PrimaryText>
+              ) : null}
+              <View style={styles.chart}>
+                <TrendColumns
+                  columns={shown.map((point, index) => ({
+                    key: point.key,
+                    label: shortLabel(point),
+                    spoken:
+                      category === null
+                        ? t('trends.columnLabel', {
+                            month: soFar(point, formatMonthLabel(point.period)),
+                            received: formatAmount(point.received),
+                            spent: formatAmount(point.spent),
+                            kept: amountOrMinus(formatAmount, point.kept),
+                          })
+                        : t('trends.barLabel', {
+                            month: soFar(point, formatMonthLabel(point.period)),
+                            value: formatAmount(point.byCategory[category] ?? 0),
+                          }),
+                    spent: chart.columns[index]?.spent ?? 0,
+                    kept: chart.columns[index]?.kept ?? 0,
+                    over: chart.columns[index]?.over ?? 0,
+                  }))}
+                  selectedKey={selected.key}
+                  runningKey={newest.key}
+                  usual={usualShare}
+                  onSelect={setPickedKey}
+                />
+              </View>
 
-              <View style={[gs.rowCenter, gs.wrap, gs.gap8, gs.mt8]}>
+              <View style={[gs.rowCenter, gs.wrap, gs.gap6, gs.mt10]}>
                 {usualShare === null ? null : (
-                  <View style={[gs.rowCenter, gs.gap6]}>
-                    <View style={[gs.row, gs.gap2]}>
-                      {LEGEND_DASHES.map(dash => (
-                        <View key={dash} style={[styles.dash, {backgroundColor: colors.primaryText}]} />
-                      ))}
-                    </View>
-                    <PrimaryText size={11} color={colors.secondaryText}>
-                      {t('trends.usualLegend')}
-                    </PrimaryText>
+                  <View style={[gs.row, gs.gap2]}>
+                    {LEGEND_DASHES.map(dash => (
+                      <View key={dash} style={[styles.dash, {backgroundColor: colors.primaryText}]} />
+                    ))}
                   </View>
                 )}
-                <PrimaryText size={11} color={colors.secondaryText} style={gs.flexShrink}>
-                  {startDay === 1
-                    ? t('trends.monthStillRunning', {month: shortLabel(newest)})
-                    : t('trends.startsOn', {day: startDay})}
+                <PrimaryText size={11} weight="regular" color={colors.secondaryText} style={gs.flexShrink}>
+                  {usualShare === null
+                    ? runningWords
+                    : t('trends.usualAndRunning', {usual: t('trends.usualLegend'), running: runningWords})}
                 </PrimaryText>
               </View>
               {trends.finishedMonths < 2 ? (
@@ -441,6 +456,10 @@ export const TrendsScreen = () => {
               hint={t('trends.showInChart')}
               onPress={id => setCategoryId(current => (current === id ? null : id))}
             />
+            {/* Not a figure of the record (thesis S3): said once, under everything it covers. */}
+            <PrimaryText size={11} weight="regular" color={colors.secondaryText} style={styles.notFigures}>
+              {t('trends.notFigures')}
+            </PrimaryText>
           </>
         )}
       </ScrollView>
@@ -458,4 +477,8 @@ const styles = StyleSheet.create({
   swatch: {width: 8, height: 8, borderRadius: 2},
   dash: {width: 4, height: 1},
   heading: {letterSpacing: 0.8, textTransform: 'uppercase'},
+  figures: {marginTop: 12},
+  gaps: {marginTop: 6},
+  chart: {marginTop: 14},
+  notFigures: {marginTop: 10, marginHorizontal: 3},
 });

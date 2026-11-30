@@ -17,7 +17,8 @@ import {
   autoBackupOnPreference,
   autoBackupStatusPreference,
 } from '../../../src/platform/backupPreferences';
-import {backUpNow, noteChange, onLeave, onOpen, startAutoBackup} from '../../../src/pro/autoBackup';
+import {BACKED_UP_TABLES, backUpNow, noteChange, onLeave, onOpen, startAutoBackup} from '../../../src/pro/autoBackup';
+import {MODEL_CLASSES} from '../../../src/data/database/models/modelClasses';
 import {reconcile} from '../../../src/pro/reconcile';
 import type {Entitlement} from '../../../src/pro/schema';
 import type {BackupJson} from '../../../src/data/backup/export/exportFiles';
@@ -220,5 +221,24 @@ describe('a fresh backup (a new folder or passphrase)', () => {
     await expect(first).resolves.toBe('written');
     await expect(fresh).resolves.toBe('written');
     expect(mockWrite).toHaveBeenCalledTimes(2);
+  });
+});
+
+/**
+ * The automatic backup watches every table a backup holds (audit 2026-11-29
+ * §7a): a write to a table it does not watch never makes a backup due, so
+ * that change waits, silently, for some other write. This walks the model
+ * registry, as the L7 test does, so a table added to the schema fails here
+ * until it is watched, or is listed below with the reason it is not.
+ */
+describe('the tables it watches', () => {
+  /** Tables the backup leaves out on purpose, each with why. None today. */
+  const NOT_WATCHED: Record<string, string> = {};
+
+  it('watches every table in the schema, or names why not', () => {
+    const tables = MODEL_CLASSES.map(model => model.table)
+      .filter(table => !(table in NOT_WATCHED))
+      .sort();
+    expect([...BACKED_UP_TABLES].sort()).toEqual(tables);
   });
 });

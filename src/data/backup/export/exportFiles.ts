@@ -3,7 +3,7 @@ import RNFS from 'react-native-fs';
 import {generateUniqueKey} from './key';
 import {getTimestamp} from '../../../domain/dates';
 import {CURRENT_EXPORT_VERSION, type ExportDraft} from './format';
-import {entriesToCsv} from './csv';
+import {entriesToCsv, type CsvView} from './csv';
 import {appendErrorLog} from '../../../platform/errorLog';
 import {validateExportEnvelope} from './validate';
 
@@ -220,13 +220,14 @@ const describeInvalidRow = (
 
 /**
  * One-way spreadsheet export; JSON stays the only restore format. A failed
- * read is a failed export — there is no fallback to older data (L2).
+ * read is a failed export — there is no fallback to older data (L2). `view`
+ * is what the reader's tier shows (csv.ts); the JSON backup is always whole.
  */
-export const exportCsv = async (deps: ExportDeps): Promise<ExportOutcome> => {
+export const exportCsv = async (deps: ExportDeps, view: CsvView): Promise<ExportOutcome> => {
   const data = await deps.getAllData();
   if (!data) {
     await deps.handleExportResult(false);
     return 'failed';
   }
-  return writeAndShareFile(deps, `zero_expenses_${getTimestamp()}.csv`, () => entriesToCsv(data));
+  return writeAndShareFile(deps, `zero_expenses_${getTimestamp()}.csv`, () => entriesToCsv(data, view));
 };

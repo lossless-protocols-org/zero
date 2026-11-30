@@ -1,0 +1,76 @@
+# Recurring (Pro): M13 "N missed" adds exactly N; M2 a yearly rule every 8 years.
+# Dates: written for a run on 2026-11-29 (date wheel steps count back from today).
+#
+# Hand figures (qa-b-missed.json = small fixture + "QA Paper" ₹100 Wallet Other,
+# monthly from Jul 15 2026, never run):
+#   missed = Jul 15, Aug 15, Sep 15, Oct 15, Nov 15 = 5
+#   after "Add them": Wallet 1,450 - 500 = 950; November Spent 4,000 + 100 = 4,100;
+#   Held 66,500 - 500 = 66,000.
+# M2: "QA Passport" ₹1,500 yearly, every 8 years, first on Nov 1 2026 (before today).
+#   createRule starts at the first occurrence on/after today, so next run = Nov 1 2034.
+#   The UI shows only the day ("1"); the year is checked in the DB after the flow:
+#   sqlite3 watermelon.db "select next_run from recurring_rules where title='QA Passport'"
+#   -> 2034-11-01 (seen 2026-11-29).
+appId: com.anotherwhy.zero
+---
+- runFlow: common/restore-missed.yaml
+- assertVisible: '.*Some recurring entries came due while zero was not open.*'
+- tapOn: 'See them'
+- assertVisible: 'QA Paper, 5 missed while zero was not open'
+- tapOn: 'Add them'
+- waitForAnimationToEnd
+- assertNotVisible: '.*missed while zero was not open'
+- tapOn: 'Go back'
+- tapOn:
+    text: 'Got it'
+    optional: true
+- assertVisible: 'November 2026, ₹4,100, .*'
+- tapOn: 'Money'
+- assertVisible: 'Held · today, Nov 29, ₹66,000.*'
+- assertVisible: 'Wallet, .*, ₹950'
+- tapOn: 'Wallet.*'
+- assertVisible: 'QA Paper.*'
+- tapOn: 'Go back'
+- tapOn: 'Home'
+# relaunch: nothing is asked again and nothing is added twice
+- stopApp
+- launchApp
+- assertNotVisible: '.*Some recurring entries came due.*'
+- assertVisible: 'November 2026, ₹4,100, .*'
+
+# M2
+- tapOn: 'Coming up.*'
+- tapOn: 'Add recurring entry'
+- tapOn: 'Expense'
+- tapOn: 'Rent, salary, SIP…'
+- inputText: 'QA Passport'
+- tapOn:
+    point: '200,327' # the amount field (hint 0)
+- inputText: '1500'
+- runFlow: common/close-pad.yaml
+- tapOn: 'Yearly'
+- repeat:
+    times: 7
+    commands:
+      - tapOn:
+          point: '379,573' # "+" on the interval stepper
+- assertVisible: 'Every 8 years'
+- tapOn: 'First on, .*'
+- repeat:
+    times: 9
+    commands:
+      - runFlow: common/day-back-3.yaml
+- runFlow: common/day-back-1.yaml
+- tapOn: 'Done'
+- assertVisible: 'First on, Nov 1, 2026'
+- swipe:
+    start: '200,700'
+    end: '200,250'
+- tapOn: 'Other'
+- tapOn: 'Add recurring entry'
+- assertVisible: 'QA Passport, ₹1,500, Spent · Other · every 8 years'
+- assertNotVisible: '.*[0-9]{5}.*' # no five-digit year anywhere
+- stopApp
+- launchApp
+# the past Nov 1 2026 occurrence is not made (rule starts on/after today): Spent unchanged
+- assertVisible: 'November 2026, ₹4,100, .*'

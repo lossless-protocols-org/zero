@@ -1,4 +1,4 @@
-import {ScrollView, Switch, TouchableOpacity, View} from 'react-native';
+import {ScrollView, TouchableOpacity, View} from 'react-native';
 import React, {useCallback} from 'react';
 import {useTranslation} from 'react-i18next';
 import {Icon} from '../../../../ui/atoms/Icons';
@@ -13,6 +13,7 @@ import {gs, hitSlop} from '../../../../ui/globalStyles';
 import {DataErrorBanner} from '../../../../ui/atoms/DataErrorBanner';
 import {SettingsRow} from '../../components/SettingsRow';
 import {SettingsSection} from '../../components/SettingsSection';
+import {SettingsSwitch} from '../../components/SettingsSwitch';
 import {ProSection} from '../../components/ProSection';
 import {logRejection} from '../../../../platform/errorLog';
 import {useExportFile} from './useExportFile';
@@ -52,7 +53,7 @@ export const SettingsScreen = () => {
   return (
     <PrimaryView colors={colors}>
       <DataErrorBanner domains={['budget', 'category', 'currency']} />
-      <View style={[gs.rowCenter, gs.gap10, gs.mt5p]}>
+      <View style={[gs.rowCenter, gs.gap12, gs.mt5p]}>
         <TouchableOpacity
           onPress={() => goBack()}
           hitSlop={hitSlop}
@@ -70,7 +71,7 @@ export const SettingsScreen = () => {
         contentContainerStyle={gs.pb80}>
         <MigrationRetryCard onRetry={data.retryMigrations} />
 
-        <ProSection />
+        <ProSection exportData={exportData} />
 
         <SettingsSection title={t('settings.sectionPersonalization')}>
           <SettingsRow
@@ -86,26 +87,19 @@ export const SettingsScreen = () => {
             onPress={openThemePicker}
           />
           <SettingsRow icon="user" label={t('settings.name')} value={userName} onPress={openNameSheet} />
+          {/* The thesis: the currency is only how amounts are shown (canvas a-settings: "₹ INR"). */}
           <SettingsRow
             icon="banknote"
             label={t('settings.currency')}
+            subtitle={t('settings.currencySubtitle')}
+            value={[preferences.currency.symbol, preferences.currency.code].filter(Boolean).join(' ')}
             onPress={openCurrencySheet}
-            valueNode={
-              <View style={gs.itemsEnd}>
-                <PrimaryText size={13} color={colors.secondaryText} variant="number">
-                  {preferences.currency.symbol}
-                </PrimaryText>
-                <PrimaryText size={10} color={colors.secondaryText}>
-                  {preferences.currency.name}
-                </PrimaryText>
-              </View>
-            }
           />
           <SettingsRow
             icon="target"
             label={t('settings.budget')}
             // Names the month it edits: the one Home and Reports show, which may not be this month.
-            subtitle={t('settings.budgetSubtitleMonth', {month: budget.monthLabel})}
+            subtitle={t('settings.budgetSubtitleMonth', {month: budget.rowMonth})}
             value={budget.current ? formatAmount(budget.current.amount) : undefined}
             onPress={openBudgetSheet}
           />
@@ -126,7 +120,6 @@ export const SettingsScreen = () => {
             <SettingsRow
               icon="calendar"
               label={t('settings.monthStart')}
-              subtitle={t('settings.monthStartSubtitle')}
               value={monthStart.label}
               onPress={monthStart.open}
             />
@@ -136,17 +129,9 @@ export const SettingsScreen = () => {
           <SettingsRow
             icon="arrow-left-right"
             label={t('settings.swipeActions')}
-            subtitle={t('settings.swipeActionsSubtitle')}
             onPress={() => preferences.swipeActions.set(!preferences.swipeActions.enabled)}
             hideChevron
-            valueNode={
-              <View pointerEvents="none" importantForAccessibility="no-hide-descendants" accessibilityElementsHidden>
-                <Switch
-                  value={preferences.swipeActions.enabled}
-                  trackColor={{false: colors.secondaryAccent, true: colors.accentGreen}}
-                />
-              </View>
-            }
+            valueNode={<SettingsSwitch on={preferences.swipeActions.enabled} />}
             accessibilityRole="switch"
             accessibilityState={{checked: preferences.swipeActions.enabled}}
           />
@@ -154,17 +139,9 @@ export const SettingsScreen = () => {
           <SettingsRow
             icon="calculator"
             label={t('settings.calculator')}
-            subtitle={t('settings.calculatorSubtitle')}
             onPress={() => preferences.calculator.set(!preferences.calculator.enabled)}
             hideChevron
-            valueNode={
-              <View pointerEvents="none" importantForAccessibility="no-hide-descendants" accessibilityElementsHidden>
-                <Switch
-                  value={preferences.calculator.enabled}
-                  trackColor={{false: colors.secondaryAccent, true: colors.accentGreen}}
-                />
-              </View>
-            }
+            valueNode={<SettingsSwitch on={preferences.calculator.enabled} />}
             accessibilityRole="switch"
             accessibilityState={{checked: preferences.calculator.enabled}}
           />
@@ -172,17 +149,9 @@ export const SettingsScreen = () => {
           <SettingsRow
             icon="eye-off"
             label={t('settings.widgetAmounts')}
-            subtitle={t('settings.widgetAmountsSubtitle')}
             onPress={() => preferences.widgetAmounts.set(!preferences.widgetAmounts.shown)}
             hideChevron
-            valueNode={
-              <View pointerEvents="none" importantForAccessibility="no-hide-descendants" accessibilityElementsHidden>
-                <Switch
-                  value={preferences.widgetAmounts.shown}
-                  trackColor={{false: colors.secondaryAccent, true: colors.accentGreen}}
-                />
-              </View>
-            }
+            valueNode={<SettingsSwitch on={preferences.widgetAmounts.shown} />}
             accessibilityRole="switch"
             accessibilityState={{checked: preferences.widgetAmounts.shown}}
           />
@@ -198,58 +167,26 @@ export const SettingsScreen = () => {
               onPress={() => navigate('AutoBackupScreen')}
             />
           </ProSlot>
-          <SettingsRow
-            icon="download"
-            label={t('settings.exportData')}
-            subtitle={t('settings.exportSubtitle')}
-            onPress={() => logRejection(exportData())}
-          />
+          <SettingsRow icon="download" label={t('settings.exportData')} onPress={() => logRejection(exportData())} />
           <SettingsRow
             icon="file-spreadsheet"
             label={t('settings.exportCsv')}
-            subtitle={t('settings.exportCsvSubtitle')}
             onPress={() => logRejection(exportCsvFile())}
           />
           <SettingsRow
             icon="trash-2"
             label={t('settings.deleteAllData')}
-            subtitle={t('settings.deleteSubtitle')}
             onPress={() => logRejection(data.deleteAllData(exportData))}
             destructive
           />
         </SettingsSection>
 
         <SettingsSection title={t('settings.sectionAbout')}>
-          <SettingsRow
-            icon="bug"
-            label={t('settings.reportBug')}
-            subtitle={t('settings.reportBugSubtitle')}
-            onPress={links.reportBug}
-          />
-          <SettingsRow
-            icon="message-circle"
-            label={t('settings.community')}
-            subtitle={t('settings.communitySubtitle')}
-            onPress={links.community}
-          />
-          <SettingsRow
-            icon="star"
-            label={t('settings.rateApp')}
-            subtitle={t('settings.rateAppSubtitle')}
-            onPress={links.rateApp}
-          />
-          <SettingsRow
-            icon="code"
-            label={t('settings.sourceCode')}
-            subtitle={t('settings.sourceCodeSubtitle')}
-            onPress={links.github}
-          />
-          <SettingsRow
-            icon="activity"
-            label={t('settings.diagnostics')}
-            subtitle={t('settings.diagnosticsSubtitle')}
-            onPress={handleOpenDiagnostics}
-          />
+          <SettingsRow icon="bug" label={t('settings.reportBug')} onPress={links.reportBug} />
+          <SettingsRow icon="message-circle" label={t('settings.community')} onPress={links.community} />
+          <SettingsRow icon="star" label={t('settings.rateApp')} onPress={links.rateApp} />
+          <SettingsRow icon="code" label={t('settings.sourceCode')} onPress={links.github} />
+          <SettingsRow icon="activity" label={t('settings.diagnostics')} onPress={handleOpenDiagnostics} />
           <SettingsRow
             icon="wifi-off"
             label={t('settings.whatLeavesDevice')}

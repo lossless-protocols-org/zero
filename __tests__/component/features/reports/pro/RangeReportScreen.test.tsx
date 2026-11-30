@@ -1,7 +1,8 @@
 /**
  * Reports for a picked range (3.0 Pro, P11): the range's own total, daily
- * average and "where it went", with no budget and no drill-down (those are a
- * month's); and "Share as PDF" hands over exactly the range on screen. Real
+ * average, the money-in card with its whole sum, and "where it went", with
+ * no budget (a month's), each category opening its rows for the same days;
+ * and "Share as PDF" hands over exactly the range on screen. Real
  * LokiJS database; the date picker and the PDF module are stand-ins.
  */
 import React from 'react';
@@ -67,11 +68,32 @@ it('shows the last 30 days: the total, the daily average, what came back, the ca
   expect(screen.getByText('Fuel')).toBeTruthy();
 });
 
-it('has no budget, and a category does not open a month’s list', async () => {
+it('has no budget, and a category opens its rows for the same days', async () => {
   await show();
   expect(screen.queryByText('reports.setBudget')).toBeNull();
   await fireEvent.press(screen.getByText('Food'));
-  expect(navigate).not.toHaveBeenCalledWith('CategoryTransactionScreen', expect.anything());
+  expect(navigate).toHaveBeenCalledWith('CategoryTransactionScreen', {
+    categoryId: expect.any(String),
+    range: {from: '2026-10-17', to: '2026-11-15'},
+  });
+});
+
+it('with Pro the money-in card carries the whole sum, and net worth changed by Kept + value change + Unexplained', async () => {
+  await show();
+  await waitFor(() => expect(screen.getByTestId('money-in-gaps')).toBeTruthy());
+  const valueOf = (field: string): string => {
+    const node = screen.getByLabelText(new RegExp(`^${field.replace('.', '\\.')}, `));
+    return String(node.props['accessibilityLabel']).slice(field.length + 2);
+  };
+  const amount = (text: string): number => Number(text.replace(/[₹+]/g, '').replace('−', '-'));
+  // Kept is Money in − Spent (here below zero, "more than came in").
+  const sum =
+    amount(valueOf('reports.moneyIn')) -
+    amount(valueOf('reports.spent')) +
+    amount(valueOf('reports.valueChange')) +
+    amount(valueOf('reports.unexplained'));
+  expect(amount(valueOf('reports.netWorthChanged'))).toBeCloseTo(sum, 6);
+  expect(screen.getByText('reports.grossGaps')).toBeTruthy();
 });
 
 it('"Share as PDF" hands over the range on screen, headed by its days', async () => {

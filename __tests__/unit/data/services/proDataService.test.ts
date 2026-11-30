@@ -6,6 +6,7 @@
 import {database} from '../../../../src/data/database/database';
 import {
   countKeptProData,
+  countKeptProDataByKind,
   PRO_DATA_PARTS,
   removeProData,
   type ProDataPart,
@@ -43,6 +44,23 @@ it('knows every kind of Pro data the schema has, and an ordinary install has non
 it('counts every part', async () => {
   expect(await countKeptProData([partFor('Food'), partFor('Travel')])).toBe(2);
   expect(await countKeptProData([partFor('Nothing')])).toBe(0);
+});
+
+it('counts by kind, for Remove Pro data to say what goes: a part’s own kinds, or its key; none left out but zeros', async () => {
+  const split: ProDataPart = {
+    ...partFor('Food'),
+    key: 'accounts',
+    countByKind: async () => [
+      {kind: 'accounts', count: 2},
+      {kind: 'transfers', count: 0},
+      {kind: 'checkpoints', count: 3},
+    ],
+  };
+  expect(await countKeptProDataByKind([split, partFor('Travel'), partFor('Nothing')])).toEqual([
+    {kind: 'accounts', count: 2},
+    {kind: 'checkpoints', count: 3},
+    {kind: 'Travel', count: 1},
+  ]);
 });
 
 it('removes every part, and nothing else', async () => {
@@ -96,4 +114,16 @@ it('two parts changing one row make one update with both changes, and deleting w
   expect(names).toContain('Food-a-b');
   expect(names).not.toContain('Travel');
   expect(names).not.toContain('changed');
+});
+
+/**
+ * Audit 7a (2026-11-29), "the kept count does not watch debts": no part
+ * counts debts or people (they are Free), so a debt write cannot change the
+ * count and Settings has no reason to watch it. Did not reproduce.
+ */
+it('a person and a debt are not Pro data: the count stays the same', async () => {
+  const before = await countKeptProData();
+  const debtorId = await services.createDebtor('Meera', userId, 'user', 'Person', '#333333');
+  await services.createDebt(userId, 500, 'Lunch', debtorId, '2026-11-20', 'Lend');
+  expect(await countKeptProData()).toBe(before);
 });

@@ -50,6 +50,8 @@ interface ExpenseData {
   date: string;
   /** 3.0 (P9): the recurring rule that made it; absent or null when entered by hand. */
   recurringId?: string | null;
+  /** The account it was paid from (schema v5), for a list row's "Category · Account" line. */
+  accountId?: string | null;
 }
 
 /**

@@ -78,16 +78,49 @@ export const refreshEntitlement = (billing: Billing, now: () => number = Date.no
  * why it runs only on a tap; on Google Play it is the ordinary question.
  */
 export const restoreEntitlement = (billing: Billing, now: () => number = Date.now): Promise<Entitlement> =>
-  decide(() => billing.restore(), now);
+  restoreAndSay(billing, now).then(restored => restored.entitlement);
+
+/**
+ * The reason the App Store gives when a restore reached the store, synced, and
+ * found no purchase on this Apple Account (ios/ZeroBilling BillingAnswer.afterRestore;
+ * audit 2026-11-29 M5). Still "cannot say" to the reducer, so nothing changes (L3):
+ * only the words are different from a store that could not be reached.
+ * @internal Exported for tests; the app reads it through `restoreFoundNothing`.
+ */
+export const NO_PURCHASES = 'noPurchases';
+
+/**
+ * The same restore, with the store's answer to this very call: a refresh made
+ * while the restore sheet was up (the app coming back to the front) must not
+ * put its own answer in the restore's place.
+ */
+export const restoreAndSay = async (
+  billing: Billing,
+  now: () => number = Date.now,
+): Promise<{entitlement: Entitlement; answer: LastStoreAnswer | null}> => {
+  let answer: LastStoreAnswer | null = null;
+  const entitlement = await decide(async () => {
+    const said = await billing.restore();
+    answer = summarise(said);
+    return said;
+  }, now);
+  return {entitlement, answer};
+};
+
+/** Whether a restore's answer says the store has no purchase for this account, not that it could not say. */
+export const restoreFoundNothing = (answer: LastStoreAnswer | null): boolean =>
+  answer?.kind === 'known' || (answer?.kind === 'unknown' && answer.reason === NO_PURCHASES);
+
+const summarise = (answer: StoreAnswer): LastStoreAnswer =>
+  answer.kind === 'known'
+    ? {kind: 'known', records: answer.entitlements.length}
+    : {kind: 'unknown', reason: answer.reason};
 
 const decide = (ask: () => Promise<StoreAnswer>, now: () => number): Promise<Entitlement> => {
   const decided = queue.then(async () => {
     try {
       const answer = await ask();
-      lastAnswer =
-        answer.kind === 'known'
-          ? {kind: 'known', records: answer.entitlements.length}
-          : {kind: 'unknown', reason: answer.reason};
+      lastAnswer = summarise(answer);
       const last = stored.get();
       const next = reduce(answer, last, now());
       if (!same(last, next)) {

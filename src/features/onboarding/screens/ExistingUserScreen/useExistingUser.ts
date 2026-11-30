@@ -36,6 +36,10 @@ interface SyncStatus {
   debts: EntityStatus;
   budgets: EntityStatus;
   incomes: EntityStatus;
+  accounts: EntityStatus;
+  transfers: EntityStatus;
+  checkpoints: EntityStatus;
+  recurring: EntityStatus;
 }
 
 interface SyncStats {
@@ -45,11 +49,16 @@ interface SyncStats {
   debts: number;
   budgets: number;
   incomes: number;
+  accounts: number;
+  transfers: number;
+  checkpoints: number;
+  recurringRules: number;
   autoCreated: number;
   /** What the restore had to change to keep every row: said, never done silently. */
   autoCreatedAccounts: number;
   rejectedTransfers: number;
   rejectedRefunds: number;
+  rejectedRules: number;
   reassignedToDefaultAccount: number;
 }
 
@@ -62,6 +71,10 @@ const allStatuses = (status: EntityStatus): SyncStatus => ({
   debts: status,
   budgets: status,
   incomes: status,
+  accounts: status,
+  transfers: status,
+  checkpoints: status,
+  recurring: status,
 });
 
 // `as const` keeps the values literal so t() type-checks the keys; one entry per LoadedBackup reason.
@@ -118,10 +131,15 @@ const EMPTY_STATS: SyncStats = {
   debts: 0,
   budgets: 0,
   incomes: 0,
+  accounts: 0,
+  transfers: 0,
+  checkpoints: 0,
+  recurringRules: 0,
   autoCreated: 0,
   autoCreatedAccounts: 0,
   rejectedTransfers: 0,
   rejectedRefunds: 0,
+  rejectedRules: 0,
   reassignedToDefaultAccount: 0,
 };
 
@@ -366,10 +384,15 @@ export const useExistingUser = () => {
         debts: stats.debts,
         budgets: stats.budgets,
         incomes: stats.incomes,
+        accounts: stats.accounts,
+        transfers: stats.transfers,
+        checkpoints: stats.checkpoints,
+        recurringRules: stats.recurringRules,
         autoCreated: stats.autoCreatedCategories + stats.autoCreatedDebtors,
         autoCreatedAccounts: stats.autoCreatedAccounts,
         rejectedTransfers: stats.rejectedTransfers,
         rejectedRefunds: stats.rejectedRefunds,
+        rejectedRules: stats.rejectedRules,
         reassignedToDefaultAccount: stats.reassignedToDefaultAccount,
       });
       setIsSyncing(false);

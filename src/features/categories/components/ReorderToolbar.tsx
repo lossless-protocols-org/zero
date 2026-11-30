@@ -1,5 +1,5 @@
 import React from 'react';
-import {View} from 'react-native';
+import {StyleSheet, View} from 'react-native';
 import {TouchableOpacity} from 'react-native-gesture-handler';
 import {useTranslation} from 'react-i18next';
 import {PrimaryText} from '../../../ui/atoms/PrimaryText';
@@ -28,7 +28,7 @@ export const ReorderToolbar = ({reordering, canReorder, onToggle, colors}: Props
     return null;
   }
   return (
-    <View style={[gs.rowBetweenCenter, gs.mb8, gs.minTouch]}>
+    <View style={[gs.rowBetweenCenter, styles.bar]}>
       {reordering ? (
         <PrimaryText size={12} color={colors.secondaryText} style={gs.flex1}>
           {t('categories.reorderHint')}
@@ -41,7 +41,7 @@ export const ReorderToolbar = ({reordering, canReorder, onToggle, colors}: Props
           onPress={onToggle}
           hitSlop={hitSlop}
           accessibilityRole="button"
-          style={[gs.px12, gs.py5, gs.roundedFull, {backgroundColor: colors.secondaryAccent}]}>
+          style={[gs.px12, gs.justifyCenter, styles.chip, {backgroundColor: colors.secondaryAccent}]}>
           <PrimaryText size={12} weight="semibold">
             {reordering ? t('categories.reorderDone') : t('categories.reorder')}
           </PrimaryText>
@@ -50,3 +50,9 @@ export const ReorderToolbar = ({reordering, canReorder, onToggle, colors}: Props
     </View>
   );
 };
+
+// As drawn (canvas a-categories): a 44 dp row, the chip 27 dp tall and fully rounded.
+const styles = StyleSheet.create({
+  bar: {height: 44},
+  chip: {height: 27, borderRadius: 14},
+});

@@ -65,24 +65,32 @@ export const useDataActions = () => {
 
       try {
         await deleteAllData();
-        // 3.0 (P9): no rule is left, so no reminder may stay pending.
-        await rerunProducers();
       } catch (error) {
         // Never leave the user on a "deleted" screen with their data intact.
         appendErrorLog(error, false);
         await showAlert({type: 'error', message: t('settings.deleteFailed')});
         return;
       }
+      // The session ends before anything else is awaited (SET-1): the wipe has
+      // queued reads of the emptied tables, and the flag stops them
+      // (store/followSession) before they can report a missing user. The flag
+      // also has the onboarding stack replace the screens that would re-read
+      // the emptied store.
+      isOnboardedPreference.set(false);
       // The data is gone; what was derived from it goes too (audit §3.10).
-      // The flag first, so the onboarding stack replaces the screens that
-      // would otherwise re-read the emptied store in the same render.
       try {
         wipeUserStorage();
       } catch (error) {
         appendErrorLog(error, false);
       }
-      isOnboardedPreference.set(false);
       dispatch(resetSession());
+      // 3.0 (P9): no rule is left, so no reminder may stay pending. The delete
+      // already happened: a failure here is logged, not reported as a failed delete.
+      try {
+        await rerunProducers();
+      } catch (error) {
+        appendErrorLog(error, false);
+      }
     },
     [dispatch, showAlert, showDialog, t],
   );

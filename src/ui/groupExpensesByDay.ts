@@ -46,7 +46,18 @@ export const groupExpensesByDay = <T extends {date: string}>(rows: readonly T[])
 };
 
 export type DayListItem<T> =
-  | {type: 'header'; key: string; date: string; label: string; total: number}
+  | {
+      type: 'header';
+      key: string;
+      date: string;
+      label: string;
+      /** Net spending of the group's spend rows. */
+      total: number;
+      /** Money in among the group's rows (rows that carry `received`); never part of `total`. */
+      received: number;
+      /** The group holds money in and nothing spent or refunded: the header shows what came in. */
+      onlyIncome: boolean;
+    }
   | {type: 'row'; key: string; row: T; dayLabel: string; pending: boolean; isFirstRow: boolean};
 
 /**
@@ -56,7 +67,7 @@ export type DayListItem<T> =
  * `removedIds` are rows already deleted but not yet refetched (hidden; a day
  * left empty loses its header).
  */
-export const flattenDayGroups = <T extends {id: string | number; date: string; amount: number}>(
+export const flattenDayGroups = <T extends {id: string | number; date: string; amount: number; received?: number}>(
   groups: readonly DayGroup<T>[],
   pendingIds: ReadonlySet<string>,
   removedIds: ReadonlySet<string>,
@@ -70,15 +81,30 @@ export const flattenDayGroups = <T extends {id: string | number; date: string; a
     }
     // Exact (integer units). Rows may be signed spend rows (domain/periodMath:
     // a refund is negative), so a day's header is its net spending.
+    // Money in (a row with `received`) carries amount 0, so it never enters the spent figure.
     let units = 0;
+    let receivedUnits = 0;
+    let onlyIncome = true;
     for (const row of rows) {
+      if (row.received === undefined) {
+        onlyIncome = false;
+      }
       if (!pendingIds.has(String(row.id))) {
         units += toMoneyUnits(row.amount);
+        receivedUnits += toMoneyUnits(row.received ?? 0);
       }
     }
     const total = fromMoneyUnits(units);
     if (!group.headerless) {
-      items.push({type: 'header', key: `h:${group.date}`, date: group.date, label: group.label, total});
+      items.push({
+        type: 'header',
+        key: `h:${group.date}`,
+        date: group.date,
+        label: group.label,
+        total,
+        received: fromMoneyUnits(receivedUnits),
+        onlyIncome,
+      });
     }
     for (const row of rows) {
       const id = String(row.id);

@@ -20,5 +20,5 @@ export const isPoisonedValue = (val: string | null | undefined): boolean => {
 export const DEFAULTS = {
   icon: '',
   color: '#758595',
-  type: 'Person', // a new debtor is a person (domain/debtType.debtorGroupOf)
+  type: 'Person', // a debtor with no heading of its own is listed as a person
 } as const;

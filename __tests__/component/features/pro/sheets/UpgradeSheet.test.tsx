@@ -26,9 +26,14 @@ jest.mock('../../../../../src/pro/entitlementStore', () =>
   require('../../../../harness/mocks/entitlement').entitlementStoreMock(),
 );
 // As if two features had shipped; `search` has no line on the sheet, and the rest are not built.
+// Read through a getter, so a case can ship this build's real list instead.
+const TWO_SHIPPED = ['accounts', 'recurring', 'search'];
+let mockShipped: readonly string[] = TWO_SHIPPED;
 jest.mock('../../../../../src/pro/features', () => ({
   ...jest.requireActual('../../../../../src/pro/features'),
-  SHIPPED_PRO_FEATURES: ['accounts', 'recurring', 'search'],
+  get SHIPPED_PRO_FEATURES() {
+    return mockShipped;
+  },
 }));
 jest.mock('../../../../../src/pro/billing', () => ({
   nativeBilling: require('../../../../harness/fakeBilling').createFakeBilling(),
@@ -80,6 +85,29 @@ it('says what Pro adds and what stays free before any price', async () => {
   await open();
   for (const key of ['pro.lead', 'pro.adds', 'pro.featureAccounts', 'pro.featureRecurring', 'pro.staysFree']) {
     expect(screen.getByText(key)).toBeTruthy();
+  }
+});
+
+it('PRO-1: lists what this build does in the board’s order (a-pro), whatever order it shipped in', async () => {
+  mockShipped = (jest.requireActual('../../../../../src/pro/features') as {SHIPPED_PRO_FEATURES: string[]})
+    .SHIPPED_PRO_FEATURES; // the real module's own export
+  try {
+    await open();
+    const lines = screen
+      .getAllByText(/^pro\.feature[A-Za-z]+$/)
+      .map(node => node.props['children'] as string) // each line's text is its copy key
+      .filter(key => !key.endsWith('More'));
+    expect(lines).toEqual([
+      'pro.featureAccounts',
+      'pro.featureRecurring',
+      'pro.featureIncome',
+      'pro.featureBackup',
+      'pro.featureMonthStart',
+      'pro.featureTrends',
+      'pro.featureReports',
+    ]);
+  } finally {
+    mockShipped = TWO_SHIPPED;
   }
 });
 

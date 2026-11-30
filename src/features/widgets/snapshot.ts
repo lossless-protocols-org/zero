@@ -1,4 +1,5 @@
 import {keptOf} from '../../domain/periodMath';
+import {freeOf} from '../../domain/budgetMath';
 import type {MoneyFormatSpec} from '../../platform/moneyFormatSpec';
 import type {AgainEntry} from './again';
 import widgetAssets from '../../../contracts/widget-assets.json';
@@ -79,6 +80,8 @@ interface WidgetLive {
   spentToday: number;
   received: number;
   budget: number | null;
+  /** Bills still due this month, so a figure redone outside the app is still Home's "Free". */
+  billsStillDue: number;
   templates: {
     left: string;
     over: string;
@@ -120,6 +123,8 @@ interface WidgetFigures {
   received: number;
   /** The month's overall budget in force, or null. */
   budget: number | null;
+  /** Recurring expenses still due this month (Pro, as Home's budget card reads them; 0 otherwise). */
+  billsStillDue: number;
   /** Expense categories in quick-add order, names already translated. */
   quick: ReadonlyArray<{id: string; name: string}>;
   incomeCategoryId: string | null;
@@ -186,7 +191,8 @@ export const buildWidgetSnapshot = (f: WidgetFigures, text: WidgetText): WidgetS
     budget = {
       progress: Math.max(0, Math.min(1, f.spentMonth / f.budget)),
       over: left < 0,
-      text: left < 0 ? text.over(text.money(-left)) : text.left(text.money(left)),
+      // "left" is Home's "Free": bills still due are already promised (WID-1).
+      text: left < 0 ? text.over(text.money(-left)) : text.left(text.money(freeOf(left, f.billsStillDue))),
     };
   }
 
@@ -241,6 +247,7 @@ export const buildWidgetSnapshot = (f: WidgetFigures, text: WidgetText): WidgetS
           spentToday: f.spentToday,
           received: f.received,
           budget: f.budget !== null && f.budget > 0 ? f.budget : null,
+          billsStillDue: Math.max(f.billsStillDue, 0),
           templates: text.templates,
         },
     again,

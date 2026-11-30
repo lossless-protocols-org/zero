@@ -7,7 +7,7 @@ import {dayDateClauses, periodClauses} from './expenseDateRange';
 import type {Period} from '../../domain/period';
 import {fromMoneyUnits, toMoneyUnits} from '../../domain/money';
 import {categoryRefsOf} from './categoryRefs';
-import {assertEntryAccount} from './accountService';
+import {assertPayingAccount} from './accountService';
 import type {RefundData, RefundListRow} from '../../domain/types';
 import {compareDateKeys, toDayKey} from '../../domain/dates';
 
@@ -116,7 +116,7 @@ export const createRefund = async (
     const expense = await database.get<Expense>('expenses').find(expenseId);
     assertRefundFits(expense, input, await refundsOf(expenseId));
     if (input.accountId !== undefined) {
-      await assertEntryAccount(expense.userId, input.accountId, expense.accountId);
+      await assertPayingAccount(expense.userId, input.accountId, expense.accountId);
     }
     const refund = await database.get<Refund>('refunds').create(r => {
       r.userId = expense.userId;
@@ -139,7 +139,7 @@ export const updateRefund = async (
     const refund = await database.get<Refund>('refunds').find(refundId);
     const expense = await database.get<Expense>('expenses').find(refund.expenseId);
     if (patch.accountId !== undefined) {
-      await assertEntryAccount(refund.userId, patch.accountId, refund.accountId);
+      await assertPayingAccount(refund.userId, patch.accountId, refund.accountId);
     }
     const others = (await refundsOf(expense.id)).filter(r => r.id !== refund.id);
     assertRefundFits(expense, {amount: patch.amount ?? refund.amount, date: patch.date ?? refund.date}, others);

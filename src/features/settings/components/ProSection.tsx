@@ -1,6 +1,7 @@
 import React from 'react';
 import {useTranslation} from 'react-i18next';
 import {logRejection} from '../../../platform/errorLog';
+import type {ExportOutcome} from '../../../data/backup/export/exportFiles';
 import {useProRows} from '../hooks/useProRows';
 import {SettingsRow} from './SettingsRow';
 import {SettingsSection} from './SettingsSection';
@@ -10,7 +11,10 @@ import {SettingsSection} from './SettingsSection';
  * app (plan rule 6): no badge, no banner, and its subtitle says where the
  * purchase stands rather than selling.
  */
-export const ProSection: React.FC = () => {
+export const ProSection: React.FC<{
+  /** The JSON backup, offered before "Remove Pro data" removes anything (ZERO_3.0_ENTITLEMENT.md §6). */
+  exportData: () => Promise<ExportOutcome>;
+}> = ({exportData}) => {
   const {t} = useTranslation();
   const pro = useProRows();
   return (
@@ -24,14 +28,13 @@ export const ProSection: React.FC = () => {
           onPress={() => logRejection(pro.manageSubscription())}
         />
       ) : null}
-      {pro.showRestore ? (
-        <SettingsRow
-          icon="rotate-ccw"
-          label={t('pro.restore')}
-          subtitle={pro.restoring ? t('pro.loading') : t('pro.restoreSubtitle')}
-          onPress={pro.restoring ? undefined : () => logRejection(pro.restore())}
-        />
-      ) : null}
+      {/* Always there, Pro on or not (canvas a-settings: "Active · Lifetime", then Restore purchases). */}
+      <SettingsRow
+        icon="rotate-ccw"
+        label={t('pro.restore')}
+        subtitle={pro.restoring ? t('pro.loading') : undefined}
+        onPress={pro.restoring ? undefined : () => logRejection(pro.restore())}
+      />
       {pro.keptCount > 0 ? (
         <SettingsRow
           icon="archive"
@@ -44,7 +47,7 @@ export const ProSection: React.FC = () => {
         <SettingsRow
           icon="trash-2"
           label={t('pro.keptRemove')}
-          onPress={() => logRejection(pro.removeKept())}
+          onPress={() => logRejection(pro.removeKept(exportData))}
           destructive
         />
       ) : null}

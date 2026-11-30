@@ -1,8 +1,8 @@
 /**
  * Accounts as Pro data kept (law L9, P8): counted, and removed only on
- * request. Removal moves every entry to the default account, clears debts'
- * accounts, deletes transfers, checkpoints and the other accounts, and
- * changes no money figure Free shows. An income on another account in an
+ * request. Removal moves every entry and every debt to the default account,
+ * deletes transfers, checkpoints and the other accounts, and changes no
+ * money figure Free shows. An income on another account in an
  * extra income category is changed by both parts in one update.
  * Real LokiJS database.
  */
@@ -11,12 +11,14 @@ import {database} from '../../../../src/data/database/database';
 import {defaultAccountId} from '../../../../src/data/database/defaultAccount';
 import {defaultIncomeCategoryId} from '../../../../src/data/database/defaultIncomeCategory';
 import {accountsPart} from '../../../../src/data/services/accountsFold';
-import {countKeptProData, removeProData} from '../../../../src/data/services/proDataService';
+import {countKeptProData, countKeptProDataByKind, removeProData} from '../../../../src/data/services/proDataService';
+import {getPersonBalances} from '../../../../src/data/services/netWorthService';
 import {createAccount, setAccountArchived} from '../../../../src/data/services/accountService';
 import {createTransfer} from '../../../../src/data/services/transferService';
 import {acceptCheckpoint} from '../../../../src/data/services/checkpointService';
 import {createRefund} from '../../../../src/data/services/refundService';
 import {createDebt} from '../../../../src/data/services/debtService';
+import type {Debt} from '../../../../src/data/database/models/Debt';
 import {getMonthSummary} from '../../../../src/data/services/periodSummaryService';
 import {seedCategory} from '../../../harness/seedCategory';
 import * as services from '../../../harness/services';
@@ -101,6 +103,18 @@ it('removal leaves one account and every entry on it, and no money figure moves'
     note: 'pay',
   });
   await createDebt(userId, 200, '', debtor, '2026-11-08', 'Lend', {accountId: bank});
+  // A damaged row naming no account (H1: no write makes one) is stamped too.
+  await database.write(async () => {
+    await database.get<Debt>('debts').create(d => {
+      d.description = '';
+      d.amount = 50;
+      d.debtorId = debtor;
+      d.userId = userId;
+      d.date = '2026-11-09';
+      d.type = 'Borrow';
+      d.accountId = null;
+    });
+  });
   await createTransfer(userId, {fromAccountId: cash, toAccountId: bank, amount: 10, date: '2026-11-06', note: ''});
   await acceptCheckpoint(userId, {accountId: bank, balance: 5, date: '2026-11-07', note: ''});
   const before = await getMonthSummary(userId, periodFor('2026-11'));
@@ -111,7 +125,8 @@ it('removal leaves one account and every entry on it, and no money figure moves'
   for (const table of ['expenses', 'refunds', 'incomes']) {
     expect(new Set((await raw(table)).map(row => row['account_id']))).toEqual(new Set([cash]));
   }
-  expect((await raw('debts')).map(d => d['account_id'])).toEqual([null]);
+  // Debts move to the default account, as entries do: a debt names an account from its write on (H1).
+  expect((await raw('debts')).map(d => d['account_id'])).toEqual([cash, cash]);
   expect(await raw('transfers')).toEqual([]);
   expect(await raw('checkpoints')).toEqual([]);
   // The income both parts changed: onto the default account and into the one income category, its name kept as the note.
@@ -120,6 +135,66 @@ it('removal leaves one account and every entry on it, and no money figure moves'
   expect(await getMonthSummary(userId, periodFor('2026-11'))).toEqual(before);
   expect(await countKeptProData()).toBe(0);
   expect(await database.get('categories').query(Q.where('kind', 'income')).fetchCount()).toBe(1);
+});
+
+describe('what removal does to a card, a loan and a person (audit 2026-11-29 H3)', () => {
+  it('a card with a balance goes and its spending stays on the default; Free’s month is unchanged', async () => {
+    const card = await createAccount(userId, {
+      name: 'Amex',
+      type: 'card',
+      openingBalance: -1500,
+      openingDate: null,
+      icon: '',
+      color: '',
+    });
+    await services.createExpense(userId, 'Dinner', 300, '', food, '2026-11-03T20:00:00', {accountId: card});
+    const before = await getMonthSummary(userId, periodFor('2026-11'));
+    expect(await countKeptProDataByKind()).toEqual([{kind: 'accounts', count: 1}]);
+    await removeProData();
+    expect((await raw('accounts')).map(a => a['id'])).toEqual([cash]);
+    expect((await raw('expenses')).map(e => [e['amount'], e['account_id']])).toEqual([[300, cash]]);
+    expect(await getMonthSummary(userId, periodFor('2026-11'))).toEqual(before);
+  });
+
+  it('a loan with a balance goes with its repayment move; Free’s month is unchanged', async () => {
+    const loan = await createAccount(userId, {
+      name: 'Car loan',
+      type: 'loan',
+      openingBalance: -20000,
+      openingDate: null,
+      icon: '',
+      color: '',
+    });
+    await createTransfer(userId, {fromAccountId: cash, toAccountId: loan, amount: 1000, date: '2026-11-04', note: ''});
+    const before = await getMonthSummary(userId, periodFor('2026-11'));
+    expect(await countKeptProDataByKind()).toEqual([
+      {kind: 'accounts', count: 1},
+      {kind: 'transfers', count: 1},
+    ]);
+    await removeProData();
+    expect((await raw('accounts')).map(a => a['id'])).toEqual([cash]);
+    expect(await raw('transfers')).toEqual([]);
+    expect(await getMonthSummary(userId, periodFor('2026-11'))).toEqual(before);
+  });
+
+  it('a person is never removed: Ravi and the 5,000 lent to him through HDFC stay, on the default', async () => {
+    const bank = await createAccount(userId, {
+      name: 'HDFC',
+      type: 'bank',
+      openingBalance: 0,
+      openingDate: null,
+      icon: '',
+      color: '',
+    });
+    const ravi = await services.createDebtor('Ravi', userId, 'user', 'Friends', '#222222');
+    await createDebt(userId, 5000, '', ravi, '2026-11-08T10:00:00', 'Lend', {accountId: bank});
+    // Only the account counts as Pro data; the person and the debt are not.
+    expect(await countKeptProDataByKind()).toEqual([{kind: 'accounts', count: 1}]);
+    await removeProData();
+    expect((await raw('debtors')).map(d => [d['title'], d['type']])).toEqual([['Ravi', 'Friends']]);
+    expect((await raw('debts')).map(d => [d['amount'], d['account_id']])).toEqual([[5000, cash]]);
+    expect((await getPersonBalances(userId, '2026-11-30')).map(p => [p.name, p.balance])).toEqual([['Ravi', 5000]]);
+  });
 });
 
 it('a user with no default account keeps their accounts: there is nowhere to move entries to', async () => {

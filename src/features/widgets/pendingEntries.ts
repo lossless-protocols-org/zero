@@ -7,8 +7,9 @@ import {ensureYearInCache} from '../../data/services/availableYearsCache';
 import {createAmountSchema} from '../../i18n/validationSchema';
 import {displayCategoryName} from '../../i18n/displayNames';
 import {i18n} from '../../i18n';
-import {isIsoDay, toDayKey} from '../../domain/dates';
+import {isIsoDay, isLocalIsoDate, toDayKey} from '../../domain/dates';
 import {appendErrorLog} from '../../platform/errorLog';
+import {mergedCategoryOf} from '../../platform/widgetPreferences';
 import {readPendingEntries, removePendingEntries} from './bridge';
 import {monthKeyOf} from '../../pro/monthStart';
 
@@ -123,10 +124,12 @@ const drain = async (): Promise<string[]> => {
         drop(entry.id, 'amount out of range');
         continue;
       }
+      // A category merged away since the entry was made: the one it was merged into.
+      const categoryId = mergedCategoryOf(entry.categoryId);
       try {
         if (entry.kind === 'income') {
           // A category deleted since the entry was made: the first one still there.
-          const category = incomeCategories.find(c => c.id === entry.categoryId) ?? incomeCategories[0];
+          const category = incomeCategories.find(c => c.id === categoryId) ?? incomeCategories[0];
           const day = toDayKey(entry.date);
           if (!isIsoDay(day)) {
             drop(entry.id, 'not a day');
@@ -144,7 +147,13 @@ const drain = async (): Promise<string[]> => {
             {id: entry.id},
           );
         } else {
-          const category = expenseCategories.find(c => c.id === entry.categoryId) ?? expenseCategories[0];
+          // The shape check above lets a day off the calendar through; createExpense refuses it, so
+          // it can never be saved (a day after today, from a clock change, is kept and saved later).
+          if (!isLocalIsoDate(entry.date)) {
+            drop(entry.id, 'not a date');
+            continue;
+          }
+          const category = expenseCategories.find(c => c.id === categoryId) ?? expenseCategories[0];
           if (!category) {
             drop(entry.id, 'no active expense category');
             continue;

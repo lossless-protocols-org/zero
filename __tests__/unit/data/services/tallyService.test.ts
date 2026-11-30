@@ -10,7 +10,7 @@ import type {Debt} from '../../../../src/data/database/models/Debt';
 import {moveTallyToAccount, NotATallyError} from '../../../../src/data/services/tallyService';
 import {AccountRuleError, getAccountById} from '../../../../src/data/services/accountService';
 import {createDebt} from '../../../../src/data/services/debtService';
-import {getNetWorth} from '../../../../src/data/services/netWorthService';
+import {getAccountBalance, getNetWorth} from '../../../../src/data/services/netWorthService';
 import {netDebt} from '../../../../src/domain/debtType';
 import type {IsoDay} from '../../../../src/domain/types';
 import {seedAccounts, type AccountsSeed} from '../../../harness/accountsSeed';
@@ -23,7 +23,7 @@ let seed: AccountsSeed;
 let tally: string;
 const debtsOf = (debtorId: string) => database.get<Debt>('debts').query(Q.where('debtor_id', debtorId)).fetch();
 const moveIt = (debtorId: string, accountClass: 'card' | 'loan' = 'loan') =>
-  moveTallyToAccount(seed.userId, debtorId, accountClass, TODAY, WHEN, 'Moved to accounts', 'hand-coins');
+  moveTallyToAccount(seed.userId, debtorId, accountClass, WHEN, 'Moved to accounts', 'hand-coins');
 
 beforeEach(async () => {
   seed = await seedAccounts();
@@ -36,7 +36,9 @@ it('makes a loan owing what the tally nets to, closes the tally, and leaves net 
   const before = await getNetWorth(seed.userId, TODAY);
   const accountId = await moveIt(tally);
   const account = await getAccountById(accountId);
-  expect(account).toMatchObject({name: 'Navi loan', type: 'loan', openingBalance: -40_300, openingDate: TODAY});
+  // Nothing at the start; one move from the tally brings it to owing what the tally netted to (§19 G4).
+  expect(account).toMatchObject({name: 'Navi loan', type: 'loan', openingBalance: 0, openingDate: null});
+  expect((await getAccountBalance(seed.userId, accountId, TODAY)).balance).toBe(-40_300);
   const debts = await debtsOf(tally);
   // The two entries it had, and one closing entry: its history stays readable.
   expect(debts).toHaveLength(3);
@@ -44,7 +46,7 @@ it('makes a loan owing what the tally nets to, closes the tally, and leaves net 
   expect(debts.find(debt => debt.description === 'Moved to accounts')).toMatchObject({
     amount: 40_300,
     type: 'Lend',
-    accountId: null,
+    accountId,
   });
   const after = await getNetWorth(seed.userId, TODAY);
   expect(after.total).toBe(before.total);
@@ -62,16 +64,19 @@ it('a tally the user is owed on starts in credit', async () => {
   const deposit = await services.createDebtor('Deposit', seed.userId, 'landmark', 'Other', '#111111');
   await createDebt(seed.userId, 3000, 'Paid in', deposit, '2026-08-01T10:00:00', 'Lend');
   const accountId = await moveIt(deposit);
-  expect(await getAccountById(accountId)).toMatchObject({openingBalance: 3000});
+  expect((await getAccountBalance(seed.userId, accountId, TODAY)).balance).toBe(3000);
   expect(netDebt(await debtsOf(deposit))).toBe(0);
 });
 
 it('refuses a person, another user, and a name an account already has; nothing is written', async () => {
   const person = await services.createDebtor('Riya', seed.userId, 'user', 'Person', '#222222');
   await expect(moveIt(person)).rejects.toBeInstanceOf(NotATallyError);
-  await expect(
-    moveTallyToAccount('someone-else', tally, 'loan', TODAY, WHEN, 'Moved', 'hand-coins'),
-  ).rejects.toBeInstanceOf(NotATallyError);
+  // Since 3.0 a person's type is the heading they are listed under: still a person, not a tally (A2).
+  const friend = await services.createDebtor('Asha', seed.userId, 'user', 'Friends', '#222222');
+  await expect(moveIt(friend)).rejects.toBeInstanceOf(NotATallyError);
+  await expect(moveTallyToAccount('someone-else', tally, 'loan', WHEN, 'Moved', 'hand-coins')).rejects.toBeInstanceOf(
+    NotATallyError,
+  );
   const clash = await services.createDebtor('hdfc', seed.userId, 'landmark', 'Loan', '#111111');
   await expect(moveIt(clash)).rejects.toMatchObject({rule: 'nameTaken'});
   await expect(moveIt(clash)).rejects.toBeInstanceOf(AccountRuleError);

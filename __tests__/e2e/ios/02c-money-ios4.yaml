@@ -1,0 +1,43 @@
+# iOS, Pro forced. Finding IOS-4, written as the right behaviour, so it fails while the bug exists:
+# Check balance dated before the "as of" day says the balance becomes the count, while today's
+# balance stays at the "as of" figure. Written for a run on 2026-11-29 (date wheel steps).
+appId: com.anotherwhy.zero
+---
+- runFlow: common/restore-small.yaml
+- tapOn: 'Money'
+
+# IOS-4: an account with 10,000 as of Nov 10, then a count of 9,500 on Nov 5.
+# By the rule (checkpointService test): the Nov 5 count is the starting count, no gap; today's
+# balance stays 10,000 and the Nov 10 count shows +500.
+- tapOn: 'Add account'
+- tapOn: 'Main account, travel card.*'
+- inputText: 'QA Savings'
+- hideKeyboard
+- tapOn: 'Bank'
+- tapOn:
+    point: '354,361'
+- tapOn: 'Balance'
+- inputText: '10000'
+- hideKeyboard
+- tapOn: 'Date, .*'
+- repeat:
+    times: 6
+    commands:
+      - runFlow: common/day-back-3.yaml
+- runFlow: common/day-back-1.yaml
+- tapOn: 'Done'
+- tapOn: 'Add'
+- tapOn: 'QA Savings, .*'
+- tapOn: 'Check balance'
+- inputText: '9500'
+- hideKeyboard
+- tapOn: 'At the end of, .*'
+- repeat:
+    times: 8
+    commands:
+      - runFlow: common/day-back-3.yaml
+- tapOn: 'Done'
+- assertVisible: 'At the end of, Nov 5, 2026'
+- assertVisible: 'This becomes the starting count.*'
+# the sentence must match what Save records: no "balance becomes ₹9,500" while it stays ₹10,000
+- assertNotVisible: '.*your balance becomes ₹9,500.*'

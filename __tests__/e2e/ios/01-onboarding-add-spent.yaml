@@ -1,0 +1,79 @@
+# iOS, Pro forced: fresh onboarding to Home, then add a Spent with the
+# description field (M14a). The description is optional, so the taps to save
+# stay title, amount, category, Add. It saves, shows in the row and in edit,
+# and an edit of it saves.
+#   maestro test --device <udid> __tests__/e2e/ios/01-onboarding-add-spent.yaml
+appId: com.anotherwhy.zero
+---
+- launchApp:
+    clearState: true
+- tapOn: 'Get Started'
+- tapOn: 'Get Started'
+- tapOn: 'eg. Indranil'
+- inputText: 'Asha'
+- hideKeyboard
+- tapOn: 'Continue'
+- assertVisible: 'Select the ones you want to track'
+- tapOn: 'Food'
+- tapOn: 'Continue'
+- assertVisible: 'Select the currency you use daily'
+- tapOn: 'Search currency...'
+- inputText: 'Indian'
+- hideKeyboard
+- tapOn: 'Indian Rupee.*'
+- tapOn: 'Continue'
+- runFlow:
+    when:
+      visible: 'Continue'
+    commands:
+      - tapOn: 'Continue'
+- extendedWaitUntil:
+    visible: 'Hey, Asha'
+    timeout: 20000
+- tapOn:
+    text: 'Got it'
+    optional: true
+
+# Add Spent: title, description, amount, category, Add
+- tapOn: 'Add new transaction'
+- assertVisible: 'Description'
+- tapOn: 'eg. Biryani'
+- inputText: 'QA Chai'
+- tapOn: "eg. From Aroma's"
+- inputText: 'Corner stall'
+- tapOn: '0' # the empty amount field (its "Amount" label would take the tap)
+- inputText: '120'
+- runFlow: common/close-pad.yaml # the number pad's Done bar; hideKeyboard cannot close it on iOS
+- tapOn: 'Food'
+- tapOn: 'Add'
+- assertVisible: 'QA Chai, ₹120, Food, .*Corner stall, .*'
+
+# Edit shows the description and saves a change to it
+- swipe:
+    from: 'QA Chai, ₹120, .*'
+    direction: RIGHT
+- tapOn: 'Edit'
+- assertVisible: 'Edit Transaction'
+- assertVisible: 'Corner stall'
+- tapOn: 'Corner stall'
+- eraseText: 15
+- inputText: 'Tea shop'
+# A tap on the heading closes the keyboard. hideKeyboard drags the page, and now that the
+# form scrolls (IOS-1) that drag can land on the Date field and open its wheel.
+- tapOn: 'Edit Transaction'
+- assertNotVisible: 'Dictate'
+# IOS-1/2: the edit form can be taller than the screen, so Update is scrolled to
+- scrollUntilVisible:
+    element:
+      text: 'Update'
+    direction: DOWN
+- tapOn: 'Update'
+- assertVisible: 'QA Chai, ₹120, Food, .*Tea shop, .*'
+- assertNotVisible: '.*Corner stall.*'
+
+# survives a restart
+- stopApp
+- launchApp
+- extendedWaitUntil:
+    visible: 'QA Chai, ₹120, Food, .*Tea shop, .*'
+    timeout: 20000

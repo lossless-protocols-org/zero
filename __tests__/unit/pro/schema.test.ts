@@ -120,3 +120,13 @@ describe('the stored entitlement', () => {
     },
   );
 });
+
+it('reads the App Store\'s "synced, bought nothing" answer as the restore says it (M5), and still as unknown', () => {
+  // Byte for byte what BillingAnswer.afterRestore writes (BillingScenariosTests).
+  const answer = parseStoreAnswer('{"kind":"unknown","reason":"noPurchases"}');
+  expect(answer).toEqual({kind: 'unknown', reason: 'noPurchases'});
+  const {restoreFoundNothing} = jest.requireActual<typeof import('../../../src/pro/entitlementStore')>(
+    '../../../src/pro/entitlementStore',
+  );
+  expect(restoreFoundNothing(answer.kind === 'unknown' ? {kind: 'unknown', reason: answer.reason} : null)).toBe(true);
+});

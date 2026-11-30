@@ -45,11 +45,14 @@ it('says the check holds, and how long the balances took', async () => {
 it('says when it does not hold', async () => {
   jest.spyOn(netWorth, 'articulate').mockResolvedValue({
     netWorthChange: 100,
+    received: 90,
+    spent: 0,
     kept: 90,
     revaluations: 0,
     adjustments: 0,
-    openings: 0,
-    debtsOutsideAccounts: 0,
+    grossAdjustments: 0,
+    moveCount: 0,
+    moveTotal: 0,
     holds: false,
   });
   const {result} = await renderHookInApp(() => usePositionCheck());

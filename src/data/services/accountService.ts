@@ -11,6 +11,8 @@ import {assertUserId} from './assertUserId';
 import {
   ACCOUNT_TYPES,
   accountNameKey,
+  canBeDefault,
+  canTakeExpense,
   classOf,
   cleanAccountKind,
   cleanAccountName,
@@ -96,7 +98,7 @@ export const isUsersActiveAccount = async (userId: string, accountId: string): P
  */
 export class EntryAccountError extends Error {
   constructor() {
-    super('Not one of the user’s active accounts');
+    super('Not an account this entry may use');
     this.name = 'EntryAccountError';
   }
 }
@@ -112,6 +114,26 @@ export const assertEntryAccount = async (userId: string, accountId: string, curr
   }
 };
 
+/**
+ * As `assertEntryAccount`, for what is spent (an expense, and a refund, which
+ * goes back where the expense was paid from): the account must also be one an
+ * expense may name, never savings or a held account not paid with
+ * (domain/accounts.canTakeExpense). Keeping `current` is always allowed.
+ */
+export const assertPayingAccount = async (userId: string, accountId: string, current?: string): Promise<void> => {
+  if (accountId === current) {
+    return;
+  }
+  const found = await database
+    .get<Account>('accounts')
+    .query(Q.where('id', accountId), Q.where('user_id', userId), Q.where('account_status', true))
+    .fetch();
+  const account = found[0];
+  if (!account || !canTakeExpense(toAccountType(account.type))) {
+    throw new EntryAccountError();
+  }
+};
+
 type AccountRule =
   | 'nameNotValid'
   | 'nameTaken'
@@ -122,7 +144,10 @@ type AccountRule =
   | 'notADay'
   | 'textTooLong'
   | 'defaultCannotBeArchived'
-  | 'archivedCannotBeDefault';
+  | 'archivedCannotBeDefault'
+  | 'notADefaultType'
+  | 'defaultCannotBeDeleted'
+  | 'inUse';
 
 /** A write refused because it would store an invalid account, or break "one default, always active". The UI maps `rule` to copy. */
 export class AccountRuleError extends Error {
@@ -213,7 +238,7 @@ export const createAccount = async (userId: string, fields: AccountFields): Prom
   return id;
 };
 
-/** Changes the fields given and no other (law L6). The result must still be a valid account with a unique name. */
+/** Changes the fields given and no other (law L6). The result must still be a valid account with a unique name, and the default one a default may be. */
 export const updateAccount = async (accountId: string, patch: Partial<AccountFields>): Promise<void> => {
   await database.write(async () => {
     const account = await database.get<Account>('accounts').find(accountId);
@@ -231,6 +256,10 @@ export const updateAccount = async (accountId: string, patch: Partial<AccountFie
       },
       account.id,
     );
+    // The default takes every debt and entry that names none (audit 7a): it stays an account paid with.
+    if (account.isDefault && patch.type !== undefined && !canBeDefault(patch.type)) {
+      throw new AccountRuleError('notADefaultType');
+    }
     await account.update(a => {
       if (patch.name !== undefined) {
         a.name = cleanAccountName(patch.name);
@@ -287,6 +316,9 @@ export const setDefaultAccount = async (accountId: string): Promise<void> => {
     const account = await database.get<Account>('accounts').find(accountId);
     if (!account.accountStatus) {
       throw new AccountRuleError('archivedCannotBeDefault');
+    }
+    if (!canBeDefault(toAccountType(account.type))) {
+      throw new AccountRuleError('notADefaultType');
     }
     const changes = (await usersAccounts(account.userId))
       .filter(a => a.isDefault !== (a.id === account.id))
@@ -400,4 +432,44 @@ export const getAccountById = async (accountId: string): Promise<AccountRecord |
     openingBalance: account.openingBalance,
     openingDate: account.openingDate,
   };
+};
+
+/** Every column that names an account: an entry, a count or a plan (thesis P7). */
+const NAMING_COLUMNS: ReadonlyArray<readonly [string, string]> = [
+  ['expenses', 'account_id'],
+  ['refunds', 'account_id'],
+  ['incomes', 'account_id'],
+  ['transfers', 'from_account_id'],
+  ['transfers', 'to_account_id'],
+  ['debts', 'account_id'],
+  ['checkpoints', 'account_id'],
+  ['recurring_rules', 'account_id'],
+  ['recurring_rules', 'to_account_id'],
+];
+
+/** Whether any entry, count or plan names the account. Such an account can be closed, never deleted (thesis P7). */
+export const isAccountNamed = async (accountId: string): Promise<boolean> => {
+  const counts = await Promise.all(
+    NAMING_COLUMNS.map(([table, column]) => database.get(table).query(Q.where(column, accountId)).fetchCount()),
+  );
+  return counts.some(count => count > 0);
+};
+
+/**
+ * Removes an account that nothing names (thesis P7; board a-swipe: "An
+ * account that any entry names cannot be deleted. It can be closed"). The
+ * default account is never removed: entries with no account of their own
+ * are its. Refused with `inUse` or `defaultCannotBeDeleted`.
+ */
+export const deleteAccount = async (accountId: string): Promise<void> => {
+  await database.write(async () => {
+    const account = await database.get<Account>('accounts').find(accountId);
+    if (account.isDefault) {
+      throw new AccountRuleError('defaultCannotBeDeleted');
+    }
+    if (await isAccountNamed(accountId)) {
+      throw new AccountRuleError('inUse');
+    }
+    await account.destroyPermanently();
+  });
 };

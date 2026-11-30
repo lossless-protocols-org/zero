@@ -64,7 +64,11 @@ const summarise = async (userId: string, range: Clause[]): Promise<PeriodSummary
   return summariseRows(expenses, refunds, incomes);
 };
 
-/** Spent, refunded, received and kept for a period: a month, or a range picked on Reports. */
+/**
+ * @internal test
+ * Spent, refunded, received and kept for a period: the reference the screens' own reads are
+ * checked against (the Money tab read it until round three moved money in to Home).
+ */
 export const getMonthSummary = (userId: string, period: Period): Promise<PeriodSummary> =>
   summarise(userId, periodClauses(period));
 

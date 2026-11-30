@@ -97,6 +97,16 @@ export const periodHas = (period: Period, day: string): boolean => day >= period
 /** `day`'s place in the period, 1 for its first day. Days outside give a number below 1 or past `daysIn`. */
 export const dayNumberIn = (period: Period, day: string): number => utcDay(day) - utcDay(period.start) + 1;
 
+/**
+ * The days of the period up to and including `day`: the divisor of a daily average. A month
+ * under way counts the days so far (22 on its 22nd day, REP-1); one that has ended, or not yet
+ * begun, counts all its days.
+ */
+export const daysSoFarIn = (period: Period, day: string): number => {
+  const n = dayNumberIn(period, day);
+  return n >= 1 && n <= daysIn(period) ? n : daysIn(period);
+};
+
 /** Every day of the period, in order. */
 export const daysOf = (period: Period): IsoDay[] =>
   Array.from({length: daysIn(period)}, (_, index) => shiftIsoDay(period.start, index));

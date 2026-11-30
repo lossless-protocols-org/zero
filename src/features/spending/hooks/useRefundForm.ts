@@ -11,7 +11,7 @@ import {
   updateRefund,
 } from '../../../data/services/refundService';
 import {createAmountSchema} from '../../../i18n/validationSchema';
-import {getISODateTime} from '../../../domain/dates';
+import {getISODateTime, todayIsoDay} from '../../../domain/dates';
 import {refundableRemainder, netSpent} from '../../../domain/periodMath';
 import {goBack} from '../../../platform/navigationUtils';
 import {appendErrorLog} from '../../../platform/errorLog';
@@ -20,6 +20,9 @@ import {useFormatAmount} from '../../../ui/hooks/useFormatAmount';
 import type {RefundData} from '../../../domain/types';
 import {getExpenseAccountId} from '../../../data/services/expenseService';
 import {useEntryAccount} from '../../../ui/hooks/useEntryAccount';
+import {getAccountBalance} from '../../../data/services/netWorthService';
+import {selectUserId} from '../../../store/slices/userIdSlice';
+import {fromMoneyUnits, toMoneyUnits} from '../../../domain/money';
 
 /**
  * State and save for "Got money back" on one expense (R12). `refundId` edits
@@ -82,6 +85,27 @@ export const useRefundForm = (expense: ExpenseWithCategory, refundId?: string) =
     };
   }, [expense.id]);
   const account = useEntryAccount(editing?.accountId ?? expenseAccountId);
+  // Pro (board a-refund): the account's balance once this money is back, for the after-line.
+  const userId = useAppSelector(selectUserId);
+  const backToId = account.selected?.id;
+  const [backToBalance, setBackToBalance] = useState<number | null>(null);
+  useEffect(() => {
+    if (!backToId || !userId) {
+      setBackToBalance(null);
+      return;
+    }
+    let live = true;
+    getAccountBalance(userId, backToId, todayIsoDay())
+      .then(found => {
+        if (live) {
+          setBackToBalance(found.balance);
+        }
+      })
+      .catch((error: unknown) => appendErrorLog(error, false));
+    return () => {
+      live = false;
+    };
+  }, [userId, backToId]);
   const others = useMemo(() => (refunds ?? []).filter(r => r.id !== refundId), [refunds, refundId]);
   const remainder = refundableRemainder(expense.amount, netSpent(others, []));
 
@@ -89,12 +113,13 @@ export const useRefundForm = (expense: ExpenseWithCategory, refundId?: string) =
   const value = Number(amount);
   const schemaIssues = amountSchema.issues(value);
   const exceeds = Number.isFinite(value) && value > remainder;
-  const amountErrors = hasInteracted
-    ? [
-        ...schemaIssues.map(issue => issue.message),
-        ...(exceeds ? [t('refund.exceedsExpense', {amount: formatAmount(remainder)})] : []),
-      ]
-    : [];
+  // Too much is said as it is typed: Save turns off at once, and on Android a hidden keyboard
+  // leaves the field focused, so waiting for blur left Save off with no reason (G triage 2026-11-29).
+  // The schema's own issues (empty, zero) still wait for the field to lose focus.
+  const amountErrors = [
+    ...(hasInteracted ? schemaIssues.map(issue => issue.message) : []),
+    ...(exceeds ? [t('refund.exceedsExpense', {amount: formatAmount(remainder)})] : []),
+  ];
   // Positive and within the currency's limits (schema), and no more than is left.
   const isValid = refunds !== null && schemaIssues.length === 0 && !exceeds;
 
@@ -161,8 +186,21 @@ export const useRefundForm = (expense: ExpenseWithCategory, refundId?: string) =
     goBack();
   }, [editing, showDialog, showAlert, t, formatAmount]);
 
+  /** The balance of the account it goes back to after this save; null without Pro or until read. */
+  const balanceAfter =
+    backToBalance === null || !Number.isFinite(value) || value <= 0
+      ? null
+      : fromMoneyUnits(
+          toMoneyUnits(backToBalance) +
+            toMoneyUnits(value) -
+            (editing && editing.accountId === backToId ? toMoneyUnits(editing.amount) : 0),
+        );
+
   return {
     account,
+    balanceAfter,
+    /** The amount as typed, when it is one (for the after-line). */
+    value: Number.isFinite(value) && value > 0 ? value : null,
     loaded: refunds !== null,
     editing: Boolean(editing),
     remainder,

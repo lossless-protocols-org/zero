@@ -18,6 +18,7 @@ import {
   getDueThrough,
   getUpcoming,
   materialiseDue,
+  payOccurrence,
   setRulePaused,
   skipOccurrence,
   startFromToday,
@@ -297,5 +298,62 @@ describe('getDueThrough', () => {
     });
     // Only the bill pays down what is owed: the Debts tab's "next due".
     expect(due.filter(u => u.paysDebt).map(u => u.title)).toEqual(['Card bill']);
+  });
+});
+
+/** Audit findings of 2026-11-29 (M2, M13 and the Paid/Skip low): the user's scenario, figures worked by hand. */
+describe('audit 2026-11-29', () => {
+  it('M2: every 8 years starts 8 years on, and nothing is made before then', async () => {
+    const id = await createRule(
+      seed.userId,
+      rent({cadence: 'yearly', interval: 8, startDate: '2026-01-15'}),
+      d('2026-11-29'),
+    );
+    expect(await getRuleById(id)).toMatchObject({nextIndex: 1, nextRun: '2034-01-15'});
+    expect(await materialiseDue(seed.userId, d('2027-06-01'))).toEqual({written: 0, behind: [], asks: []});
+  });
+
+  it('M13: "40 missed" adds 40, not 13 and not more', async () => {
+    const id = await createRule(seed.userId, rent({cadence: 'everyNDays', startDate: '2026-11-01'}), d('2026-11-01'));
+    // 1 Nov to 10 Dec, both included: 30 + 10 days.
+    expect((await materialiseDue(seed.userId, d('2026-12-10'))).behind).toEqual([
+      {ruleId: id, title: 'Rent', missed: 40},
+    ]);
+    expect(await catchUp(id, d('2026-12-10'))).toBe(40);
+    expect(await raw('expenses')).toHaveLength(40);
+  });
+
+  it('M13: past the most one "Add them" makes, the count says that most, and the rest is asked about again', async () => {
+    const id = await createRule(seed.userId, rent({cadence: 'everyNDays', startDate: '2026-01-01'}), d('2026-01-01'));
+    // 1 Jan 2026 to 1 Mar 2027, both included: 365 + 31 + 28 + 1 = 425 days.
+    expect((await materialiseDue(seed.userId, d('2027-03-01'))).behind).toEqual([
+      {ruleId: id, title: 'Rent', missed: 400},
+    ]);
+    expect(await catchUp(id, d('2027-03-01'))).toBe(400);
+    expect((await materialiseDue(seed.userId, d('2027-03-01'))).behind).toEqual([
+      {ruleId: id, title: 'Rent', missed: 25},
+    ]);
+    expect(await catchUp(id, d('2027-03-01'))).toBe(25);
+    expect(await raw('expenses')).toHaveLength(425);
+  });
+
+  it('Skip, then a new schedule: the skipped day is not made after all', async () => {
+    const id = await createRule(seed.userId, rent(), d('2026-11-01'));
+    await skipOccurrence(id, 0);
+    await updateRule(id, {interval: 2}, d('2026-11-01'));
+    // Every 2 months from 1 Nov: 1 Nov was handled, so 1 Jan.
+    expect(await getRuleById(id)).toMatchObject({nextRun: '2027-01-01'});
+    expect((await materialiseDue(seed.userId, d('2026-11-01'))).written).toBe(0);
+    expect(await raw('expenses')).toEqual([]);
+  });
+
+  it('Paid early, then a new schedule: the paid occurrence is not made a second time', async () => {
+    const id = await createRule(seed.userId, rent({startDate: '2026-11-20'}), d('2026-11-10'));
+    await payOccurrence(id, 0, d('2026-11-10'), '10:00:00');
+    await updateRule(id, {interval: 2}, d('2026-11-10'));
+    // 20 Nov was paid on the 10th: every 2 months from 20 Nov, the next is 20 Jan.
+    expect(await getRuleById(id)).toMatchObject({nextRun: '2027-01-20'});
+    expect((await materialiseDue(seed.userId, d('2026-11-20'))).written).toBe(0);
+    expect(await raw('expenses')).toHaveLength(1);
   });
 });

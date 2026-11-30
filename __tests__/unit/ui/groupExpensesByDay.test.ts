@@ -228,3 +228,29 @@ describe('flattenDayGroups', () => {
     ).toEqual(['b']);
   });
 });
+
+describe('flattenDayGroups with money in (round three, the thesis)', () => {
+  const none = new Set<string>();
+  const rows = [
+    {id: 'lunch', date: '2025-06-03T10:00:00', amount: 120},
+    {id: 'salary', date: '2025-06-03', amount: 0, received: 50_000},
+    {id: 'bonus', date: '2025-06-02', amount: 0, received: 5_000},
+  ];
+  const items = flattenDayGroups(groupExpensesByDay(rows), none, none);
+  const headers = items.filter(item => item.type === 'header');
+
+  it('a day with spending keeps its spent figure; what came in is never added to it', () => {
+    const day = headers.find(item => item.date === '2025-06-03');
+    expect(day?.type === 'header' && [day.total, day.received, day.onlyIncome]).toEqual([120, 50_000, false]);
+  });
+
+  it('a day of money in alone says so, so the header can show what came in', () => {
+    const day = headers.find(item => item.date === '2025-06-02');
+    expect(day?.type === 'header' && [day.total, day.received, day.onlyIncome]).toEqual([0, 5_000, true]);
+  });
+
+  it('a day with no money in has received 0', () => {
+    const plain = flattenDayGroups(groupExpensesByDay([{id: 'x', date: '2025-06-01T09:00:00', amount: 7}]), none, none);
+    expect(plain[0]?.type === 'header' && [plain[0].received, plain[0].onlyIncome]).toEqual([0, false]);
+  });
+});

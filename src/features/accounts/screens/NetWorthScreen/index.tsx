@@ -1,143 +1,162 @@
 import React from 'react';
 import {ScrollView, View} from 'react-native';
 import {useTranslation} from 'react-i18next';
-import type {ParseKeys} from 'i18next';
 import {PrimaryView} from '../../../../ui/atoms/PrimaryView';
 import {AppHeader} from '../../../../ui/atoms/AppHeader';
 import {PrimaryText} from '../../../../ui/atoms/PrimaryText';
 import {Amount} from '../../../../ui/atoms/Amount';
-import {ListSection} from '../../../../ui/molecules/ListSection';
-import {ListRow} from '../../../../ui/molecules/ListRow';
+import {FigureLine, FigureNote, FigureRule} from '../../components/FigureLines';
+import {AccountHeadingTitle} from '../../../../ui/molecules/AccountHeadingList';
+import {isListed} from '../../../../ui/molecules/AccountSections';
 import {useThemeColors} from '../../../../ui/hooks/useThemeColors';
 import {useFormatAmount} from '../../../../ui/hooks/useFormatAmount';
-import {useNetWorth} from '../../../../ui/hooks/useNetWorth';
-import {useCurrentPeriod} from '../../../../ui/hooks/useMonthStartDay';
+import {formatBalance, pricedSentence} from '../../../../ui/accountWords';
+import {displayAccountName} from '../../../../i18n/displayNames';
 import {formatDisplayDate} from '../../../../platform/dateFormat';
-import {goBack, navigate} from '../../../../platform/navigationUtils';
-import type {PeriodArticulation} from '../../../../data/services/netWorthService';
+import {goBack} from '../../../../platform/navigationUtils';
+import {isPricedType, sideOfType} from '../../../../domain/accounts';
 import {fromMoneyUnits, toMoneyUnits} from '../../../../domain/money';
-import type {IconName} from '../../../../ui/atoms/IconRegistry';
+import {partsOf} from '../../../../domain/positions';
+import {formatDate, shiftIsoDay} from '../../../../domain/dates';
+import {useNetWorthDetail} from '../../hooks/useNetWorthDetail';
 import {signedAmount} from '../../accountCopy';
-import {formatBalance} from '../../../../ui/accountWords';
 import {gs} from '../../../../ui/globalStyles';
 
-/** What the listed causes leave unexplained (0 whenever the articulation holds). */
-const residualOf = (since: PeriodArticulation): number =>
-  fromMoneyUnits(
-    toMoneyUnits(since.netWorthChange) -
-      [since.kept, since.revaluations, since.adjustments, since.openings, since.debtsOutsideAccounts].reduce(
-        (sum, part) => sum + toMoneyUnits(part),
-        0,
-      ),
-  );
-
-const HAVE: ReadonlyArray<{key: 'cashAndBank' | 'investments' | 'owedToYou'; label: ParseKeys; icon: IconName}> = [
-  {key: 'cashAndBank', label: 'accounts.lineCashAndBank', icon: 'wallet'},
-  {key: 'investments', label: 'accounts.lineInvestments', icon: 'trending-up'},
-  {key: 'owedToYou', label: 'accounts.lineOwedToYou', icon: 'hand-coins'},
-];
+const sum = (units: readonly number[]): number => units.reduce((total, n) => total + n, 0);
 
 /**
- * Net worth as a sum the eye can add (UX revamp v2): the total, a bar for
- * what is had against what is owed, the two groups with their own subtotals,
- * then this month's change as lines with their figures in a column and the
- * result last. The change used to be loose sentences, and "you owe" was
- * listed among the things had. No chart, no history (ZERO_3.0_PRO.md §5).
+ * Net worth (board a-networth): today's figure, then Held and Owed (people
+ * are owed-side accounts) with what you owe and what is owed to you, the
+ * two parts of everything (thesis S5), the day each priced account was last
+ * counted (S7); then why it changed this month (thesis Result 4: Money in,
+ * Spent, Value change by account, Unexplained with gross, S4 and S6), and
+ * the month's moves in one sentence: they change no line above (F1).
  */
 export const NetWorthScreen = () => {
   const {t} = useTranslation();
   const colors = useThemeColors();
   const formatAmount = useFormatAmount();
-  const {worth, since, failed} = useNetWorth(true);
-  const monthStart = useCurrentPeriod().start;
-  const openAccounts = () => navigate('AccountsScreen');
+  const {worth, since, failed, people, valueParts, entriesSince, monthStart} = useNetWorthDetail();
+  const today = formatDate(undefined);
+  const tone = (n: number) => (n < 0 ? colors.accentRed : n > 0 ? colors.accentGreen : colors.primaryText);
 
-  // Kept and the net change always; the rest only when they moved, so the usual month reads in two lines.
-  const causes: Array<{label: ParseKeys; amount: number}> = since
-    ? [
-        {label: 'accounts.sinceKept' as const, amount: since.kept, always: true},
-        {label: 'accounts.sinceInvestments' as const, amount: since.revaluations, always: false},
-        {label: 'accounts.sinceUnexplained' as const, amount: since.adjustments, always: false},
-        {label: 'accounts.sinceOpenings' as const, amount: since.openings, always: false},
-        {label: 'accounts.sinceDebts' as const, amount: since.debtsOutsideAccounts, always: false},
-        // Not explained by any term: a row on an account that no longer exists. Shown, never hidden.
-        {label: 'accounts.sinceResidual' as const, amount: residualOf(since), always: !since.holds},
-      ].filter(line => line.always || (line.amount !== 0 && line.label !== 'accounts.sinceResidual'))
-    : [];
-
-  const have = worth ? worth.lines.cashAndBank + worth.lines.investments + worth.lines.owedToYou : 0;
-  const owe = worth ? worth.lines.youOwe : 0;
-  // The bar's split; an overdrawn "have" has no share to draw.
-  const haveShare = have > 0 || owe > 0 ? Math.max(have, 0) / (Math.max(have, 0) + owe) : 1;
-
-  return (
-    <PrimaryView colors={colors}>
-      <View style={[gs.mb20, gs.mt20]}>
-        <AppHeader onPress={goBack} colors={colors} text={t('accounts.netWorthTitle')} />
-      </View>
-      <ScrollView showsVerticalScrollIndicator={false}>
+  if (!worth) {
+    return (
+      <PrimaryView colors={colors}>
+        <View style={[gs.mb10, gs.mt20]}>
+          <AppHeader onPress={goBack} colors={colors} text={t('accounts.netWorthTitle')} />
+        </View>
         {failed ? (
-          <PrimaryText size={13} color={colors.accentRed} style={gs.mb15}>
+          <PrimaryText size={13} color={colors.accentRed}>
             {t('accounts.loadFailed')}
           </PrimaryText>
         ) : null}
-        {worth ? (
-          <>
-            <View style={[gs.mb15, gs.px3]}>
-              <Amount size={32} weight="bold">
-                {formatBalance(formatAmount, worth.total)}
-              </Amount>
-              <View
-                accessible
-                accessibilityLabel={t('accounts.haveOweA11y', {
-                  have: formatBalance(formatAmount, have),
-                  owe: formatAmount(owe),
-                })}
-                style={[gs.row, gs.h8, gs.mt8, gs.gap2]}>
-                <View style={[gs.rounded4, {flex: haveShare, backgroundColor: colors.accentGreen}]} />
-                {owe > 0 ? (
-                  <View style={[gs.rounded4, {flex: 1 - haveShare, backgroundColor: colors.secondaryText}]} />
-                ) : null}
-              </View>
-            </View>
-            <ListSection title={t('accounts.whatYouHave')} trailing={formatBalance(formatAmount, have)} style={gs.mb15}>
-              {HAVE.filter(line => line.key === 'cashAndBank' || worth.lines[line.key] !== 0).map(line => (
-                <ListRow
-                  key={line.key}
-                  icon={line.icon}
-                  title={t(line.label)}
-                  amount={formatBalance(formatAmount, worth.lines[line.key])}
-                  onPress={line.key === 'owedToYou' ? undefined : openAccounts}
-                  chevron={false}
-                />
-              ))}
-            </ListSection>
-            {owe !== 0 ? (
-              <ListSection title={t('accounts.whatYouOwe')} trailing={formatAmount(owe)} style={gs.mb15}>
-                <ListRow
-                  icon="credit-card"
-                  title={t('accounts.lineYouOwe')}
-                  amount={formatAmount(owe)}
-                  onPress={openAccounts}
-                  chevron={false}
-                />
-              </ListSection>
-            ) : null}
-          </>
-        ) : null}
+      </PrimaryView>
+    );
+  }
+
+  const accountUnits = worth.accounts.map(a => ({side: sideOfType(a.type), units: toMoneyUnits(a.balance)}));
+  const peopleUnits = people.map(p => toMoneyUnits(p.balance));
+  const held = sum(accountUnits.filter(a => a.side === 'held').map(a => a.units));
+  const owedSet = [...accountUnits.filter(a => a.side === 'owed').map(a => a.units), ...peopleUnits];
+  const owed = sum(owedSet);
+  const owedParts = partsOf(owedSet);
+  const everything = partsOf([...accountUnits.map(a => a.units), ...peopleUnits]);
+  const priced = pricedSentence(
+    worth.accounts
+      .filter(a => isPricedType(a.type) && isListed(a))
+      .map(a => ({
+        name: displayAccountName(a.name, t),
+        anchorDate: a.anchorDate,
+        entriesSince: entriesSince.get(a.accountId) ?? false,
+      })),
+    'long',
+    t,
+    day => formatDisplayDate(day, 'dayMonth'),
+  );
+  const from = formatDisplayDate(monthStart, 'dayMonth');
+  const before = since ? fromMoneyUnits(toMoneyUnits(worth.total) - toMoneyUnits(since.netWorthChange)) : 0;
+  const valueLine = valueParts
+    .map(part => [displayAccountName(part.name, t), signedAmount(formatAmount, part.amount)].join(' '))
+    .join(' · ');
+
+  return (
+    <PrimaryView colors={colors}>
+      <View style={[gs.mb10, gs.mt20]}>
+        <AppHeader onPress={goBack} colors={colors} text={t('accounts.netWorthTitle')} />
+      </View>
+      <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={gs.pb20}>
+        <View style={[gs.rounded12, gs.px14, gs.py12, {backgroundColor: colors.containerColor}]} testID="net-worth">
+          <PrimaryText size={11} color={colors.secondaryText}>
+            {t('accounts.netWorthToday', {date: formatDisplayDate(today, 'date')})}
+          </PrimaryText>
+          <Amount size={24} weight="bold" color={worth.total < 0 ? colors.accentRed : colors.primaryText}>
+            {formatBalance(formatAmount, worth.total)}
+          </Amount>
+          <FigureRule colors={colors} />
+          <FigureLine label={t('accounts.sideHeld')} figure={formatBalance(formatAmount, fromMoneyUnits(held))} />
+          <FigureLine label={t('accounts.sideOwed')} figure={formatBalance(formatAmount, fromMoneyUnits(owed))} />
+          <FigureNote
+            colors={colors}
+            text={t('accounts.owedParts', {
+              owe: formatAmount(fromMoneyUnits(-owedParts.below)),
+              owed: formatAmount(fromMoneyUnits(owedParts.above)),
+            })}
+          />
+          <FigureRule colors={colors} />
+          <FigureLine
+            label={t('accounts.everythingAbove')}
+            figure={formatBalance(formatAmount, fromMoneyUnits(everything.above))}
+            color={colors.accentGreen}
+          />
+          <FigureLine
+            label={t('accounts.everythingBelow')}
+            figure={formatBalance(formatAmount, fromMoneyUnits(everything.below))}
+            color={colors.accentRed}
+          />
+          {priced ? (
+            <PrimaryText size={11} color={colors.secondaryText} style={gs.mt4}>
+              {priced}
+            </PrimaryText>
+          ) : null}
+        </View>
+
         {since ? (
-          <ListSection
-            title={t('accounts.sinceHeading', {date: formatDisplayDate(monthStart, 'dayMonth')})}
-            style={gs.mb20}>
-            {causes.map(line => (
-              <ListRow key={line.label} title={t(line.label)} amount={signedAmount(formatAmount, line.amount)} />
-            ))}
-            <ListRow
-              icon="bar-chart-3"
-              title={t('accounts.sinceChange')}
-              amount={signedAmount(formatAmount, since.netWorthChange)}
-            />
-          </ListSection>
+          <>
+            <AccountHeadingTitle label={t('accounts.whyChanged', {from, to: formatDisplayDate(today, 'dayMonth')})} />
+            <View
+              style={[gs.rounded12, gs.px14, gs.py12, {backgroundColor: colors.containerColor}]}
+              testID="why-changed">
+              <FigureLine
+                label={t('accounts.onDay', {date: formatDisplayDate(shiftIsoDay(monthStart, -1), 'dayMonth')})}
+                figure={formatBalance(formatAmount, before)}
+              />
+              <FigureLine
+                label={t('accounts.incomeLine')}
+                figure={signedAmount(formatAmount, since.received)}
+                color={colors.accentGreen}
+              />
+              <FigureLine label={t('accounts.spentWord')} figure={signedAmount(formatAmount, -since.spent)} />
+              <FigureLine label={t('accounts.valueChange')} figure={signedAmount(formatAmount, since.revaluations)} />
+              {valueLine ? <FigureNote colors={colors} text={valueLine} /> : null}
+              <FigureLine label={t('accounts.unexplained')} figure={signedAmount(formatAmount, since.adjustments)} />
+              <FigureNote
+                colors={colors}
+                text={t('accounts.grossLine', {amount: formatAmount(since.grossAdjustments)})}
+              />
+              <FigureRule colors={colors} />
+              <FigureLine
+                label={t('accounts.changeWord')}
+                figure={signedAmount(formatAmount, since.netWorthChange)}
+                color={tone(since.netWorthChange)}
+                bold
+              />
+              <FigureLine label={t('accounts.todayWord')} figure={formatBalance(formatAmount, worth.total)} bold />
+            </View>
+            <PrimaryText size={11} color={colors.secondaryText} style={[gs.mt10, gs.px3]}>
+              {t('accounts.movesSentence', {count: since.moveCount, amount: formatAmount(since.moveTotal)})}
+            </PrimaryText>
+          </>
         ) : null}
       </ScrollView>
     </PrimaryView>

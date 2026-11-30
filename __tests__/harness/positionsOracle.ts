@@ -7,9 +7,14 @@
  *
  * The rules it replays (ZERO_SYSTEM_DESIGN.md §2.1): money in is incomes,
  * refunds, transfers in and borrowings through the account; money out is
- * expenses, transfers out and lendings; an opening balance arrives on its
- * day (no day: at the start); a checkpoint replaces the running balance at
- * the end of its day (two on a day: the one made last).
+ * expenses, transfers out and lendings; a debt row with no account goes
+ * through the default account (§19 G2); the opening balance is a starting
+ * count, so the Opening amount is dated at the start: the count less the
+ * entries up to its day (no day: the count itself; thesis Rule 3); with a
+ * day, the starting count is the earliest standing count, the form's or a
+ * Check balance dated before it ("Starting count"); a count (the form's
+ * starting count included) replaces the running balance at the end of its
+ * day (two on a day: the one made last).
  */
 import {database} from '../../src/data/database/database';
 
@@ -46,9 +51,10 @@ export const readOracle = async (): Promise<OracleData> => {
     push(row['from_account_id'], row['date'], -units(row['amount']));
     push(row['to_account_id'], row['date'], units(row['amount']));
   }
+  const defaultId = (accounts ?? []).find(a => a['is_default'] === true || a['is_default'] === 1)?.['id'];
   for (const row of debts ?? []) {
-    if (row['account_id'])
-      push(row['account_id'], row['date'], (isBorrow(row['type']) ? 1 : -1) * units(row['amount']));
+    const through = row['account_id'] || defaultId;
+    if (through) push(through, row['date'], (isBorrow(row['type']) ? 1 : -1) * units(row['amount']));
   }
   const byAccount = new Map<string, Raw[]>();
   for (const row of checkpoints ?? []) {
@@ -69,29 +75,38 @@ export const oracleBalance = (data: OracleData, account: Raw, asOf: string): num
   const id = String(account['id']);
   const openingDay = account['opening_date'] ? String(account['opening_date']) : null;
   const openingUnits = units(account['opening_balance']);
-  const events = (data.events.get(id) ?? []).filter(e => e.day <= asOf);
-  const checkpoints = (data.checkpoints.get(id) ?? []).filter(c => dayOf(c['date']) <= asOf);
-  const days = [...new Set([...events.map(e => e.day), ...checkpoints.map(c => dayOf(c['date']))])].sort();
-  let running = openingDay === null ? openingUnits : 0;
-  let openingIn = openingDay === null;
-  for (const day of days) {
-    if (!openingIn && openingDay !== null && openingDay <= day) {
-      running += openingUnits;
-      openingIn = true;
-    }
-    running += events.filter(e => e.day === day).reduce((s, e) => s + e.units, 0);
-    const last = checkpoints
+  const history = data.events.get(id) ?? [];
+  const events = history.filter(e => e.day <= asOf);
+  // A starting count as of a day is a count on that day; a Check balance made that day stands over it.
+  const allCounts: Raw[] = [
+    ...(openingDay === null
+      ? []
+      : [{id: '', date: openingDay, balance: account['opening_balance'], created_at: Number.MIN_SAFE_INTEGER}]),
+    ...(data.checkpoints.get(id) ?? []),
+  ];
+  const standingOn = (day: string): Raw | undefined =>
+    allCounts
       .filter(c => dayOf(c['date']) === day)
       .sort(
         (a, b) => Number(a['created_at']) - Number(b['created_at']) || String(a['id']).localeCompare(String(b['id'])),
       )
       .pop();
+  const checkpoints = allCounts.filter(c => dayOf(c['date']) <= asOf);
+  const days = [...new Set([...events.map(e => e.day), ...checkpoints.map(c => dayOf(c['date']))])].sort();
+  // Dated at the start: the starting count (the earliest standing count by day) less every entry up to its day.
+  // No day: the count itself, at the start.
+  const startDay = openingDay === null ? null : allCounts.map(c => dayOf(c['date'])).sort()[0];
+  const start = startDay === undefined || startDay === null ? undefined : standingOn(startDay);
+  let running =
+    startDay && start
+      ? units(start['balance']) - history.filter(e => e.day <= startDay).reduce((s, e) => s + e.units, 0)
+      : openingUnits;
+  for (const day of days) {
+    running += events.filter(e => e.day === day).reduce((s, e) => s + e.units, 0);
+    const last = standingOn(day);
     if (last) {
       running = units(last['balance']);
     }
-  }
-  if (!openingIn && openingDay !== null && openingDay <= asOf) {
-    running += openingUnits;
   }
   return running;
 };

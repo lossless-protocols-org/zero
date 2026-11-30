@@ -3,7 +3,7 @@ import {act} from '@testing-library/react-native';
 import {useSharePdf} from '../../../../../src/features/reports/hooks/useSharePdf';
 import * as errorLog from '../../../../../src/platform/errorLog';
 import * as reportPdf from '../../../../../src/pro/reportPdf';
-import {dialogsSaid, resetDialogs} from '../../../../harness/mocks/dialogs';
+import {dialogsSaid, holdAlerts, resetDialogs} from '../../../../harness/mocks/dialogs';
 import {renderHookInApp} from '../../../../harness/render';
 
 jest.mock('react-i18next', () => require('../../../../harness/mocks/reactI18next'));
@@ -56,4 +56,27 @@ it('a failure is logged and said, and the button works again', async () => {
   jest.spyOn(reportPdf, 'shareReportPdf').mockResolvedValue('shared');
   await act(() => result.current.share(() => doc, 'a'));
   expect(dialogsSaid()).toHaveLength(1);
+});
+
+// iOS walk 2026-11-29 (IOS-6): the share sheet was up when the native side said it could not be
+// shown, so the error alert waited behind it and was never dismissed. The button stayed busy for
+// as long as that alert was unanswered: until the app was relaunched. Busy ends when the share
+// settles, whatever happens to the alert after it.
+it('a failure frees the button at once, even while its alert is still waiting to be dismissed', async () => {
+  jest.spyOn(errorLog, 'appendErrorLog').mockImplementation(() => undefined);
+  holdAlerts();
+  const shared = jest
+    .spyOn(reportPdf, 'shareReportPdf')
+    .mockRejectedValueOnce(new Error('report: the share sheet could not be shown'));
+  const {result} = await renderHookInApp(() => useSharePdf());
+  await act(async () => {
+    void result.current.share(() => doc, 'a'); // its alert is never dismissed, so it never returns
+  });
+  expect(dialogsSaid()).toEqual(['error: reports.pdfFailed']);
+  expect(result.current.sharing).toBe(false);
+  shared.mockResolvedValue('shared');
+  await act(async () => {
+    void result.current.share(() => doc, 'b');
+  });
+  expect(shared).toHaveBeenCalledTimes(2);
 });

@@ -1,0 +1,15 @@
+# Close the iOS text keyboard with its return key. hideKeyboard and pressKey Enter
+# do not close it on these forms, and a tap straight after typing can be lost.
+appId: com.anotherwhy.zero
+---
+- waitForAnimationToEnd
+- tapOn:
+    point: '348,773' # the return key
+- runFlow:
+    when:
+      visible: 'Dictate'
+    commands:
+      - waitForAnimationToEnd
+      - tapOn:
+          point: '348,773'
+- assertNotVisible: 'Dictate'

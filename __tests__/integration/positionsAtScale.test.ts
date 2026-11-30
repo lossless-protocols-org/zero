@@ -84,6 +84,12 @@ describe('positions on the 10k seed', () => {
     for (const [, list] of data.checkpoints) {
       for (const checkpoint of list) {
         const account = data.accounts.find(a => a['id'] === checkpoint['account_id']);
+        // The seed's stored gaps were worked out when an opening counted from its day. Under thesis
+        // Rule 3 a dated starting count puts its amount at the start, so on such an account the stored
+        // gap (a note of what was shown) and the true gap may differ; the articulation below uses the true one.
+        if (account?.['opening_date']) {
+          continue;
+        }
         const day = String(checkpoint['date']);
         // The balance just before it: the same rows with this checkpoint and later ones left out.
         const without = {
@@ -126,7 +132,10 @@ describe('positions on the 10k seed', () => {
     expect(revaluations).not.toBe(0);
     const whole = await articulate(userId, firstDay, SEED_ANCHOR);
     expect(whole.holds).toBe(true);
-    expect(whole.openings).toBe(25000 + 100000);
+    // No Opening term: what was there at the start is not a change (thesis Result 4).
+    expect(units(whole.netWorthChange)).toBe(
+      oracleNetWorth(data, SEED_ANCHOR) - oracleNetWorth(data, shiftIsoDay(firstDay, -1)),
+    );
   });
 
   it('a month’s money in, spent and kept are the replay of every row, whatever account they are on (L5)', async () => {

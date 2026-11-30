@@ -46,3 +46,28 @@ it('with no money in there is no bar to split', async () => {
   await renderInApp(<MoneyInStrip colors={lightColors} received={0} spent={0} refunded={500} />);
   expect(screen.queryByTestId('money-in-bar')).toBeNull();
 });
+
+it('with Pro the card carries the whole sum: value change, Unexplained with the gaps found, and the change in net worth', async () => {
+  await renderInApp(
+    <MoneyInStrip
+      colors={lightColors}
+      received={90_000}
+      spent={27_000}
+      refunded={0}
+      gaps={{revaluations: 289, adjustments: -300, grossAdjustments: 500, netWorthChange: 62_989}}
+    />,
+  );
+  expect(screen.getByText('reports.valueChange')).toBeTruthy();
+  expect(screen.getByText(/^\+.*289$/)).toBeTruthy();
+  expect(screen.getByText('reports.unexplained')).toBeTruthy();
+  expect(screen.getByText(/^−.*300$/)).toBeTruthy();
+  expect(screen.getByText('reports.grossGaps')).toBeTruthy();
+  expect(screen.getByText('reports.netWorthChanged')).toBeTruthy();
+  expect(screen.getByText(/^\+.*62,989$/)).toBeTruthy();
+});
+
+it('without Pro the card ends at Kept', async () => {
+  await renderInApp(<MoneyInStrip colors={lightColors} received={90_000} spent={27_000} refunded={0} />);
+  expect(screen.queryByTestId('money-in-gaps')).toBeNull();
+  expect(screen.queryByText('reports.netWorthChanged')).toBeNull();
+});

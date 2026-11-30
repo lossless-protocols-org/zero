@@ -108,6 +108,18 @@ public enum BillingAnswer {
       productId: fact.productId, status: status, expiresAtMs: fact.expiresAtMs, willRenew: fact.willAutoRenew, verified: false)
   }
 
+  /// A restore's answer (audit 2026-11-29 M5). A cache with nothing in it, read right after
+  /// `AppStore.sync()` succeeded, is the App Store's own word that this Apple Account bought
+  /// nothing: the app says "nothing to restore" (src/pro/entitlementStore.ts `NO_PURCHASES`).
+  /// It stays "cannot say", so nothing is changed (L3). After a sync that failed or was
+  /// cancelled, the empty cache keeps meaning only that the store could not be asked.
+  public static func afterRestore(_ answer: StoreAnswer, synced: Bool) -> StoreAnswer {
+    if synced, case .unknown(reason: "noTransactions") = answer {
+      return .unknown(reason: "noPurchases")
+    }
+    return answer
+  }
+
   public static func answer(facts all: [ProductFact]) -> StoreAnswer {
     let facts = all.filter { BillingCatalogue.all.contains($0.productId) }
     guard !facts.isEmpty else {

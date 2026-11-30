@@ -51,6 +51,16 @@ export const expenseSchema = rules<string>(
   [value => value.length <= 25, () => i18n.t('validation.expenseMaxLength')],
 );
 
+/**
+ * A debt's description when it is edited (IOS-3, 2026-11-29): a lend or a
+ * borrow made with Move needs no note (thesis), so its row may have none,
+ * and editing it must not demand one. The length limit is the title's.
+ */
+export const optionalTitleSchema = rules<string>([
+  value => value.length <= 25,
+  () => i18n.t('validation.expenseMaxLength'),
+]);
+
 export const expenseDescriptionSchema = rules<string>([
   value => value.length <= 50,
   () => i18n.t('validation.descriptionMaxLength'),

@@ -12,6 +12,7 @@ import {goBack} from '../../../platform/navigationUtils';
 import {useReportFailure, useReportSaveFailure} from '../../../ui/hooks/useReportFailure';
 import {CategoryRuleError} from '../../../data/services/categoryService';
 import defaultCategories from '../../../../assets/jsons/defaultCategories.json';
+import {MORE_SUGGESTIONS} from '../moreSuggestions';
 
 /** The category being edited, as read from the database (M19). */
 export type EditedCategory = CategoryData;
@@ -46,20 +47,20 @@ export const useCategoryForm = (editing?: EditedCategory, kind: CategoryKind = '
   // Names are unique per kind (R5): an income category is checked against income categories.
   const allCategories = useAppSelector(effectiveKind === 'income' ? selectIncomeCategories : selectCategoryData);
   // Stored and shown names both count (M32): a seeded "Food" shows translated,
-  // and the user can type that translation as a name of their own.
+  // and the user can type that translation as a name of their own. Only names
+  // the user still has: a removed (archived) one is free again (CAT-1).
   const existingCategoryNamesSet = useMemo(
     () =>
       new Set(
-        (allCategories ?? []).flatMap((category: CategoryChoice) => [
-          category.name,
-          displayCategoryName(category.name, t),
-        ]),
+        (allCategories ?? [])
+          .filter(category => category.categoryStatus)
+          .flatMap((category: CategoryChoice) => [category.name, displayCategoryName(category.name, t)]),
       ),
     [allCategories, t],
   );
   const filteredCategories = useMemo(
     () =>
-      (effectiveKind === 'income' ? [] : defaultCategories).filter(
+      (effectiveKind === 'income' ? [] : [...defaultCategories, ...MORE_SUGGESTIONS]).filter(
         category =>
           !existingCategoryNamesSet.has(category.name) &&
           !existingCategoryNamesSet.has(displayCategoryName(category.name, t)),

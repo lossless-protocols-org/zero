@@ -1,0 +1,67 @@
+# iOS, Pro forced: Categories (M14b). Restores the small fixture, then
+#  archive a used category (Transportation: Metro card 300), see it under Archived,
+#  its entry keeps it and Spent does not move; bring it back;
+#  merge still works (Utilities: Electricity 1,500 → Other).
+# Hand figures: Spent this month 4,000 (small_fixture.expected).
+appId: com.anotherwhy.zero
+---
+- runFlow: common/restore-small.yaml
+- assertVisible: 'November 2026, ₹4,000, 5 transactions.*'
+- tapOn: 'Categories'
+- tapOn:
+    text: 'Got it'
+    optional: true
+- assertVisible: 'Expense, 5'
+
+# --- archive a used one ---
+- swipe:
+    from: 'Transportation'
+    direction: LEFT
+- tapOn:
+    text: 'Delete'
+    index: 1 # the second row's
+- assertVisible: '1 entry or plan uses Transportation.*'
+- tapOn: 'Archive instead'
+- assertVisible: '.*Archive Transportation\?.*'
+- tapOn: 'Archive'
+- assertVisible: 'Expense, 4'
+- assertVisible: 'Archived'
+- assertVisible: 'Transportation'
+# its entry keeps it, Spent unchanged; the add form no longer offers it
+- tapOn: 'Home'
+- assertVisible: 'November 2026, ₹4,000, 5 transactions.*'
+- scrollUntilVisible:
+    element: 'Metro card, ₹300, Transportation, .*'
+- tapOn: 'Add new transaction'
+- assertNotVisible: 'Transportation'
+- tapOn: 'Go back'
+
+# --- bring it back ---
+- tapOn: 'Categories'
+- tapOn: 'Transportation'
+- assertVisible: '.*Bring back Transportation\?.*'
+- tapOn: 'Bring back'
+- assertVisible: 'Expense, 5'
+- assertNotVisible: 'Archived'
+- tapOn: 'Home'
+- tapOn: 'Add new transaction'
+- assertVisible: 'Transportation'
+- tapOn: 'Go back'
+
+# --- merge Utilities into Other ---
+- tapOn: 'Categories'
+- swipe:
+    from: 'Utilities'
+    direction: LEFT
+- tapOn:
+    text: 'Delete'
+    index: 2 # the third row's
+- tapOn: 'Other'
+- assertVisible: '.*Move 1 entry or plan from Utilities to Other and remove Utilities\?.*'
+- tapOn: 'Merge'
+- assertVisible: 'Expense, 4'
+- assertNotVisible: 'Utilities'
+- tapOn: 'Home'
+- assertVisible: 'November 2026, ₹4,000, 5 transactions.*'
+- scrollUntilVisible:
+    element: 'Electricity, ₹1,500, Other, .*'

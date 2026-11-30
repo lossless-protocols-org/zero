@@ -5,6 +5,7 @@ import {Icon} from './Icons';
 import {FabCorner} from './FabCorner';
 import type {ThemeColors} from '../hooks/useThemeColors';
 import {gs, hitSlop} from '../globalStyles';
+import {useAnySwipeOpen} from '../hooks/useSwipeOpen';
 
 /**
  * What a screen's add button adds. Every add button is the same quiet tile
@@ -45,6 +46,8 @@ interface AddFabProps {
 export const AddFab: React.FC<AddFabProps> = ({kind, onPress, label, colors, hidden, aboveSafeArea}) => {
   const insets = useSafeAreaInsets();
   const ink = inkOf(kind, colors);
+  // A row's revealed Delete can sit in this corner: the button steps aside while one is open (HOME-1).
+  const rowOpen = useAnySwipeOpen();
   const button = (
     <Pressable
       onPress={onPress}
@@ -60,7 +63,7 @@ export const AddFab: React.FC<AddFabProps> = ({kind, onPress, label, colors, hid
     </Pressable>
   );
   return (
-    <FabCorner hidden={hidden}>
+    <FabCorner hidden={hidden || rowOpen}>
       {aboveSafeArea ? <View style={{marginBottom: Math.max(insets.bottom - 10, 0) + 5}}>{button}</View> : button}
     </FabCorner>
   );

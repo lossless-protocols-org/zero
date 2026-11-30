@@ -10,7 +10,8 @@ it('one column per day, six parts, deleted rows left out of each', () => {
   const sql = positionSumsSql(3);
   expect(sql.match(/total\(case when date < \? then units end\)/g)).toHaveLength(3);
   expect(sql.match(/union all/g)).toHaveLength(5);
-  expect(sql.match(/_status is not 'deleted'/g)).toHaveLength(6);
+  // Six parts, plus the default-account lookup for debts with no account (§19 G2).
+  expect(sql.match(/_status is not 'deleted'/g)).toHaveLength(7);
 });
 
 it('bounds each day by the next one, and ranges every part from after the anchor to the last bound', () => {

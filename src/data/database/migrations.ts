@@ -17,12 +17,27 @@ import {
 } from './v6Tables';
 import {V5_BACKFILL_SQL} from './v5Backfill';
 
+/**
+ * v6 data step (audit 2026-11-29 H1, owner answer 2): every debt row from
+ * before 3.0 names no account and was read against the default account, so
+ * it is stamped with that account's id once, and a later change of default
+ * moves nothing. The lookup is the read rule's (positionSumsQuery.ts): the
+ * user's live default; with none the row stays as it is. Touches only rows
+ * with no account, so a retried step changes nothing. Columns but
+ * `account_id` are left as they were (`updated_at` too: no user edit).
+ */
+const V6_DEBT_ACCOUNT_SQL =
+  'update debts set account_id = (select a.id from accounts a where a.user_id = debts.user_id and a.is_default = 1' +
+  " and a._status is not 'deleted' limit 1) where (account_id is null or account_id = '') and exists (select 1" +
+  " from accounts a where a.user_id = debts.user_id and a.is_default = 1 and a._status is not 'deleted');";
+
 export const migrations = schemaMigrations({
   migrations: [
     {
-      // 3.0: additive only (ZERO_SYSTEM_DESIGN.md §10.2). Two new tables, one optional column
-      // (existing debts get null: "no account"), indexes. No row is rewritten, so there is no
-      // backfill to get wrong and nothing a retry could double.
+      // 3.0: additive (ZERO_SYSTEM_DESIGN.md §10.2): new tables, optional columns, indexes, and
+      // one data step: existing debts get their default account's id (V6_DEBT_ACCOUNT_SQL, H1).
+      // It runs in the migration's transaction and touches only rows with no account, so a
+      // retry changes nothing.
       //
       // OPEN until the 3.0 release build: the 3.0 phases that add a table or column (P9, P11,
       // P13) append their steps here, so 3.0 ships one schema version. Never append to it once a
@@ -42,6 +57,8 @@ export const migrations = schemaMigrations({
         unsafeExecuteSql(
           EXPENSES_ACCOUNT_DATE_INDEX_SQL + INCOMES_ACCOUNT_DATE_INDEX_SQL + REFUNDS_ACCOUNT_DATE_INDEX_SQL,
         ),
+        // H1: after the column exists. Every debt row names an account from here on.
+        unsafeExecuteSql(V6_DEBT_ACCOUNT_SQL),
       ],
     },
     {

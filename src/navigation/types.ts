@@ -1,6 +1,6 @@
 import type {NavigatorScreenParams} from '@react-navigation/native';
 import type {IsoDay} from '../domain/types';
-import type {AccountClass} from '../domain/accounts';
+import type {AccountClass, AccountSide} from '../domain/accounts';
 
 export type TabParamList = {
   HomeScreen: undefined;
@@ -36,29 +36,45 @@ export type HomeStackParamList = {
   AddCategoryScreen: {kind?: 'income'} | undefined;
   UpdateCategoryScreen: {categoryId: string};
   EverydayTransactionScreen: {isDate: IsoDay};
-  CategoryTransactionScreen: {categoryId: string; yearMonth: string};
+  /** A category's rows for a month, or (Reports' custom range) for any two days. */
+  CategoryTransactionScreen:
+    {categoryId: string; yearMonth: string} | {categoryId: string; range: {from: IsoDay; to: IsoDay}};
   AddDebtorScreen: undefined;
   IndividualDebtsScreen: {debtorId: string};
   AddDebtsScreen: {debtorId: string};
   UpdateDebtScreen: {debtId: string};
   UpdateDebtorScreen: {debtorId: string};
+  /** Settle up with a person (board a-settle): paid back, or let go. Free and Pro. */
+  SettleScreen: {debtorId: string};
   // Pro (3.0, plan P8). Mounted only while Pro is applied (ProStack.tsx, L8); names also in proLinks.ts.
   AccountsScreen: undefined;
-  AccountScreen: {accountId: string};
-  /** No accountId: a new account. */
-  /** `accountClass`: what a new account starts as (the Debts tab opens it on Card). */
-  AccountFormScreen: {accountId?: string; accountClass?: AccountClass} | undefined;
+  /** One account, or one person (a `debtors` row) read as an account (boards a-account, a-person). */
+  AccountScreen: {accountId: string} | {debtorId: string};
+  /** No accountId: a new account. `side`: Held (from Money) or Owed (from Debts) chosen at the start. */
+  /** `accountClass` (older callers): read as its side. */
+  AccountFormScreen: {accountId?: string; side?: AccountSide; accountClass?: AccountClass} | undefined;
   /** Renames one group of accounts (Categories tab, Accounts): the class it is in and its key (accountKindKey). */
   GroupFormScreen: {accountClass: AccountClass; groupKey: string};
-  /** No transferId: a new transfer, from `fromAccountId` when given. */
+  /** No transferId: a new move (board a-move), From and To filled from the ids given. */
+  /** A person in From or To (`fromDebtorId`, `toDebtorId`) makes it a borrow or a lend through the account. */
   /** `toAccountId` and `amount`: paying a card's bill starts with the card and what is owed filled in. */
-  TransferScreen: {transferId?: string; fromAccountId?: string; toAccountId?: string; amount?: number} | undefined;
+  TransferScreen:
+    | {
+        transferId?: string;
+        fromAccountId?: string;
+        toAccountId?: string;
+        fromDebtorId?: string;
+        toDebtorId?: string;
+        amount?: number;
+      }
+    | undefined;
   ReconcileScreen: {accountId: string};
   NetWorthScreen: undefined;
   // Pro (3.0, plan P9).
   RecurringScreen: undefined;
   /** No ruleId: a new rule. */
-  RuleFormScreen: {ruleId?: string} | undefined;
+  /** `fromEntryId`: the rule-made entry the edit was opened from; it and later ones follow the edit (REC-1). */
+  RuleFormScreen: {ruleId?: string; fromEntryId?: string} | undefined;
   /** The occurrence of a "varies" rule waiting for its amount. */
   ConfirmRecurringScreen: {ruleId: string; index: number};
   AutoBackupScreen: undefined;

@@ -10,7 +10,7 @@ import {formatDate} from '../../domain/dates';
 import {formatMonthLabel, getMonthNames} from '../../platform/dateFormat';
 import {DEFAULT_MONTH_START_DAY, monthIndexOfKey, periodFor, periodKeyOf, shiftPeriodKey} from '../../domain/period';
 import {capsOf} from '../../pro/features';
-import {getAppliedPro} from '../../pro/proGate';
+import {getAppliedPro, subscribeAppliedPro} from '../../pro/proGate';
 import {effectiveMonthStartDay, subscribeMonthStartDay} from '../../pro/monthStart';
 import {formatAmountWithSymbol, formatCurrency} from '../../platform/numberFormat';
 import {moneyFormatSpec, type MoneyFormatSpec} from '../../platform/moneyFormatSpec';
@@ -31,6 +31,11 @@ import {afterInteractions} from '../../platform/afterInteractions';
 import {onTimeToInteractive} from '../../platform/startupMarker';
 import {displayCategoryName} from '../../i18n/displayNames';
 import {primaryIncomeCategory} from '../../domain/incomeCategories';
+import {getDueThrough} from '../../data/services/recurringService';
+import {observeTables} from '../../data/services/tableChanges';
+import {billsInBudget} from '../../domain/commitments';
+import {isIsoDay} from '../../domain/dates';
+import {lastDayOf} from '../../domain/period';
 
 /**
  * Keeps the home-screen widget in step with the data (2.8). The only module
@@ -85,6 +90,16 @@ const computeSnapshot = async (now: Date): Promise<WidgetSnapshot> => {
     getExpenseRowsSince(user.id, since),
   ]);
   const {month, day: today} = summary;
+  const overall = resolveBudget(
+    budgets.filter(b => b.budgetType === 'monthly'),
+    monthKey,
+  );
+  // Home's "Free" (WID-1): with Pro and a budget, bills still due before the month ends are
+  // already promised. Read exactly as Home's useCommitments reads them.
+  const billsStillDue =
+    overall && capsOf(getAppliedPro()).has('recurring') && isIsoDay(todayKey)
+      ? billsInBudget(await getDueThrough(user.id, todayKey, lastDayOf(period)))
+      : 0;
   const quick = rankQuickCategories(
     expenseCategories,
     rows.filter(row => row.date >= quickStart).map(row => row.categoryId),
@@ -92,10 +107,6 @@ const computeSnapshot = async (now: Date): Promise<WidgetSnapshot> => {
   // This month and the one before, nothing later.
   const recent = rows.filter(row => row.date >= againStart && row.date < period.next);
   const active = new Set(quick.map(category => category.id));
-  const overall = resolveBudget(
-    budgets.filter(b => b.budgetType === 'monthly'),
-    monthKey,
-  );
   const money = (amount: number): string =>
     currency?.code
       ? formatAmountWithSymbol(amount, currency.code)
@@ -117,6 +128,7 @@ const computeSnapshot = async (now: Date): Promise<WidgetSnapshot> => {
       spentToday: today.spent,
       received: month.received,
       budget: overall?.amount ?? null,
+      billsStillDue,
       quick: quick.map(category => ({id: category.id, name: name(category)})),
       // The one money lands in (domain/incomeCategories), as the app's own forms choose it.
       incomeCategoryId: primaryIncomeCategory(incomeCategories)?.id ?? null,
@@ -174,8 +186,8 @@ const FIRST_PUBLISH_FALLBACK_MS = 3000;
  * Starts keeping the widget current; returns the stop function. Publishes
  * once the app is interactive (the language, currency or day may have changed
  * while it was closed), then on every change to a watched table, on return to
- * the foreground, on a language change, on the amounts setting and when the
- * day months start on changes.
+ * the foreground, on a language change, on the amounts setting, when the
+ * day months start on changes, and when Pro starts or ends.
  *
  * The first publish waits for Home's first rows and then for idle: with JSI
  * SQLite every query runs synchronously on the JS thread, and the snapshot's
@@ -220,6 +232,8 @@ export const startWidgetPublisher = (): (() => void) => {
   };
   const changes = observeSummaryInputs().subscribe(afterFirst());
   const categories = observeCategoryChanges().subscribe(afterFirst());
+  // A rule paused, skipped or edited changes the bills still due, so the widget's "left" (WID-1).
+  const rules = observeTables(['recurring_rules']).subscribe(afterFirst());
   const appState = AppState.addEventListener('change', state => {
     if (state === 'active' && started) {
       catchUp();
@@ -230,6 +244,9 @@ export const startWidgetPublisher = (): (() => void) => {
   const unsubscribeAmounts = widgetAmountsPreference.subscribe(schedule);
   // P11: another month start day (or Pro turning on or off) makes "this month" other days.
   const unsubscribeMonthStart = subscribeMonthStartDay(schedule);
+  // Pro on or off changes what the widget may show (bills still due, M11), with no data written.
+  // The applied value, as computeSnapshot reads it: a downgrade waits while a Pro screen is open.
+  const unsubscribePro = subscribeAppliedPro(schedule);
 
   let idle: {cancel: () => void} | null = null;
   let fallback: ReturnType<typeof setTimeout> | null = null;
@@ -262,9 +279,11 @@ export const startWidgetPublisher = (): (() => void) => {
     idle?.cancel();
     changes.unsubscribe();
     categories.unsubscribe();
+    rules.unsubscribe();
     appState.remove();
     i18n.off('languageChanged', onLanguage);
     unsubscribeAmounts();
     unsubscribeMonthStart();
+    unsubscribePro();
   };
 };

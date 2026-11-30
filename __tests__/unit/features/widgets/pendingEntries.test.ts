@@ -122,3 +122,42 @@ it('reads only well-formed entries', () => {
     ).map(e => e.id),
   ).toEqual(['a']);
 });
+
+it('drops an expense dated off the calendar (createExpense refuses it), so it is not counted forever', async () => {
+  const {food} = await seed();
+  mockQueue = JSON.stringify([
+    {id: 'q10', kind: 'expense', amount: 10, categoryId: food, title: 'Tea', date: '2026-02-30T09:00:00'},
+  ]);
+  await applyPendingEntries();
+  expect(await rows('expenses')).toEqual([]);
+  expect(mockRemove.mock.calls).toEqual([[['q10']]]);
+});
+
+/**
+ * Audit 2026-11-29 (widget low): an entry the widget queued for a category
+ * that was then merged away goes to the category it was merged into, not to
+ * the first active one. The merge leaves no row behind, so it leaves a note.
+ */
+it('an entry queued for a merged-away category is saved in the category it was merged into', async () => {
+  await services.deleteAllData();
+  const userId = await services.createUser('Ravi', '');
+  await services.createCurrency('INR', '₹', 'Indian Rupee', userId);
+  const first = await services.createCategory('Food', userId, 'pizza', '#111111', 'expense');
+  const snacks = await services.createCategory('Snacks', userId, 'x', '#222222', 'expense');
+  const treats = await services.createCategory('Treats', userId, 'y', '#333333', 'expense');
+  const sweets = await services.createCategory('Sweets', userId, 'z', '#444444', 'expense');
+  // Snacks into Treats, then Treats into Sweets: an entry for Snacks follows both merges.
+  await categories.mergeCategories(snacks, treats);
+  await categories.mergeCategories(treats, sweets);
+  mockQueue = JSON.stringify([
+    {id: 'm1', kind: 'expense', amount: 40, categoryId: snacks, title: 'Samosa', date: '2026-11-06T09:15:00'},
+    {id: 'm2', kind: 'expense', amount: 60, categoryId: treats, title: '', date: '2026-11-06T10:00:00'},
+  ]);
+  await applyPendingEntries();
+  const expenses = await rows('expenses');
+  expect(expenses.map(e => [e.id, e.title, e.category_id]).sort()).toEqual([
+    ['m1', 'Samosa', sweets],
+    ['m2', 'Sweets', sweets],
+  ]);
+  expect(expenses.some(e => e.category_id === first)).toBe(false);
+});

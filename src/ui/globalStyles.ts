@@ -357,5 +357,6 @@ export const gs = StyleSheet.create({
   /** The smallest comfortable touch target. */
   minTouch: {minHeight: 44, justifyContent: 'center'},
   minH48: {minHeight: 48},
+  minH52: {minHeight: 52},
   minH80: {minHeight: 80},
 });

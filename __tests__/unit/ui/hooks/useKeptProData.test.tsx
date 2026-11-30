@@ -56,3 +56,21 @@ it('a count that fails hides the row and loses nothing', async () => {
   await waitFor(() => expect(proData.countKeptProData).toHaveBeenCalled());
   expect(result.current.count).toBe(0);
 });
+
+/**
+ * Audit 7a (2026-11-29): the count reads recurring rules and the user's month
+ * start too, so a write to either while Settings is open counts again.
+ */
+it.each(['recurring_rules', 'users'] as const)('counts again after a write to %s', async table => {
+  const {database} =
+    require('../../../../src/data/database/database') as typeof import('../../../../src/data/database/database');
+  const {result} = await renderHook(() => useKeptProData());
+  await waitFor(() => expect(result.current.count).toBe(3));
+  kept = 5;
+  await act(async () => {
+    await database.write(async () => {
+      await database.get(table).create(() => undefined);
+    });
+  });
+  await waitFor(() => expect(result.current.count).toBe(5));
+});

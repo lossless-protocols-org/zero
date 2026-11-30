@@ -11,6 +11,7 @@ import {useExistingUser} from './useExistingUser';
 import {gs} from '../../../../ui/globalStyles';
 import {logRejection} from '../../../../platform/errorLog';
 import type {ThemeColors} from '../../../../ui/hooks/useThemeColors';
+import {useProFeature} from '../../../../ui/hooks/useProFeature';
 
 const SyncStatusItem = memo(
   ({
@@ -74,6 +75,8 @@ export const ExistingUserScreen = () => {
     unlock,
     cancelUnlock,
   } = useExistingUser();
+  const hasAccounts = useProFeature('accounts');
+  const hasRecurring = useProFeature('recurring');
   const {t} = useTranslation();
   // Held here only while the file waits; never stored, never logged.
   const [passphrase, setPassphrase] = useState('');
@@ -245,6 +248,37 @@ export const ExistingUserScreen = () => {
                 colors={colors}
               />
               <SyncStatusItem label={t('existingUser.syncCurrency')} status={syncStatus.currencies} colors={colors} />
+              {/* Pro's rows, for Pro only: nothing Pro is shown to a free user (BAK-2). */}
+              {hasAccounts && (
+                <>
+                  <SyncStatusItem
+                    label={t('existingUser.syncAccounts')}
+                    status={syncStatus.accounts}
+                    count={syncStats.accounts}
+                    colors={colors}
+                  />
+                  <SyncStatusItem
+                    label={t('existingUser.syncTransfers')}
+                    status={syncStatus.transfers}
+                    count={syncStats.transfers}
+                    colors={colors}
+                  />
+                  <SyncStatusItem
+                    label={t('existingUser.syncCheckpoints')}
+                    status={syncStatus.checkpoints}
+                    count={syncStats.checkpoints}
+                    colors={colors}
+                  />
+                </>
+              )}
+              {hasRecurring && (
+                <SyncStatusItem
+                  label={t('existingUser.syncRecurring')}
+                  status={syncStatus.recurring}
+                  count={syncStats.recurringRules}
+                  colors={colors}
+                />
+              )}
 
               {isSyncComplete && syncStats.autoCreated > 0 && (
                 <PrimaryText size={11} color={colors.secondaryText} style={gs.mt10}>
@@ -269,6 +303,11 @@ export const ExistingUserScreen = () => {
               {isSyncComplete && syncStats.rejectedTransfers > 0 && (
                 <PrimaryText size={11} color={colors.secondaryText} style={gs.mt10}>
                   {t('existingUser.leftOutTransfers', {count: syncStats.rejectedTransfers})}
+                </PrimaryText>
+              )}
+              {isSyncComplete && syncStats.rejectedRules > 0 && (
+                <PrimaryText size={11} color={colors.secondaryText} style={gs.mt10}>
+                  {t('existingUser.leftOutRules', {count: syncStats.rejectedRules})}
                 </PrimaryText>
               )}
             </View>

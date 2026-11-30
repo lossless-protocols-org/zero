@@ -92,14 +92,18 @@ describe('importAllData', () => {
     expect(retired?.categoryStatus).toBe(false);
   });
 
-  it('merges duplicate category names, preferring the active row', async () => {
+  it('points a duplicate category name at the active row and keeps the archived one (BAK-1)', async () => {
     await importAllData(backup());
     const categories = await database.get<Category>('categories').query().fetch();
     const fuel = categories.filter(c => c.name === 'Fuel');
+    const active = fuel.find(c => c.categoryStatus);
 
-    expect(fuel).toHaveLength(1);
-    expect(fuel[0]?.categoryStatus).toBe(true);
-    expect(fuel[0]?.color).toBe('#222222');
+    expect(fuel.map(c => [c.categoryStatus, c.color]).sort()).toEqual([
+      [false, '#111111'],
+      [true, '#222222'],
+    ]);
+    const petrol = (await database.get<Expense>('expenses').query().fetch()).find(e => e.title === 'Petrol');
+    expect(petrol?.categoryId).toBe(active?.id);
   });
 
   it('never drops an expense whose category is missing from the backup', async () => {

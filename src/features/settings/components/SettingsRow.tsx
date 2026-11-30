@@ -1,5 +1,5 @@
 import React from 'react';
-import {TouchableOpacity, View} from 'react-native';
+import {StyleSheet, TouchableOpacity, View} from 'react-native';
 import {Icon} from '../../../ui/atoms/Icons';
 import {PrimaryText} from '../../../ui/atoms/PrimaryText';
 import {useThemeColors} from '../../../ui/hooks/useThemeColors';
@@ -41,7 +41,7 @@ const SettingsRowView: React.FC<SettingsRowProps> = ({
       accessibilityRole={accessibilityRole ?? (onPress ? 'button' : undefined)}
       accessibilityState={accessibilityState}
       accessibilityLabel={subtitle ? `${label}. ${subtitle}` : label}>
-      <View style={[gs.rowCenter, gs.px14, gs.py12, gs.gap10]}>
+      <View style={[gs.rowCenter, gs.px14, gs.py12, gs.gap10, styles.row]}>
         <View style={[gs.size32, gs.rounded8, gs.center, {backgroundColor: colors.secondaryAccent}]}>
           <Icon name={icon} size={16} color={destructive ? colors.accentOrange : colors.secondaryText} />
         </View>
@@ -69,3 +69,8 @@ const SettingsRowView: React.FC<SettingsRowProps> = ({
 
 /** One row of a Settings section: icon, label, optional subtitle and value, chevron when tappable. */
 export const SettingsRow = React.memo(SettingsRowView);
+
+// As drawn (canvas a-settings): every row at least 56 dp tall.
+const styles = StyleSheet.create({
+  row: {minHeight: 56},
+});

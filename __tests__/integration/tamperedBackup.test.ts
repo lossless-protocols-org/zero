@@ -113,11 +113,15 @@ it('ends with exactly one default account, and puts entries naming an unknown on
 });
 
 it('creates the categories entries name but the file lacks, once each, of the right kind', () => {
+  // Distinct names: an archived twin of a name is kept as its own row (BAK-1).
   const byKind = (kind: string) =>
-    data()
-      .categories.filter(c => c.kind === kind)
-      .map(c => c.name)
-      .sort();
+    [
+      ...new Set(
+        data()
+          .categories.filter(c => c.kind === kind)
+          .map(c => c.name),
+      ),
+    ].sort();
   expect(byKind('expense')).toEqual(['Food', 'Transport']);
   expect(byKind('income')).toContain('Bonus');
 });
@@ -126,9 +130,9 @@ it('drops a category budget whose category the file lacks: a limit on nothing (p
   expect(data().budgets).toEqual([]);
 });
 
-it('keeps the active one of two same-named categories', () => {
+it('of two same-named categories, keeps the active one for the name and the archived one as it was (BAK-1)', () => {
   const food = data().categories.filter(c => c.name === 'Food');
-  expect(food.map(c => c.categoryStatus)).toEqual([true]);
+  expect(food.map(c => c.categoryStatus).sort()).toEqual([false, true]);
 });
 
 it('leaves exactly one active income category, so money in always has somewhere to land', () => {

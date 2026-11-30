@@ -8,7 +8,12 @@
  * - Sets the version string in package.json, src/platform/getVersion.ts
  *   (what the app reads; importing package.json bundled the whole file),
  *   build.gradle, and project.pbxproj
- * - Increments the build number (versionCode / CURRENT_PROJECT_VERSION) once
+ * - Increments the build number (versionCode / CURRENT_PROJECT_VERSION) once,
+ *   the same on both platforms (the higher of the two, plus one)
+ * - A 3.x (Pro) version never gets a build below FIRST_3_0_BUILD
+ *   (src/pro/eligibility.ts, read from there): the first 3.0 build is 40
+ *   (audit H5, owner decision 2026-11-29), since an App Store install signed
+ *   with a lower original build counts as one from before Pro
  *
  * Refuses (M25, v2.7.1): a version that is not `x.y` / `x.y.z`, one that is
  * not higher than the current one (re-running used to increment versionCode
@@ -21,6 +26,20 @@ const path = require('path');
 const {execFileSync} = require('child_process');
 
 const VERSION_RE = /^\d+\.\d+(\.\d+)?$/;
+
+/** The first major version with Pro (src/pro/appVersion.ts PRO_MAJOR). */
+const PRO_MAJOR = 3;
+
+/** FIRST_3_0_BUILD as src/pro/eligibility.ts says it: one number, kept in one place. */
+const readFirstProBuild = () => {
+  const source = fs.readFileSync(path.resolve(__dirname, '../src/pro/eligibility.ts'), 'utf8');
+  const match = source.match(/export const FIRST_3_0_BUILD = (\d+);/);
+  if (!match) {
+    throw new Error('src/pro/eligibility.ts has no `export const FIRST_3_0_BUILD = <number>;`');
+  }
+  return Number(match[1]);
+};
+const FIRST_3_0_BUILD = readFirstProBuild();
 
 /** -1, 0 or 1; missing parts count as 0, so 2.7 === 2.7.0. */
 const compareVersions = (a, b) => {
@@ -60,17 +79,21 @@ const planBump = ({version, pkgVersion, gradle, pbx, appVersionSource}) => {
   }
   const oldCode = Number(codeMatch[1]);
   const oldBuild = Number(buildMatch[1]);
+  // One number for both stores, and never below the first Pro build once the version is Pro's.
+  const next = Math.max(oldCode, oldBuild) + 1;
+  const isPro = Number(version.split('.')[0]) >= PRO_MAJOR;
+  const newNumber = isPro ? Math.max(next, FIRST_3_0_BUILD) : next;
   return {
     oldCode,
-    newCode: oldCode + 1,
+    newCode: newNumber,
     oldBuild,
-    newBuild: oldBuild + 1,
+    newBuild: newNumber,
     gradle: gradle
-      .replace(/versionCode\s+\d+/, `versionCode ${oldCode + 1}`)
+      .replace(/versionCode\s+\d+/, `versionCode ${newNumber}`)
       .replace(/versionName\s+"[^"]*"/, `versionName "${version}"`),
     pbx: pbx
       .replace(/MARKETING_VERSION\s*=\s*[^;]+;/g, `MARKETING_VERSION = ${version};`)
-      .replace(/CURRENT_PROJECT_VERSION\s*=\s*\d+;/g, `CURRENT_PROJECT_VERSION = ${oldBuild + 1};`),
+      .replace(/CURRENT_PROJECT_VERSION\s*=\s*\d+;/g, `CURRENT_PROJECT_VERSION = ${newNumber};`),
     appVersionSource: appVersionSource.replace(APP_VERSION_RE, `const APP_VERSION = '${version}';`),
   };
 };

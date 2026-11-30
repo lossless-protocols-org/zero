@@ -9,7 +9,7 @@ import React from 'react';
 import {SheetManager} from 'react-native-actions-sheet';
 import {act, fireEvent, screen} from '@testing-library/react-native';
 import {AccountsScreen} from '../../../../../src/features/accounts/screens/AccountsScreen';
-import {setAccountArchived} from '../../../../../src/data/services/accountService';
+import {createAccount, setAccountArchived} from '../../../../../src/data/services/accountService';
 import {navigate} from '../../../../../src/platform/navigationUtils';
 import {setMockTranslations} from '../../../../harness/mocks/reactI18next';
 import {seedAccounts, type AccountsSeed} from '../../../../harness/accountsSeed';
@@ -51,14 +51,31 @@ it('groups the accounts and shows each balance; a card below zero is what you ow
   expect(screen.queryByText('accounts.debtsWithPeople')).toBeNull();
 });
 
-it('keeps archived accounts folded until asked, and still counts them', async () => {
+it('an archived account that still holds money stays in its section, marked, and is counted', async () => {
   await setAccountArchived(seed.fund, true);
   await renderInApp(<AccountsScreen />);
   await settle();
-  expect(screen.queryByText('Index fund')).toBeNull();
-  expect(screen.getByText(/12,500/)).toBeTruthy();
-  await fireEvent.press(screen.getByText('accounts.groupArchived'));
+  // Round three, the thesis: the rows on screen add up to the totals, so 9,000 is not hidden.
   expect(screen.getByText('Index fund')).toBeTruthy();
+  expect(screen.getByText('accounts.groupArchived')).toBeTruthy();
+  expect(screen.getByText(/12,500/)).toBeTruthy();
+});
+
+it('keeps archived accounts with nothing in them folded until asked', async () => {
+  const empty = await createAccount(seed.userId, {
+    name: 'Old wallet',
+    type: 'wallet',
+    openingBalance: 0,
+    openingDate: null,
+    icon: 'wallet',
+    color: '',
+  });
+  await setAccountArchived(empty, true);
+  await renderInApp(<AccountsScreen />);
+  await settle();
+  expect(screen.queryByText('Old wallet')).toBeNull();
+  await fireEvent.press(screen.getByText('accounts.groupArchived'));
+  expect(screen.getByText('Old wallet')).toBeTruthy();
 });
 
 it('opens an account, a new account, moving money, a card bill and net worth', async () => {

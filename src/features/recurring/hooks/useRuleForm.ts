@@ -31,10 +31,12 @@ import {useDialog} from '../../../ui/context/DialogContext';
  * Add or edit a recurring rule (3.0, plan P9). An edit sends only what
  * changed (L6). After a save the producers run at once, so what is due is
  * made and reminders are set without waiting for the next open. The
+ * Opened from an entry the rule made (`fromEntryId`), that entry and the
+ * later ones change with the rule (REC-1). The
  * permission to show reminders is asked for here, the first time a rule with
  * a reminder is saved, and never on launch.
  */
-export const useRuleForm = (ruleId?: string) => {
+export const useRuleForm = (ruleId?: string, fromEntryId?: string) => {
   const {t} = useTranslation();
   const {showAlert, showDialog} = useDialog();
   const userId = useAppSelector(selectUserId);
@@ -193,7 +195,7 @@ export const useRuleForm = (ruleId?: string) => {
             (patch as Record<string, unknown>)[key] = next[key];
           }
         }
-        await updateRule(ruleId, patch, todayIsoDay());
+        await updateRule(ruleId, patch, todayIsoDay(), {fromEntryId});
       } else {
         await createRule(userId, next, todayIsoDay());
       }

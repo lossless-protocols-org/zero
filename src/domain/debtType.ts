@@ -38,26 +38,13 @@ const signedUnits = (row: DebtRow): number =>
 export const netDebt = (rows: ReadonlyArray<DebtRow>): number =>
   fromMoneyUnits(rows.reduce((units, row) => units + signedUnits(row), 0));
 
-/** netDebt per person or account, for lists. */
-export const netDebtByDebtor = (rows: ReadonlyArray<DebtRow & {debtorId?: string | null}>): Map<string, number> => {
-  const units = new Map<string, number>();
-  for (const row of rows) {
-    if (row.debtorId) {
-      units.set(row.debtorId, (units.get(row.debtorId) ?? 0) + signedUnits(row));
-    }
-  }
-  return new Map([...units].map(([id, u]) => [id, fromMoneyUnits(u)]));
-};
-
 /**
- * A debtor's account kind is free text: 'Person', 'Credit Card', 'Emi',
- * 'Loan', 'Other' (assets/jsons/defaultDebtAccounts.json), or whatever a
- * backup holds, so it stays a string. The Money tab splits debtors in two:
- * people, and every other kind as accounts. That split is the union (audit
- * 2026-11-08, Appendix A: the tab state was a bare 'Person' | 'Other' string).
+ * The free app's simple card and loan tallies (approved model A2): a debtor
+ * of one of the kinds 2.8 offered beside Person (assets/jsons/
+ * defaultDebtAccounts.json). Not "any type but Person": since 3.0 a
+ * person's `type` is the heading the owner lists them under ("Friends"), so "not
+ * Person" no longer means a tally (audit 2026-11-29, A2 reachability).
  */
-const PERSON_DEBTOR_TYPE = 'Person';
+const TALLY_KINDS: ReadonlySet<string> = new Set(['Credit Card', 'Emi', 'Loan', 'Other']);
 
-export type DebtorGroup = 'people' | 'accounts';
-
-export const debtorGroupOf = (type: string): DebtorGroup => (type === PERSON_DEBTOR_TYPE ? 'people' : 'accounts');
+export const isTallyKind = (type: string): boolean => TALLY_KINDS.has(type);

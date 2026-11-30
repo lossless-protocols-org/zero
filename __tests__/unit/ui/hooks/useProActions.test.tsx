@@ -47,6 +47,21 @@ it('restore with a store that cannot say reports that, not "nothing found"', asy
   expect(said()).toEqual(['error: pro.storeUnreachable']);
 });
 
+it('restore on the App Store that synced and found no purchase says nothing was found, not "unreachable" (M5)', async () => {
+  // What an App Review tester who never bought sees.
+  nextStoreAnswer({}, {kind: 'unknown', reason: 'noPurchases'});
+  const {result} = await renderHook(() => useProActions(createFakeBilling()));
+  await act(() => result.current.restore());
+  expect(said()).toEqual(['info: pro.nothingToRestore']);
+});
+
+it('restore whose App Store sync failed keeps saying the store could not be reached', async () => {
+  nextStoreAnswer({}, {kind: 'unknown', reason: 'noTransactions'});
+  const {result} = await renderHook(() => useProActions(createFakeBilling()));
+  await act(() => result.current.restore());
+  expect(said()).toEqual(['error: pro.storeUnreachable']);
+});
+
 it('restore that finds a payment still clearing, or a subscription on hold, says that', async () => {
   const {result} = await renderHook(() => useProActions(createFakeBilling()));
   nextStoreAnswer({state: 'pending', productId: 'zero_pro_lifetime'}, {kind: 'known', records: 1});

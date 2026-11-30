@@ -1,0 +1,5 @@
+# On the open iOS date wheel (Select date sheet): the day column back 3 days.
+appId: com.anotherwhy.zero
+---
+- tapOn:
+    point: '92,640'

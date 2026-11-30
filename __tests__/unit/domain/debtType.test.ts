@@ -1,7 +1,7 @@
 /**
  * Tickets: audit 2026-11-08 §3.1.
  */
-import {debtorGroupOf, isBorrowType, netDebt, netDebtByDebtor, normalizeDebtType} from '../../../src/domain/debtType';
+import {isBorrowType, isTallyKind, netDebt, normalizeDebtType} from '../../../src/domain/debtType';
 
 describe('debt type normalisation', () => {
   it.each(['Borrow', 'borrow', 'BORROW', 'Borrowing', ' borrowed '])('reads %p as a borrowing', value => {
@@ -47,27 +47,15 @@ describe('netDebt', () => {
     ).toBe(1.003);
     expect(netDebt([])).toBe(0);
   });
-
-  it('nets per person and skips rows without one', () => {
-    const totals = netDebtByDebtor([
-      {debtorId: 'a', amount: 10.1, type: 'Borrow'},
-      {debtorId: 'a', amount: 20.2, type: 'Borrow'},
-      {debtorId: 'a', amount: 30.3, type: 'Lend'},
-      {debtorId: 'b', amount: 5, type: 'Lend'},
-      {debtorId: null, amount: 99, type: 'Borrow'},
-    ]);
-    expect([...totals]).toEqual([
-      ['a', 0],
-      ['b', -5],
-    ]);
-  });
 });
 
-describe('debtorGroupOf', () => {
-  it('a person is in people; every other account kind, known or not, is an account', () => {
-    expect(debtorGroupOf('Person')).toBe('people');
-    for (const kind of ['Credit Card', 'Emi', 'Loan', 'Other', 'Kirana tab', '']) {
-      expect(debtorGroupOf(kind)).toBe('accounts');
+describe('isTallyKind', () => {
+  it('only the kinds 2.8 offered beside Person are tallies; a person’s own heading is not', () => {
+    for (const kind of ['Credit Card', 'Emi', 'Loan', 'Other']) {
+      expect(isTallyKind(kind)).toBe(true);
+    }
+    for (const kind of ['Person', 'Friends', 'Family', 'Kirana tab', '', 'loan']) {
+      expect(isTallyKind(kind)).toBe(false);
     }
   });
 });

@@ -15,11 +15,12 @@ import type {ProDataPart} from './proDataService';
  * request.
  *
  * Counted: every account but the default, every transfer, every checkpoint.
- * Removing: entries (expenses, money in, refunds) on another account move to
- * the default; a debt's account is cleared (it then touched no account, as
- * every debt before 3.0); transfers and checkpoints are deleted; then the
+ * Removing: entries (expenses, money in, refunds) and debts on another
+ * account move to the default; transfers and checkpoints are deleted; then the
  * other accounts, which nothing refers to any more. The default account,
  * its name and its opening balance stay: it is the account Free uses.
+ * People (`debtors`) are Free and are never removed: a person and every row
+ * with them stay, their rows on the default account (audit 2026-11-29 H3).
  */
 
 const defaultsByUser = async (): Promise<Map<string, string>> => {
@@ -27,16 +28,23 @@ const defaultsByUser = async (): Promise<Map<string, string>> => {
   return new Map(defaults.map(account => [account.userId, account.id]));
 };
 
+const countsByKind = async () => {
+  const [accounts, transfers, checkpoints] = await Promise.all([
+    database.get<Account>('accounts').query(Q.where('is_default', false)).fetchCount(),
+    database.get('transfers').query().fetchCount(),
+    database.get('checkpoints').query().fetchCount(),
+  ]);
+  return [
+    {kind: 'accounts', count: accounts},
+    {kind: 'transfers', count: transfers},
+    {kind: 'checkpoints', count: checkpoints},
+  ];
+};
+
 export const accountsPart: ProDataPart = {
   key: 'accounts',
-  count: async () => {
-    const [others, transfers, checkpoints] = await Promise.all([
-      database.get<Account>('accounts').query(Q.where('is_default', false)).fetchCount(),
-      database.get('transfers').query().fetchCount(),
-      database.get('checkpoints').query().fetchCount(),
-    ]);
-    return others + transfers + checkpoints;
-  },
+  count: async () => (await countsByKind()).reduce((sum, {count}) => sum + count, 0),
+  countByKind: countsByKind,
   planRemoval: async plan => {
     const defaults = await defaultsByUser();
     for (const [userId, defaultId] of defaults) {
@@ -67,14 +75,17 @@ export const accountsPart: ProDataPart = {
       others.forEach(account => plan.destroy(account));
     }
     // A user with no default account (never made by the app) keeps their accounts: there is nowhere to move entries to.
-    const debts = await database
-      .get<Debt>('debts')
-      .query(Q.where('account_id', Q.notEq(null)))
-      .fetch();
-    for (const debt of debts) {
-      plan.update(debt, cleared => {
-        cleared.accountId = null;
-      });
+    // Debts move to the default as entries do: a debt row always names an account (audit 2026-11-29 H1).
+    for (const [userId, defaultId] of defaults) {
+      const debts = await database
+        .get<Debt>('debts')
+        .query(Q.where('user_id', userId), Q.or(Q.where('account_id', Q.notEq(defaultId)), Q.where('account_id', null)))
+        .fetch();
+      for (const debt of debts) {
+        plan.update(debt, moved => {
+          moved.accountId = defaultId;
+        });
+      }
     }
     const [transfers, checkpoints] = await Promise.all([
       database.get('transfers').query().fetch(),

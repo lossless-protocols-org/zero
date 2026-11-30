@@ -12,10 +12,14 @@ import {
   balanceOn,
   compareCheckpoints,
   effectiveGap,
+  gapsOf,
   linesOf,
   movementOf,
   netWorthOf,
+  openingAtStart,
   openingBetween,
+  partsOf,
+  standingOf,
   type CheckpointPoint,
   type FlowsBetween,
   type Opening,
@@ -42,22 +46,15 @@ const cp = (date: string, balanceUnits: number, createdAt = 0, id = `${date}-${c
 /** The replay: events in order, a running balance; a checkpoint at the end of its day replaces it. */
 const replay = (rows: readonly Row[], checkpoints: readonly CheckpointPoint[], opening: Opening, asOf: string) => {
   const days = [...new Set([...rows.map(r => r.day), ...checkpoints.map(c => c.date)])].filter(d => d <= asOf).sort();
-  let running = opening.date === null ? opening.units : 0;
-  let openingDone = opening.date === null;
+  // The Opening amount is dated at the start (thesis Rule 3): in every balance on every day.
+  let running = opening.units;
   for (const day of days) {
-    if (!openingDone && opening.date !== null && opening.date <= day) {
-      running += opening.units;
-      openingDone = true;
-    }
     running += rows.filter(r => r.day === day).reduce((s, r) => s + r.units, 0);
     const ofDay = checkpoints.filter(c => c.date === day).sort(compareCheckpoints);
     const last = ofDay[ofDay.length - 1];
     if (last) {
       running = last.balanceUnits;
     }
-  }
-  if (!openingDone && opening.date !== null && opening.date <= asOf) {
-    running += opening.units;
   }
   return running;
 };
@@ -70,34 +67,37 @@ describe('balanceOn', () => {
   ];
 
   it('without a checkpoint: the opening balance plus every row up to the day', () => {
-    expect(balanceOn([], {units: 1000, date: null}, flowsOf(rows), '2026-11-02')).toBe(1400);
-    expect(balanceOn([], {units: 1000, date: null}, flowsOf(rows), '2026-11-30')).toBe(1350);
+    expect(balanceOn([], {units: 1000}, flowsOf(rows), '2026-11-02')).toBe(1400);
+    expect(balanceOn([], {units: 1000}, flowsOf(rows), '2026-11-30')).toBe(1350);
   });
 
-  it('an opening balance counts from its own day, not before', () => {
-    const opening = {units: 1000, date: '2026-11-01'};
-    expect(balanceOn([], opening, flowsOf(rows), '2026-10-31')).toBe(-100);
+  it('a starting count with a day: the Opening amount is the count less the entries up to that day, dated at the start', () => {
+    // Counted 1,400 at the end of 1 Nov; the entries up to then add 400, so 1,000 was there at the start.
+    const opening = {units: openingAtStart(1400, flowsOf(rows)(null, '2026-11-01'))};
+    expect(opening.units).toBe(1000);
+    expect(balanceOn([], opening, flowsOf(rows), '2026-10-29')).toBe(1000);
+    expect(balanceOn([], opening, flowsOf(rows), '2026-10-31')).toBe(900);
     expect(balanceOn([], opening, flowsOf(rows), '2026-11-01')).toBe(1400);
   });
 
   it('a checkpoint is the balance at the end of its day: rows that day and before it no longer count', () => {
     const ordered = [cp('2026-11-01', 2000)];
-    expect(balanceOn(ordered, {units: 1000, date: null}, flowsOf(rows), '2026-11-01')).toBe(2000);
-    expect(balanceOn(ordered, {units: 1000, date: null}, flowsOf(rows), '2026-11-03')).toBe(1950);
+    expect(balanceOn(ordered, {units: 1000}, flowsOf(rows), '2026-11-01')).toBe(2000);
+    expect(balanceOn(ordered, {units: 1000}, flowsOf(rows), '2026-11-03')).toBe(1950);
     // Before it, the checkpoint does not exist yet.
-    expect(balanceOn(ordered, {units: 1000, date: null}, flowsOf(rows), '2026-10-31')).toBe(900);
+    expect(balanceOn(ordered, {units: 1000}, flowsOf(rows), '2026-10-31')).toBe(900);
   });
 
   it('two checkpoints on one day: the one made last is the anchor', () => {
     const ordered = [cp('2026-11-01', 2000, 1), cp('2026-11-01', 3000, 2)].sort(compareCheckpoints);
     expect(anchorOn(ordered, '2026-11-01')?.balanceUnits).toBe(3000);
-    expect(balanceOn(ordered, {units: 0, date: null}, flowsOf(rows), '2026-11-03')).toBe(2950);
+    expect(balanceOn(ordered, {units: 0}, flowsOf(rows), '2026-11-03')).toBe(2950);
   });
 
-  it('an opening balance dated after the anchor is still brought in on its day', () => {
+  it('a checkpoint after the start has taken the Opening amount in: it is never brought in again', () => {
     const ordered = [cp('2026-10-30', 0)];
-    expect(balanceOn(ordered, {units: 700, date: '2026-11-02'}, flowsOf(rows), '2026-11-01')).toBe(500);
-    expect(balanceOn(ordered, {units: 700, date: '2026-11-02'}, flowsOf(rows), '2026-11-02')).toBe(1200);
+    expect(balanceOn(ordered, {units: 700}, flowsOf(rows), '2026-11-01')).toBe(500);
+    expect(balanceOn(ordered, {units: 700}, flowsOf(rows), '2026-10-29')).toBe(700);
   });
 
   it('agrees with the replay on random histories', () => {
@@ -108,7 +108,7 @@ describe('balanceOn', () => {
         fc.array(fc.record({date: day, balanceUnits: fc.integer({min: -1e9, max: 1e9}), createdAt: fc.nat(5)}), {
           maxLength: 5,
         }),
-        fc.record({units: fc.integer({min: -1e9, max: 1e9}), date: fc.option(day, {nil: null})}),
+        fc.record({units: fc.integer({min: -1e9, max: 1e9})}),
         day,
         (history, rawCheckpoints, opening, asOf) => {
           const ordered = rawCheckpoints
@@ -123,20 +123,48 @@ describe('balanceOn', () => {
 });
 
 describe('openingBetween', () => {
-  it('an undated opening belongs to the beginning only', () => {
-    expect(openingBetween({units: 5, date: null}, null, '2026-11-01')).toBe(5);
-    expect(openingBetween({units: 5, date: null}, '2026-10-01', '2026-11-01')).toBe(0);
+  it('the Opening amount is dated at the start: only a range from the start holds it, never a period', () => {
+    expect(openingBetween({units: 5}, null)).toBe(5);
+    expect(openingBetween({units: 5}, '2026-10-01')).toBe(0);
   });
-  it('a dated one counts in the range that holds its day', () => {
-    expect(openingBetween({units: 5, date: '2026-11-01'}, '2026-10-31', '2026-11-01')).toBe(5);
-    expect(openingBetween({units: 5, date: '2026-11-01'}, '2026-11-01', '2026-11-02')).toBe(0);
-    expect(openingBetween({units: 5, date: '2026-11-01'}, null, '2026-10-31')).toBe(0);
+});
+
+describe('standingOf', () => {
+  it('of two counts on one day only the one made last stands', () => {
+    const ordered = [cp('2026-11-01', 1, 1), cp('2026-11-01', 2, 2), cp('2026-11-02', 3, 0)].sort(compareCheckpoints);
+    expect(standingOf(ordered).map(c => c.balanceUnits)).toEqual([2, 3]);
+  });
+});
+
+describe('gapsOf: gross Unexplained (thesis S6)', () => {
+  it('adds the gaps of standing counts without regard to direction; a count set aside has no gap', () => {
+    const rows = flowsOf([{day: '2026-11-01', units: 1000}]);
+    // Counted 900 on the 2nd (−100), then 1,050 on the 3rd (+150). A first count of 500 on the 2nd was set aside.
+    const ordered = [cp('2026-11-02', 500, 1), cp('2026-11-02', 900, 2), cp('2026-11-03', 1050, 0)].sort(
+      compareCheckpoints,
+    );
+    const gaps = gapsOf(ordered, {units: 0}, rows, null, '2026-11-30');
+    expect(gaps.adjustments).toBe(50);
+    expect(gaps.grossAdjustments).toBe(250);
+    expect(gapsOf(ordered, {units: 0}, rows, '2026-11-02', '2026-11-30').grossAdjustments).toBe(150);
+  });
+});
+
+describe('partsOf (thesis S5)', () => {
+  it('the above-zero and below-zero parts add up to the sum', () => {
+    expect(partsOf([500, -200, 0, 300])).toEqual({above: 800, below: -200});
+    fc.assert(
+      fc.property(fc.array(fc.integer({min: -1e9, max: 1e9})), xs => {
+        const {above, below} = partsOf(xs);
+        expect(above + below).toBe(xs.reduce((a, b) => a + b, 0));
+      }),
+    );
   });
 });
 
 describe('effectiveGap', () => {
   it('is the gap shown on accepting, and follows a later backdated entry', () => {
-    const opening = {units: 0, date: null};
+    const opening = {units: 0};
     const ordered = [cp('2026-11-05', 1000)];
     expect(effectiveGap(ordered, 0, opening, flowsOf([{day: '2026-11-01', units: 900}]))).toBe(100);
     // An expense of 40 is added on the 3rd, after reconciling: the checkpoint now explains 140.
@@ -149,7 +177,7 @@ describe('effectiveGap', () => {
   });
 });
 
-describe('movementOf: end − start is exactly flows + opening + gaps', () => {
+describe('movementOf: end − start is exactly flows + gaps (no Opening term: thesis Result 4)', () => {
   const day = fc.integer({min: 1, max: 28}).map(d => `2026-11-${String(d).padStart(2, '0')}`);
   it('on random histories and periods', () => {
     fc.assert(
@@ -164,7 +192,7 @@ describe('movementOf: end − start is exactly flows + opening + gaps', () => {
           }),
           {maxLength: 6},
         ),
-        fc.record({units: fc.integer({min: -1e9, max: 1e9}), date: fc.option(day, {nil: null})}),
+        fc.record({units: fc.integer({min: -1e9, max: 1e9})}),
         day,
         day,
         (rows, raw, opening, a, b) => {
@@ -173,7 +201,7 @@ describe('movementOf: end − start is exactly flows + opening + gaps', () => {
             .map((c, i) => ({...cp(c.date, c.balanceUnits, c.createdAt, `c${i}`), kind: c.kind}))
             .sort(compareCheckpoints);
           const m = movementOf(ordered, opening, flowsOf(rows), after, upTo);
-          expect(m.end - m.start).toBe(m.flows + m.opening + m.revaluations + m.adjustments);
+          expect(m.end - m.start).toBe(m.flows + m.revaluations + m.adjustments);
           expect(m.end).toBe(replay(rows, ordered, opening, upTo));
           expect(m.start).toBe(replay(rows, ordered, opening, after));
         },
@@ -228,8 +256,9 @@ describe('net worth lines', () => {
 
 describe('articulationOf', () => {
   it('holds only on exact equality', () => {
-    const parts = {kept: 100, revaluations: 20, adjustments: -5, openings: 0, debtsOutsideAccounts: 10};
-    expect(articulationOf({...parts, netWorthChange: 125}).holds).toBe(true);
-    expect(articulationOf({...parts, netWorthChange: 124}).holds).toBe(false);
+    // In 150, Out 50: Kept 100; + Value change 20 + Unexplained −5 = 115. No other term.
+    const parts = {received: 150, spent: 50, revaluations: 20, adjustments: -5, grossAdjustments: 5};
+    expect(articulationOf({...parts, netWorthChange: 115})).toMatchObject({kept: 100, explained: 115, holds: true});
+    expect(articulationOf({...parts, netWorthChange: 125}).holds).toBe(false);
   });
 });

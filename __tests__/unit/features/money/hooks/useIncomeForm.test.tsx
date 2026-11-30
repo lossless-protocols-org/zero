@@ -19,6 +19,10 @@ import {seedIncomeCategory} from '../../../../harness/incomeCategories';
 import {resetEntitlement, setEntitlement} from '../../../../harness/mocks/entitlement';
 import {renderHookInApp} from '../../../../harness/render';
 import {periodFor} from '../../../../../src/domain/period';
+import {getRules} from '../../../../../src/data/services/recurringService';
+import {database} from '../../../../../src/data/database/database';
+import * as dates from '../../../../../src/domain/dates';
+import {setStoredMonthStartDay} from '../../../../../src/pro/monthStart';
 
 jest.mock('react-i18next', () => require('../../../../harness/mocks/reactI18next'));
 jest.mock('../../../../../src/pro/entitlementStore', () =>
@@ -83,4 +87,63 @@ it('without Pro, editing an entry on a category Free does not list keeps it ther
   await act(() => result.current.setAmount('1200'));
   await act(() => result.current.save());
   expect(await getIncomeById(id)).toMatchObject({amount: 1200, categoryId: 'freelance', note: 'logo'});
+});
+
+/**
+ * M7 (audit 2026-11-29): the money-in form guarded Save with render state, which two taps in one
+ * frame both read as "not saving". With Repeat on that made two rules. The guard is now a ref.
+ */
+describe('two quick taps on Save', () => {
+  const doubleTap = async (form: {current: ReturnType<typeof useIncomeForm>}) => {
+    const {save} = form.current;
+    await act(async () => {
+      await Promise.all([save(), save()]);
+    });
+  };
+
+  it('make one money-in entry', async () => {
+    const {result} = await renderHookInApp(() => useIncomeForm(undefined, '2026-11'));
+    await waitFor(() => expect(result.current.categoryId).toBe(primary));
+    await act(() => result.current.setAmount('500'));
+    await doubleTap(result);
+    expect(await getIncomesByMonth(userId, periodFor('2026-11'))).toHaveLength(1);
+  });
+
+  it('with Repeat on, make one rule and one entry', async () => {
+    await act(async () => setEntitlement({state: 'lifetime'}));
+    const {result} = await renderHookInApp(() => useIncomeForm());
+    await waitFor(() => expect(result.current.categoryId).toBe(primary));
+    await act(() => result.current.setAmount('500'));
+    await act(() => result.current.repeat.setChoice('monthly'));
+    expect(result.current.isValid).toBe(true);
+    await doubleTap(result);
+    expect(await getRules(userId)).toHaveLength(1);
+    expect(await database.get('incomes').query().fetchCount()).toBe(1);
+  });
+});
+
+/**
+ * Audit 2026-11-29 (low): where a new money-in's date starts follows the
+ * user's months. With months from the 20th, on 5 Nov 2026 the month on screen
+ * is "2026-10" (20 Oct – 19 Nov): today is in it, so the picker starts on
+ * today, not on 1 Oct (outside the month). A past month starts on its first
+ * day, 20 Sep for "2026-09".
+ */
+describe('with months starting on the 20th', () => {
+  beforeEach(async () => {
+    await act(async () => setEntitlement({state: 'lifetime'}));
+    setStoredMonthStartDay(20);
+    jest.spyOn(dates, 'getISODateTime').mockReturnValue('2026-11-05T10:00:00');
+  });
+  afterEach(() => setStoredMonthStartDay(1));
+
+  it("the month it is now starts on today, though today's calendar month is the next one", async () => {
+    const {result} = await renderHookInApp(() => useIncomeForm(undefined, '2026-10'));
+    expect(result.current.pickerDate).toBe('2026-11-05T10:00:00');
+  });
+
+  it('a past month starts on its first day, the 20th', async () => {
+    const {result} = await renderHookInApp(() => useIncomeForm(undefined, '2026-09'));
+    expect(result.current.pickerDate).toBe('2026-09-20T09:00:00');
+  });
 });

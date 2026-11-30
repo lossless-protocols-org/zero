@@ -12,6 +12,7 @@ import {
   dayNumberIn,
   daysIn,
   daysOf,
+  daysSoFarIn,
   lastDayOf,
   monthIndexOfKey,
   periodFor,
@@ -123,6 +124,16 @@ describe('days of a period', () => {
     expect(dayNumberIn(period, '2026-12-06')).toBe(daysIn(period));
     expect(dayNumberIn(period, '2026-11-06')).toBe(0);
     expect(periodHas(period, '2026-12-07')).toBe(false);
+  });
+
+  it('REP-1: a month under way divides its average by the days so far, an ended one by all its days', () => {
+    const november = periodFor('2026-11');
+    expect(daysSoFarIn(november, '2026-11-22')).toBe(22);
+    expect(daysSoFarIn(november, '2026-11-01')).toBe(1);
+    expect(daysSoFarIn(november, '2026-11-30')).toBe(30);
+    expect(daysSoFarIn(november, '2026-12-03')).toBe(30); // ended
+    expect(daysSoFarIn(november, '2026-10-20')).toBe(30); // not begun: nothing spent, any divisor but 0
+    expect(daysSoFarIn(periodFor('2026-11', 7), '2026-11-08')).toBe(2);
   });
 });
 

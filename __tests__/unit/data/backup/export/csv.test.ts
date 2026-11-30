@@ -1,7 +1,7 @@
 /**
  * Tickets: M33.
  */
-import {entriesToCsv} from '../../../../../src/data/backup/export/csv';
+import {entriesToCsv, type CsvView} from '../../../../../src/data/backup/export/csv';
 import type {ExportData} from '../../../../../src/data/backup/export/validate';
 
 /** The 2.7 call shape: expenses only. */
@@ -17,6 +17,8 @@ const expense = (overrides: Partial<ExportData['expenses'][number]> = {}): Expor
 });
 
 const lines = (csv: string) => csv.replace('﻿', '').split('\r\n');
+/** What a Pro user sees: every account and every income category. */
+const PRO: CsvView = {accounts: true, incomeCategories: true};
 
 describe('entriesToCsv: expenses', () => {
   it('starts with a UTF-8 BOM so Excel decodes ₹ and non-Latin text', () => {
@@ -148,13 +150,16 @@ describe('entriesToCsv: refunds and incomes (export v5)', () => {
   });
 
   it('writes an income with its note as title (category when no note), amounts positive', () => {
-    const csv = entriesToCsv({
-      expenses: [],
-      incomes: [
-        {amount: 50000, date: '2026-07-07', category: {name: 'Salary'}, note: 'July salary'},
-        {amount: 3000, date: '2026-07-14', category: {name: 'Freelance'}, note: ''},
-      ],
-    });
+    const csv = entriesToCsv(
+      {
+        expenses: [],
+        incomes: [
+          {amount: 50000, date: '2026-07-07', category: {name: 'Salary'}, note: 'July salary'},
+          {amount: 3000, date: '2026-07-14', category: {name: 'Freelance'}, note: ''},
+        ],
+      },
+      PRO,
+    );
     expect(lines(csv).slice(1, 3)).toEqual([
       '2026-07-07,July salary,,Salary,50000,income',
       '2026-07-14,Freelance,,Freelance,3000,income',
@@ -194,21 +199,24 @@ describe('entriesToCsv: accounts (3.0)', () => {
   });
 
   it('with several, each row names its account last: the default when omitted, a refund its expense’s unless it names one', () => {
-    const csv = entriesToCsv({
-      expenses: [
-        expense({
-          title: 'Shoes',
-          amount: 3000,
-          account: 'Amex',
-          refunds: [
-            {amount: 1000, date: '2026-07-16T12:00:00', note: ''},
-            {amount: 500, date: '2026-07-17T12:00:00', note: '', account: 'HDFC'},
-          ],
-        }),
-      ],
-      incomes: [{amount: 50000, date: '2026-07-18', category: {name: 'Salary'}, note: ''}],
-      accounts: [account('Cash', true), account('Amex'), account('=HDFC')],
-    });
+    const csv = entriesToCsv(
+      {
+        expenses: [
+          expense({
+            title: 'Shoes',
+            amount: 3000,
+            account: 'Amex',
+            refunds: [
+              {amount: 1000, date: '2026-07-16T12:00:00', note: ''},
+              {amount: 500, date: '2026-07-17T12:00:00', note: '', account: 'HDFC'},
+            ],
+          }),
+        ],
+        incomes: [{amount: 50000, date: '2026-07-18', category: {name: 'Salary'}, note: ''}],
+        accounts: [account('Cash', true), account('Amex'), account('=HDFC')],
+      },
+      PRO,
+    );
     expect(lines(csv)[0]).toBe('Date,Title,Description,Category,Amount,Type,Account');
     expect(
       lines(csv)
@@ -218,11 +226,85 @@ describe('entriesToCsv: accounts (3.0)', () => {
   });
 
   it('an account name is text a spreadsheet must not run', () => {
-    const csv = entriesToCsv({
-      expenses: [expense({account: '=HYPERLINK("x")'})],
-      incomes: [],
-      accounts: [account('Cash', true), account('=HYPERLINK("x")')],
-    });
+    const csv = entriesToCsv(
+      {
+        expenses: [expense({account: '=HYPERLINK("x")'})],
+        incomes: [],
+        accounts: [account('Cash', true), account('=HYPERLINK("x")')],
+      },
+      PRO,
+    );
     expect(lines(csv)[1]).toContain(`"'=HYPERLINK(""x"")"`);
+  });
+});
+
+/**
+ * Owner decision 4 (audit 2026-11-29): a CSV is a document for people, so it
+ * holds what its reader's tier shows (ENTITLEMENT §6 "Exports"). Free sees no
+ * accounts, and every money-in row under the one income category (§4:
+ * "shown under the one Income heading"), its own category kept but not drawn.
+ */
+describe('entriesToCsv: a free user’s file holds only what Free shows', () => {
+  const account = (name: string, isDefault = false) => ({
+    name,
+    type: 'bank',
+    currency: 'INR',
+    openingBalance: 0,
+    openingDate: null,
+    isDefault,
+    accountStatus: true,
+    sortOrder: 0,
+    icon: '',
+    color: '',
+  });
+  const incomeCategory = (name: string, sortOrder: number, categoryStatus = true) => ({
+    name,
+    kind: 'income' as const,
+    sortOrder,
+    categoryStatus,
+  });
+  const data = {
+    expenses: [expense({title: 'Shoes', account: 'Amex'})],
+    incomes: [
+      {amount: 50000, date: '2026-07-18', category: {name: 'Salary'}, note: '', account: 'HDFC'},
+      {amount: 3000, date: '2026-07-19', category: {name: 'Freelance'}, note: 'Logo job'},
+      {amount: 700, date: '2026-07-20', category: {name: 'Freelance'}, note: ''},
+    ],
+    accounts: [account('Cash', true), account('Amex'), account('HDFC')],
+    // Salary is the primary (lowest order among the active); Freelance came with a Pro backup.
+    categories: [
+      {name: 'Food', kind: 'expense' as const, sortOrder: 1},
+      incomeCategory('Old', 5, false),
+      incomeCategory('Freelance', 20),
+      incomeCategory('Salary', 10),
+    ],
+  };
+
+  it('has no Account column and no Pro income-category name, in any column', () => {
+    const csv = entriesToCsv(data, {accounts: false, incomeCategories: false});
+    expect(lines(csv)[0]).toBe('Date,Title,Description,Category,Amount,Type');
+    expect(lines(csv).slice(1, 5)).toEqual([
+      '2026-07-15,Shoes,,Food,20,expense',
+      '2026-07-18,Salary,,Salary,50000,income',
+      '2026-07-19,Logo job,,Salary,3000,income',
+      // No note: the title was the category's name, and Free draws it under the one category.
+      '2026-07-20,Salary,,Salary,700,income',
+    ]);
+    expect(csv).not.toMatch(/Freelance|Amex|HDFC/);
+  });
+
+  it('the default is the free file: a caller that forgets the tier shows nothing hidden', () => {
+    expect(entriesToCsv(data)).toBe(entriesToCsv(data, {accounts: false, incomeCategories: false}));
+  });
+
+  it('a Pro user’s file is unchanged: every account and every income category', () => {
+    const csv = entriesToCsv(data, PRO);
+    expect(lines(csv)[0]).toBe('Date,Title,Description,Category,Amount,Type,Account');
+    expect(lines(csv).slice(1, 5)).toEqual([
+      '2026-07-15,Shoes,,Food,20,expense,Amex',
+      '2026-07-18,Salary,,Salary,50000,income,HDFC',
+      '2026-07-19,Logo job,,Freelance,3000,income,Cash',
+      '2026-07-20,Freelance,,Freelance,700,income,Cash',
+    ]);
   });
 });

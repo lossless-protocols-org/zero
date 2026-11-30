@@ -86,3 +86,24 @@ it('before onboarding (no user yet) nothing runs and nothing is pending', async 
 it('starting twice registers once', () => {
   startRecurringProducers(({title}) => ({title, body: 'again'}));
 });
+
+/**
+ * Audit low (2026-11-29): Pro that ends while zero is closed cannot cancel
+ * anything, so a reminder is never planned past an end that is certain: a
+ * subscription that will not renew stops at its paid-through time. One that
+ * renews keeps them all (its end moves on each renewal).
+ */
+it('a subscription that will not renew: no reminder is planned after it ends', async () => {
+  const endsAtMs = Date.now() + 3 * 86_400_000;
+  const subscription = (willRenew: boolean): Entitlement =>
+    // The fields these producers read; the rest is the store's shape.
+    ({state: 'subscribed', expiresAtMs: endsAtMs, willRenew, endedAtMs: null}) as unknown as Entitlement;
+  const planned = () => JSON.parse(mockReplaceAll.mock.calls.at(-1)?.[0] ?? '[]') as Array<{fireAtMs: number}>;
+  await reconcile(subscription(true));
+  const renewing = planned();
+  expect(renewing.some(reminder => reminder.fireAtMs > endsAtMs)).toBe(true);
+  await reconcile(subscription(false));
+  const ending = planned();
+  expect(ending.length).toBeGreaterThan(0);
+  expect(ending.every(reminder => reminder.fireAtMs <= endsAtMs)).toBe(true);
+});

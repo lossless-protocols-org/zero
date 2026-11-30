@@ -50,10 +50,8 @@ export const usePositionCheck = (): string[] => {
         slowest = Math.max(slowest, now() - started);
       }
       const check = await articulate(userId, period.start, today);
-      const gap = Math.abs(
-        check.netWorthChange -
-          (check.kept + check.revaluations + check.adjustments + check.openings + check.debtsOutsideAccounts),
-      );
+      // Thesis Result 4: the change is In − Out + Value change + Unexplained, and nothing else.
+      const gap = Math.abs(check.netWorthChange - (check.kept + check.revaluations + check.adjustments));
       // P12 gate: twelve of the user's months read for Trends, 50 ms on the low-end phone. The
       // median of five reads: the first also pays for the statement being prepared.
       const months = trendMonths(monthKeyNow(), 12, getMonthStartDay());

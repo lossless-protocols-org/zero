@@ -10,7 +10,9 @@ import {useProFeature} from './useProFeature';
  * Opening an entry to edit it (3.0, P9). An entry a recurring rule made asks
  * first, with Pro: "change just this entry, or the recurring entry it came
  * from?". Just this one is the answer a stray tap on the backdrop gives, so
- * nothing about the rule changes by accident. Without Pro, or for an entry
+ * nothing about the rule changes by accident. The recurring entry opens the
+ * rule's form with this entry, which then changes with the rule, and so do
+ * the ones after it (REC-1). Without Pro, or for an entry
  * entered by hand, or one whose rule is gone, it opens the entry directly.
  */
 export const useOpenEntry = () => {
@@ -19,7 +21,7 @@ export const useOpenEntry = () => {
   const pro = useProFeature('recurring');
 
   const openRuleOr = useCallback(
-    async (recurringId: string | null | undefined, openEntry: () => void) => {
+    async (recurringId: string | null | undefined, entryId: string, openEntry: () => void) => {
       if (!pro || !recurringId) {
         openEntry();
         return;
@@ -41,7 +43,7 @@ export const useOpenEntry = () => {
         cancelLabel: t('recurring.editThis'),
       });
       if (rule) {
-        navigate('RuleFormScreen', {ruleId: recurringId});
+        navigate('RuleFormScreen', {ruleId: recurringId, fromEntryId: entryId});
       } else {
         openEntry();
       }
@@ -51,12 +53,12 @@ export const useOpenEntry = () => {
 
   const openExpense = useCallback(
     (expense: {id: string; recurringId?: string | null}) =>
-      openRuleOr(expense.recurringId, () => navigate('UpdateTransactionScreen', {expenseId: expense.id})),
+      openRuleOr(expense.recurringId, expense.id, () => navigate('UpdateTransactionScreen', {expenseId: expense.id})),
     [openRuleOr],
   );
   const openIncome = useCallback(
     (income: {id: string; recurringId?: string | null}) =>
-      openRuleOr(income.recurringId, () => navigate('UpdateIncomeScreen', {incomeId: income.id})),
+      openRuleOr(income.recurringId, income.id, () => navigate('UpdateIncomeScreen', {incomeId: income.id})),
     [openRuleOr],
   );
 

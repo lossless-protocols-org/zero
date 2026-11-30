@@ -4,6 +4,7 @@ import {todayIsoDay} from '../domain/dates';
 import {isPro} from './entitlement';
 import {getEntitlement} from './entitlementStore';
 import {reconcile, registerProducer} from './reconcile';
+import type {Entitlement} from './schema';
 import {planReminders, scheduleReminders, type ReminderText} from './reminders';
 import {setRecurringState} from './recurringState';
 
@@ -15,13 +16,22 @@ import {setRecurringState} from './recurringState';
  *   notes what waits for the user; without it, makes nothing (rules keep
  *   their next run, and are asked about when Pro returns).
  * - `reminders`: with Pro, the reminders of what is coming are the ones
- *   pending; without it, none are.
+ *   pending (none after a certain end of Pro); without it, none are.
  *
  * Both are safe to run any number of times with the same entitlement.
  */
 
 /** How far ahead reminders are planned: the longest reminder (30 days) and a month of occurrences after it. */
 const REMINDER_HORIZON_DAYS = 62;
+
+/**
+ * When Pro certainly ends: a subscription that will not renew, at the end of
+ * its paid period (the App Store says when; Google Play's client does not).
+ * Pro that ends while zero is closed runs no code to cancel anything, so no
+ * reminder is planned past this. Null: no known end (a renewal moves it on).
+ */
+const certainEndOf = (entitlement: Entitlement): number | null =>
+  entitlement.willRenew === false ? entitlement.expiresAtMs : null;
 
 /** The one user of this install, or null before onboarding. */
 const userIdNow = async (): Promise<string | null> => (await getAllUsers())[0]?.id ?? null;
@@ -55,7 +65,9 @@ export const startRecurringProducers = (text: ReminderText): void => {
         return;
       }
       const upcoming = await getUpcoming(userId, todayIsoDay(), REMINDER_HORIZON_DAYS);
-      await scheduleReminders(planReminders(upcoming, Date.now(), text));
+      const endsAtMs = certainEndOf(entitlement);
+      const planned = planReminders(upcoming, Date.now(), text);
+      await scheduleReminders(endsAtMs === null ? planned : planned.filter(reminder => reminder.fireAtMs <= endsAtMs));
     },
   });
 };

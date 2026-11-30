@@ -28,8 +28,9 @@
  *   as after createUser and the v5 upgrade (audit 2026-11-08 §4.1): a file
  *   with none gets the default 'Income'; a file whose income categories are
  *   all archived has its first one (domain/incomeCategories order) reactivated.
- * - v5: exactly one default account is planned (the file's, else a new
- *   'Cash'); entries naming no account or an unknown one land on it.
+ * - v5: exactly one default account is planned (the file's, unless its type
+ *   is one a default may not be, else a new 'Cash'); entries naming no
+ *   account or an unknown one land on it.
  * - v5: a refund that does not fit its expense (before its day, or more in
  *   total than the expense) is left out and counted in `rejectedRefunds`;
  *   its expense is kept.
@@ -43,7 +44,9 @@
  *   total is right either way.
  * - v6: a transfer whose two ends are the same account moves nothing; it is
  *   left out and counted in `rejectedTransfers`.
- * - v6: a debt without an account touched none, and stays so.
+ * - a debt that names no account (every file before v6) is stored on the
+ *   default account, as every debt write is (audit 2026-11-29 H1): changing
+ *   the default later moves nothing.
  */
 
 import type {ExportData} from '../export/validate';
@@ -52,6 +55,7 @@ import {epochFromIsoDate} from '../../../domain/isoEpoch';
 import {toMoneyUnits} from '../../../domain/money';
 import type {CategoryKind} from '../../../domain/types';
 import {CATEGORY_SORT_STEP, sortOrderAt} from '../../../domain/categoryOrder';
+import {canBeDefault, toAccountType} from '../../../domain/accounts';
 import {DEFAULT_ACCOUNT_COLOR, DEFAULT_ACCOUNT_ICON, DEFAULT_ACCOUNT_NAME} from '../../database/defaultAccount';
 import {UNKNOWN_NAME} from '../../../i18n/displayNames';
 import {
@@ -70,6 +74,13 @@ type PlannedCategory = Omit<FileRow<'categories'>, 'categoryStatus' | 'icon' | '
   color: string;
   sortOrder: number;
   autoCreated: boolean;
+  /**
+   * False for an archived category whose name another category of its kind
+   * in the file also carries (the app allows a removed name to be used again).
+   * The file names categories by name, so every entry, rule and budget names
+   * the other one; this row is restored as it was and nothing points at it.
+   */
+  referable: boolean;
 };
 
 type PlannedDebtor = Omit<FileRow<'debtors'>, 'debtorStatus' | 'icon' | 'type' | 'color'> & {
@@ -125,8 +136,8 @@ type PlannedIncome = Omit<FileRow<'incomes'>, 'category' | 'account' | 'recurrin
 type PlannedDebt = Omit<FileRow<'debts'>, 'debtor' | 'account' | 'createdAt' | 'updatedAt'> &
   Timestamps & {
     debtorTitle: string;
-    /** v6: the account the money moved through; null when none. */
-    accountName: string | null;
+    /** The account the money moved through; the default when the file names none (H1). */
+    accountName: string;
   };
 
 type PlannedTransfer = Omit<
@@ -211,6 +222,9 @@ const dayOf = toDayKey;
 
 export const buildImportPlan = (data: ExportData, now: number = Date.now()): ImportPlan => {
   const categoriesByKey = new Map<string, PlannedCategory>();
+  // Every file row kept, in the file's order (round trip): the row each name
+  // points at, and archived rows that share its name (kept, unreferenced).
+  const fromFile: PlannedCategory[] = [];
   data.categories.forEach((category, index) => {
     const planned: PlannedCategory = {
       name: category.name,
@@ -220,12 +234,22 @@ export const buildImportPlan = (data: ExportData, now: number = Date.now()): Imp
       color: sanitizeString(category.color, DEFAULTS.color),
       sortOrder: category.sortOrder ?? sortOrderAt(index),
       autoCreated: false,
+      referable: true,
     };
     const key = categoryKey(category.kind, category.name);
     const existing = categoriesByKey.get(key);
     if (!existing || (!existing.status && planned.status)) {
+      // An active row takes the name; an archived one it displaces stays, unreferenced.
+      if (existing) {
+        existing.referable = false;
+      }
       categoriesByKey.set(key, planned);
+      fromFile.push(planned);
+    } else if (!planned.status) {
+      planned.referable = false;
+      fromFile.push(planned);
     }
+    // Otherwise a second active row of one name (pre-B2 files): it merges into the first.
   });
 
   const debtorsByTitle = new Map<string, PlannedDebtor>();
@@ -263,7 +287,10 @@ export const buildImportPlan = (data: ExportData, now: number = Date.now()): Imp
       accountsByName.set(account.name, {...account, currency: userCurrency || account.currency});
     }
   }
-  const fileDefault = [...accountsByName.values()].find(account => account.isDefault);
+  // Only an account a default may be (domain/accounts.canBeDefault): every debt naming none lands on it (audit 7a).
+  const fileDefault = [...accountsByName.values()].find(
+    account => account.isDefault && canBeDefault(toAccountType(account.type)),
+  );
   const defaultAccount: PlannedAccount = fileDefault ?? {
     name: accountsByName.has(DEFAULT_ACCOUNT_NAME) ? `${DEFAULT_ACCOUNT_NAME} (default)` : DEFAULT_ACCOUNT_NAME,
     type: 'cash',
@@ -447,7 +474,8 @@ export const buildImportPlan = (data: ExportData, now: number = Date.now()): Imp
     date: debt.date,
     type: debt.type,
     ...timestampsOf(debt, now),
-    accountName: debt.account === undefined ? null : ensureAccount(debt.account),
+    // Named none (every debt before v6): the restored default, stored on the row as at a write (H1).
+    accountName: debt.account === undefined ? defaultAccount.name : ensureAccount(debt.account),
   }));
 
   let rejectedTransfers = 0;
@@ -499,6 +527,7 @@ export const buildImportPlan = (data: ExportData, now: number = Date.now()): Imp
         // after the file's own categories of its kind
         sortOrder: lastSortOrder(kind) + CATEGORY_SORT_STEP,
         autoCreated: true,
+        referable: true,
       });
       autoCreatedCategories++;
     }
@@ -529,6 +558,7 @@ export const buildImportPlan = (data: ExportData, now: number = Date.now()): Imp
       color: DEFAULT_INCOME_CATEGORY_COLOR,
       sortOrder: sortOrderAt(0),
       autoCreated: false,
+      referable: true,
     });
   } else if (!incomeCategories.some(c => c.status)) {
     firstIncome.status = true;
@@ -549,7 +579,8 @@ export const buildImportPlan = (data: ExportData, now: number = Date.now()): Imp
     }
   }
 
-  const categories = Array.from(categoriesByKey.values());
+  const kept = new Set(fromFile);
+  const categories = [...fromFile, ...[...categoriesByKey.values()].filter(category => !kept.has(category))];
   const debtors = Array.from(debtorsByTitle.values());
   const currencies = Array.from(currenciesByCode.values());
   const accounts = Array.from(accountsByName.values());

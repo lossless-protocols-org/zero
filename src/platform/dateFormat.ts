@@ -117,6 +117,7 @@ const DISPLAY_DATE_OPTIONS = {
   monthYear: {month: 'short', year: 'numeric'},
   monthYearLong: {month: 'long', year: 'numeric'},
   date: {day: 'numeric', month: 'short', year: 'numeric'},
+  dateLong: {day: 'numeric', month: 'long', year: 'numeric'},
   dateTime: {day: 'numeric', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit'},
 } as const satisfies Record<string, Intl.DateTimeFormatOptions>;
 

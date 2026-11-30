@@ -39,11 +39,31 @@ export const sideOf = (accountClass: AccountClass): AccountSide =>
 /** True for a card or a loan: its balance is what is owed, stored below zero. */
 export const isOwedType = (type: AccountType): boolean => sideOf(classOf(type)) === 'owed';
 
-/** An expense can be paid from money to spend or from a card; never from a loan or from savings. */
+/**
+ * An expense can be paid from money to spend or from a card; never from a
+ * loan, from savings, or from a held account the owner said is not paid
+ * with (`other`, the account form's "I pay with this" off; build brief 2026-11-22).
+ */
 export const canPayFrom = (type: AccountType): boolean => {
   const accountClass = classOf(type);
-  return accountClass === 'spend' || accountClass === 'card';
+  return (accountClass === 'spend' && type !== 'other') || accountClass === 'card';
 };
+
+/**
+ * What an expense (and so a refund of it) may be recorded on: an account that
+ * pays (`canPayFrom`), or a loan, which interest and fees are charged to
+ * (approved A4, opened from Check balance on the loan). Never savings or a
+ * held account not paid with (approved A2).
+ */
+export const canTakeExpense = (type: AccountType): boolean => canPayFrom(type) || classOf(type) === 'loan';
+
+/**
+ * The default account takes every entry that names none (an expense, money
+ * in, a free lend or borrow, a "let it go" settle; design §19 G2), so it is
+ * held and paid with: money to spend, never a card, a loan, savings or a held
+ * account not paid with.
+ */
+export const canBeDefault = (type: AccountType): boolean => classOf(type) === 'spend' && type !== 'other';
 
 /** The stored type a new account of a class takes. A spend account's follows its kind (below). */
 const TYPE_OF_CLASS: Record<Exclude<AccountClass, 'spend'>, AccountType> = {
@@ -144,3 +164,89 @@ export const toCheckpointKind = (value: string): CheckpointKind =>
 /** A checkpoint's kind follows its account: an investment's gap is a value change (R15), any other an adjustment. */
 export const checkpointKindFor = (type: AccountType): CheckpointKind =>
   type === 'investment' ? 'revaluation' : 'adjustment';
+
+/** Thesis section 4: an account whose worth is set by a market price. In zero, the stored type `investment`. */
+export const isPricedType = (type: AccountType): boolean => type === 'investment';
+
+/** Held or owed, read from the stored type (the thesis's mark; R21). */
+export const sideOfType = (type: AccountType): AccountSide => sideOf(classOf(type));
+
+/**
+ * What the one account form asks (build brief 2026-11-22), and the stored
+ * type it maps to, with no schema change:
+ * - held and priced: `investment`;
+ * - held, not priced, paid with: cash, wallet or bank by its heading (storedTypeFor);
+ * - held, not priced, not paid with: `other`;
+ * - owed, paid with: `card`; owed, not paid with: `loan`. Nothing owed is priced.
+ */
+export interface AccountMarks {
+  side: AccountSide;
+  priced: boolean;
+  paysWith: boolean;
+}
+
+export const storedTypeOfMarks = (marks: AccountMarks, heading: string): AccountType => {
+  if (marks.side === 'owed') {
+    return marks.paysWith ? 'card' : 'loan';
+  }
+  if (marks.priced) {
+    return 'investment';
+  }
+  return marks.paysWith ? storedTypeFor('spend', heading) : 'other';
+};
+
+/** The marks a stored type stands for: the account form's switches when it edits an account. */
+export const marksOfType = (type: AccountType): AccountMarks => ({
+  side: sideOfType(type),
+  priced: isPricedType(type),
+  paysWith: canPayFrom(type),
+});
+
+/** The heading a stored type is listed under when its account has no heading of its own (build brief). */
+export type HeadingPreset = 'bank' | 'cash' | 'wallet' | 'other' | 'funds' | 'cards' | 'loans';
+export const headingPresetOf = (type: AccountType): HeadingPreset => {
+  switch (type) {
+    case 'bank':
+    case 'cash':
+    case 'wallet':
+    case 'other':
+      return type;
+    case 'investment':
+      return 'funds';
+    case 'card':
+      return 'cards';
+    case 'loan':
+      return 'loans';
+  }
+};
+
+/**
+ * A person's balance in units, read the thesis's way (design §2.1
+ * PersonBalance): lendings to them less borrowings from them. Above zero they
+ * owe you; below zero you owe them. `borrow` says which a row is (domain/debtType).
+ */
+export const personBalanceUnits = (rows: ReadonlyArray<{units: number; borrow: boolean}>): number =>
+  rows.reduce((sum, row) => sum + (row.borrow ? -row.units : row.units), 0);
+
+/**
+ * A person over the days after `after` up to `to` (thesis F7, a person is
+ * an account): both end balances and the moves between them. Every row with
+ * a person is a move (G2 reading (a)); a person has no In, Out or gap.
+ * Units; `day` is the row's day ('YYYY-MM-DD').
+ */
+export interface PersonPeriod {
+  start: number;
+  end: number;
+  moves: number;
+}
+
+export const personPeriodOf = (
+  rows: ReadonlyArray<{units: number; borrow: boolean; day: string}>,
+  after: string,
+  to: string,
+): PersonPeriod => {
+  const upTo = (day: string) => personBalanceUnits(rows.filter(row => row.day <= day));
+  const start = upTo(after);
+  const end = upTo(to);
+  return {start, end, moves: end - start};
+};

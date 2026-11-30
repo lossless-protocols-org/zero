@@ -1,9 +1,12 @@
 import {Q} from '@nozbe/watermelondb';
 import {database} from '../database/database';
 import {Debt} from '../database/models/Debt';
+import type {Debtor} from '../database/models/Debtor';
 import {assertUserId} from './assertUserId';
-import {isUsersActiveAccount} from './accountService';
+import {isUsersActiveAccount, resolveDefaultAccount} from './accountService';
 import {normalizeDebtType} from '../../domain/debtType';
+import {isLocalIsoDate, toDayKey, todayIsoDay} from '../../domain/dates';
+import {toMoneyUnits} from '../../domain/money';
 import type {DebtData, DebtType} from '../../domain/types';
 export type {DebtData};
 
@@ -35,9 +38,44 @@ export class DebtAccountError extends Error {
   }
 }
 
+/** The rule a debt write broke. The forms check first; this is the backstop (design §19 G12, G13; audit 7a). */
+type DebtRule = 'amountNotPositive' | 'dateMalformed' | 'dateInFuture' | 'noSuchPerson';
+
+/** @internal The forms show their usual "couldn't save"; tests check the class and its rule. */
+export class DebtRuleError extends Error {
+  readonly rule: DebtRule;
+  constructor(rule: DebtRule) {
+    super(`Debt rule broken: ${rule}`);
+    this.name = 'DebtRuleError';
+    this.rule = rule;
+  }
+}
+
 /**
- * Creates a new debt. `accountId` (3.0) is the account the money moved
- * through; without one the debt touches no account, as every debt before 3.0.
+ * The debt forms' rules for the fields given: an amount above zero (thesis
+ * R1), and a stored local date on or before today (the date picker's latest
+ * day; any time today is allowed). A field left out is not checked.
+ */
+const assertDebtFields = ({amount, date}: {amount?: number; date?: string}): void => {
+  if (amount !== undefined && (!Number.isFinite(amount) || toMoneyUnits(amount) <= 0)) {
+    throw new DebtRuleError('amountNotPositive');
+  }
+  if (date !== undefined) {
+    if (!isLocalIsoDate(date)) {
+      throw new DebtRuleError('dateMalformed');
+    }
+    if (toDayKey(date) > todayIsoDay()) {
+      throw new DebtRuleError('dateInFuture');
+    }
+  }
+};
+
+/**
+ * Creates a new debt, for one of the user's people, of an amount above zero,
+ * dated no later than today (DebtRuleError otherwise). `accountId` (3.0) is the account the money moved
+ * through; without one it is the user's default account at this moment,
+ * stored on the row (audit 2026-11-29 H1, owner answer 2): every entry has
+ * two names, and a later change of default moves nothing already written.
  */
 export const createDebt = async (
   userId: string,
@@ -49,23 +87,34 @@ export const createDebt = async (
   {accountId = null}: {accountId?: string | null} = {},
 ): Promise<string> => {
   assertUserId(userId, 'debt');
+  assertDebtFields({amount, date});
   let debtId = '';
   await database.write(async () => {
+    const people = await database
+      .get<Debtor>('debtors')
+      .query(Q.where('id', debtorId), Q.where('user_id', userId))
+      .fetchCount();
+    if (people === 0) {
+      throw new DebtRuleError('noSuchPerson');
+    }
     // A new debt moves money only through an active account (an archived one takes no new money).
     if (accountId !== null && !(await isUsersActiveAccount(userId, accountId))) {
       throw new DebtAccountError();
     }
+    const {accountId: through, prepared} =
+      accountId === null ? await resolveDefaultAccount(userId) : {accountId, prepared: []};
     // Uses WatermelonDB auto-generated ID (library default). This is intentional;
     // other services use nanoid(24) for historical reasons. Both are valid.
-    const debt = await database.get<Debt>('debts').create(d => {
+    const debt = database.get<Debt>('debts').prepareCreate(d => {
       d.description = description;
       d.amount = amount;
       d.debtorId = debtorId;
       d.userId = userId;
       d.date = date;
       d.type = type;
-      d.accountId = accountId;
+      d.accountId = through;
     });
+    await database.batch(...prepared, debt);
     debtId = debt.id;
   });
   return debtId;
@@ -73,8 +122,9 @@ export const createDebt = async (
 
 /**
  * Updates a debt by ID: the fields given and no other (L6).
- * `newAccountId` (3.0): an active account of the user's, or null for none;
- * omitted, the account is untouched. Keeping the account it has is always allowed.
+ * `newAccountId` (3.0): an active account of the user's, or null for none
+ * named, which stores the default account of this moment (H1); omitted, the
+ * account is untouched. Keeping the account it has is always allowed.
  */
 export const updateDebtById = async (
   debtId: string,
@@ -84,6 +134,7 @@ export const updateDebtById = async (
   newType?: DebtType,
   newAccountId?: string | null,
 ): Promise<void> => {
+  assertDebtFields({amount: newAmount, date: newDate});
   await database.write(async () => {
     const debt = await database.get<Debt>('debts').find(debtId);
     if (
@@ -94,9 +145,11 @@ export const updateDebtById = async (
     ) {
       throw new DebtAccountError();
     }
-    await debt.update(d => {
-      if (newAccountId !== undefined) {
-        d.accountId = newAccountId;
+    const {accountId: through, prepared} =
+      newAccountId === null ? await resolveDefaultAccount(debt.userId) : {accountId: newAccountId, prepared: []};
+    const updated = debt.prepareUpdate(d => {
+      if (through !== undefined) {
+        d.accountId = through;
       }
       if (newDescription !== undefined) {
         d.description = newDescription;
@@ -111,6 +164,7 @@ export const updateDebtById = async (
         d.type = newType;
       }
     });
+    await database.batch(...prepared, updated);
   });
 };
 

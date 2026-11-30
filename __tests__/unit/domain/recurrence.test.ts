@@ -120,3 +120,41 @@ describe('what is due', () => {
     );
   });
 });
+
+/**
+ * Audit M2 (2026-11-29): every interval the form allows (1 to 366) gives a
+ * real next day. Days were compared as text, so a probe 1,024 steps ahead
+ * (year 10218 for every 8 years) read as before 2026 and the rule was pushed
+ * to year 20266. Expected days worked by hand.
+ */
+describe('long intervals (M2)', () => {
+  const today = '2026-11-29';
+  const next = (r: Recurrence) => occurrence(r, firstIndexOnOrAfter(r, 0, today));
+
+  it('every 8 years and every 96 months land 8 years on, not in year 20266', () => {
+    expect(next(rule({cadence: 'yearly', interval: 8, startDate: '2026-01-15'}))).toBe('2034-01-15');
+    expect(next(rule({cadence: 'monthly', interval: 96, startDate: '2026-01-15'}))).toBe('2034-01-15');
+  });
+  it('the longest the form allows, 366, for every cadence', () => {
+    // 366 months = 30 years 6 months; July has 31 days.
+    expect(next(rule({cadence: 'monthly', interval: 366, startDate: '2026-01-31'}))).toBe('2056-07-31');
+    // 366 weeks = 2,562 days: 2,557 to 1 Jan 2033 (two leap years), then 5.
+    expect(next(rule({cadence: 'weekly', interval: 366, startDate: '2026-01-01'}))).toBe('2033-01-06');
+    // Every 366 years: the 1,024-step probe would pass the last year a JS Date can hold.
+    expect(next(rule({cadence: 'yearly', interval: 366, startDate: '2026-03-01'}))).toBe('2392-03-01');
+    expect(next(rule({cadence: 'everyNDays', interval: 366, startDate: '2026-01-01'}))).toBe('2027-01-02');
+  });
+  it('month end and 29 February still clamp over long steps', () => {
+    expect(next(rule({cadence: 'monthly', interval: 96, startDate: '2026-01-31'}))).toBe('2034-01-31');
+    expect(next(rule({cadence: 'monthly', interval: 97, startDate: '2026-01-31'}))).toBe('2034-02-28');
+    expect(next(rule({cadence: 'yearly', interval: 8, startDate: '2020-02-29'}))).toBe('2028-02-29');
+    expect(next(rule({cadence: 'yearly', interval: 9, startDate: '2020-02-29'}))).toBe('2029-02-28');
+  });
+  it('a day past year 9999 is after every four-digit day: never due, never inside an end', () => {
+    const rare = rule({cadence: 'yearly', interval: 366, startDate: '2026-03-01'});
+    expect(occurrence(rare, 22)).toBe('10078-03-01');
+    expect(dueIndexes(rare, 22, today, 12)).toEqual([]);
+    expect(nextRunOf({...rare, endDate: '2400-01-01'}, 22)).toBeNull();
+    expect(firstIndexOnOrAfter(rare, 0, '2392-03-02')).toBe(2);
+  });
+});

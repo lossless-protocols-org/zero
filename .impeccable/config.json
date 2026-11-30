@@ -1,0 +1,26 @@
+{
+  "detector": {
+    "ignoreRules": [],
+    "ignoreFiles": [],
+    "ignoreValues": [
+      {
+        "rule": "overused-font",
+        "value": "arial",
+        "files": [
+          "handbook/paperwork/door-sign.html"
+        ],
+        "createdAt": "2026-11-26T09:19:55.793Z",
+        "reason": "Claude: printed A4 door sign for a KYC visit; plain system Arial is deliberate for legibility, not a web UI"
+      },
+      {
+        "rule": "oversized-h1",
+        "value": "*",
+        "files": [
+          "handbook/paperwork/billdesk-osv-checklist.html"
+        ],
+        "createdAt": "2026-11-26T09:19:55.814Z",
+        "reason": "Claude: printed A4 checklist; the h1 is 16pt print, not a viewport hero"
+      }
+    ]
+  }
+}

@@ -30,6 +30,8 @@ interface ExpenseRowProps {
   formatAmount: (amount: number) => string;
   /** Pro (P9): mark an entry a recurring rule made. False without Pro: it is then an ordinary row. */
   showRepeat: boolean;
+  /** Pro: the account it was paid from, after the category ("Grocery · BOB"). Absent without Pro. */
+  accountName?: string;
 }
 
 /**
@@ -61,7 +63,8 @@ const sameProps = (a: ExpenseRowProps, b: ExpenseRowProps): boolean =>
   a.dayLabel === b.dayLabel &&
   a.t === b.t &&
   a.formatAmount === b.formatAmount &&
-  a.showRepeat === b.showRepeat;
+  a.showRepeat === b.showRepeat &&
+  a.accountName === b.accountName;
 
 /** An expense in a spending list: swipe to edit or delete, long-press for "Got money back". */
 export const ExpenseRow: React.FC<ExpenseRowProps> = React.memo(
@@ -77,6 +80,7 @@ export const ExpenseRow: React.FC<ExpenseRowProps> = React.memo(
     t,
     formatAmount,
     showRepeat,
+    accountName,
   }) => {
     const amount = formatAmount(expense.amount);
     const repeats = showRepeat && Boolean(expense.recurringId);
@@ -128,6 +132,7 @@ export const ExpenseRow: React.FC<ExpenseRowProps> = React.memo(
             amount,
             refundedLabel,
             categoryName,
+            accountName,
             expense.description,
             dayLabel,
           ]
@@ -156,10 +161,7 @@ export const ExpenseRow: React.FC<ExpenseRowProps> = React.memo(
                   {repeats ? <Icon name="repeat" size={12} color={colors.secondaryText} /> : null}
                 </View>
                 <PrimaryText size={11} color={colors.secondaryText} numberOfLines={1}>
-                  {categoryName}
-                  {expense.description ? ` · ${expense.description}` : ''}
-                  {' · '}
-                  {dayLabel}
+                  {[categoryName, accountName].filter(Boolean).join(' · ')}
                 </PrimaryText>
               </View>
             </View>

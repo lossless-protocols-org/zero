@@ -1,0 +1,135 @@
+# iOS, Pro forced: Debts. Restores the small fixture, then
+#  D1      + → Add to Debts with "A person" on (owner decision 1)
+#  DEBT-5  lend to the person through Move: no Repeat row on a move with a person
+#          the person shows "Owes you"
+#          a card and a loan added with a balance
+#          settle the person ("Paid me back")
+# Hand figures from small_fixture.expected(today): You owe 97,250 · Owed to you 1,000 · Owed 96,250.
+appId: com.anotherwhy.zero
+---
+- runFlow: common/restore-small.yaml
+- tapOn: 'Debts'
+- assertVisible: 'Owed · today, .*, ₹96,250, You owe ₹97,250, Owed to you ₹1,000.*'
+
+# --- a person, added with Pro ---
+- tapOn: 'Add to Debts'
+- tapOn: 'Main account, travel card.*'
+- inputText: 'QA Meera'
+- hideKeyboard
+- assertVisible: 'A person'
+- tapOn:
+    point: '354,279' # the "A person" switch
+- assertVisible: 'Family' # a person's headings
+- tapOn: 'Friends'
+# decision 1 (package A): a person is a name and a heading only, no starting balance section
+- assertNotVisible: 'Has a balance already'
+- tapOn: 'Add'
+- assertVisible: 'QA Meera, Nothing between you, ₹0'
+
+# --- lend 700 through Move ---
+- tapOn: 'QA Meera, .*'
+- tapOn: 'Move'
+- assertVisible: 'To, QA Meera · ₹0'
+- assertNotVisible: 'Repeat, .*' # DEBT-5
+- tapOn: '0'
+- inputText: '700'
+- runFlow: common/close-pad.yaml
+- assertVisible: 'After this: Axis ₹58,850 · QA Meera owes you ₹700.'
+- tapOn:
+    text: 'Move'
+    below: 'A move is between .*'
+- runFlow:
+    when:
+      visible: 'Move money'
+    commands: # the first tap can land while the keyboard closes
+      - tapOn:
+          text: 'Move'
+          below: 'A move is between .*'
+- assertVisible: 'Owes you · today, .*, ₹700.*'
+- tapOn: 'Go back'
+# owed to you 1,000 + 700 = 1,700 · Owed 97,250 − 1,700 = 95,550
+- assertVisible: 'QA Meera, Owes you · .*, owes you ₹700'
+- assertVisible: 'Owed · today, .*, ₹95,550, You owe ₹97,250, Owed to you ₹1,700.*'
+
+# --- a card with 5,000 owed ---
+- tapOn: 'Add to Debts'
+- tapOn: 'Main account, travel card.*'
+- inputText: 'QA Card'
+- hideKeyboard
+- tapOn: 'Cards'
+- tapOn:
+    point: '354,443' # "Has a balance already"
+- assertVisible: 'I owe'
+- tapOn: 'Balance'
+- inputText: '5000'
+- runFlow: common/return-key.yaml # IOS-5 fixed: the keyboard here has a Done (return) key
+- scrollUntilVisible:
+    element:
+      text: 'Add'
+    direction: DOWN
+- tapOn: 'Add'
+- runFlow:
+    when:
+      visible: 'Add account'
+    commands: # the first tap after Done reopens the keyboard on Balance in the driver (as in 02-money; see F-ios-bugs.md)
+      - runFlow: common/return-key.yaml
+      - scrollUntilVisible:
+          element:
+            text: 'Add'
+          direction: DOWN
+      - tapOn: 'Add'
+- assertVisible: 'QA Card, You owe · Checked .*, you owe ₹5,000'
+# you owe 97,250 + 5,000 = 102,250 · Owed 100,550
+- assertVisible: 'Owed · today, .*, ₹100,550, You owe ₹102,250, Owed to you ₹1,700.*'
+
+# --- a loan with 20,000 owed ---
+- tapOn: 'Add to Debts'
+- tapOn: 'Main account, travel card.*'
+- inputText: 'QA Bike loan'
+- hideKeyboard
+- tapOn: 'Loans'
+- tapOn:
+    point: '354,443'
+- tapOn: 'Balance'
+- inputText: '20000'
+- runFlow: common/return-key.yaml # IOS-5 fixed: the keyboard here has a Done (return) key
+- scrollUntilVisible:
+    element:
+      text: 'Add'
+    direction: DOWN
+- tapOn: 'Add'
+- runFlow:
+    when:
+      visible: 'Add account'
+    commands: # the first tap after Done reopens the keyboard on Balance in the driver (as in 02-money; see F-ios-bugs.md)
+      - runFlow: common/return-key.yaml
+      - scrollUntilVisible:
+          element:
+            text: 'Add'
+          direction: DOWN
+      - tapOn: 'Add'
+- assertVisible: 'QA Bike loan, You owe · Checked .*, you owe ₹20,000'
+# you owe 122,250 · Owed 120,550
+- assertVisible: 'Owed · today, .*, ₹120,550, You owe ₹122,250, Owed to you ₹1,700.*'
+
+# --- settle the person: paid me back 700 into Axis ---
+- tapOn: 'QA Meera, .*'
+- tapOn: 'Settle up'
+- assertVisible: 'QA Meera, Owes you ₹700'
+- assertVisible: 'Paid me back'
+- assertVisible: 'After this: QA Meera ₹0 · Axis ₹59,550.*'
+- tapOn:
+    text: 'Settle'
+    index: -1
+- assertVisible: '.*today, .*, ₹0.*'
+- assertVisible: 'To Axis, Move · Settled up, −₹700'
+- tapOn: 'Go back'
+- assertVisible: 'QA Meera, Nothing between you, ₹0'
+- assertVisible: 'Owed · today, .*, ₹121,250, You owe ₹122,250, Owed to you ₹1,000.*'
+
+# survives a restart
+- stopApp
+- launchApp
+- tapOn: 'Debts'
+- assertVisible: 'QA Meera, Nothing between you, ₹0'
+- assertVisible: 'Owed · today, .*, ₹121,250.*'

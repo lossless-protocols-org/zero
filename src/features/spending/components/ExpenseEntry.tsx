@@ -6,13 +6,12 @@ import {FormScroll} from '../../../ui/atoms/FormScroll';
 import {AppHeader} from '../../../ui/atoms/AppHeader';
 import {CustomInput} from '../../../ui/atoms/CustomInput';
 import {PrimaryText} from '../../../ui/atoms/PrimaryText';
-import {Amount} from '../../../ui/atoms/Amount';
-import {Icon} from '../../../ui/atoms/Icons';
 import {CategoryContainer} from '../../../ui/molecules/CategoryContainer';
-import {AccountRow} from '../../../ui/molecules/AccountRow';
+import {EntryLine} from '../../../ui/molecules/EntryLine';
+import {RepeatPicker} from '../../../ui/molecules/RepeatPicker';
+import {displayAccountName, displayCategoryName} from '../../../i18n/displayNames';
 import {PrimaryButton} from '../../../ui/atoms/PrimaryButton';
 import {useThemeColors} from '../../../ui/hooks/useThemeColors';
-import {useFormatAmount} from '../../../ui/hooks/useFormatAmount';
 import {goBack} from '../../../platform/navigationUtils';
 import {DatePicker} from '../../../ui/atoms/DatePicker';
 import {expenseDescriptionSchema, expenseSchema} from '../../../i18n/validationSchema';
@@ -20,8 +19,11 @@ import {logRejection} from '../../../platform/errorLog';
 import {gs} from '../../../ui/globalStyles';
 import {AmountInput} from '../../../ui/atoms/AmountInput';
 import {useExpenseForm, type EditedExpense} from '../hooks/useExpenseForm';
-import {useDailyAllowanceHint} from '../hooks/useDailyAllowanceHint';
 import {ExpenseRefunds} from './ExpenseRefunds';
+import {useDailyAllowanceHint} from '../hooks/useDailyAllowanceHint';
+import {Amount} from '../../../ui/atoms/Amount';
+import {Icon} from '../../../ui/atoms/Icons';
+import {useFormatAmount} from '../../../ui/hooks/useFormatAmount';
 import type {QuickAddDraft} from '../../../ui/quickAddDraft';
 
 interface ExpenseEntryProps {
@@ -29,18 +31,20 @@ interface ExpenseEntryProps {
   editing?: EditedExpense;
   /** Values carried over from the quick-add sheet ("More details"). */
   draft?: QuickAddDraft;
+  /** Home's add form: the Spent or Money in switch under the header (round three). */
+  kindSwitch?: React.ReactNode;
 }
 
-const ExpenseEntryComponent: React.FC<ExpenseEntryProps> = ({editing, draft}) => {
+const ExpenseEntryComponent: React.FC<ExpenseEntryProps> = ({editing, draft, kindSwitch}) => {
   const {t} = useTranslation();
   const colors = useThemeColors();
-  const formatAmount = useFormatAmount();
   const [showDatePicker, setShowDatePicker] = useState(false);
-  // Keyboard flow: title → description → amount, then the keyboard closes.
+  // Keyboard flow: title → amount (→ description first when editing one), then the keyboard closes.
   const descriptionRef = useRef<React.ElementRef<typeof TextInput>>(null);
   const amountRef = useRef<React.ElementRef<typeof TextInput>>(null);
   const {
     account,
+    repeat,
     categories,
     selectedCategories,
     toggleCategorySelection,
@@ -59,6 +63,8 @@ const ExpenseEntryComponent: React.FC<ExpenseEntryProps> = ({editing, draft}) =>
     isValid,
     save,
   } = useExpenseForm(editing, draft);
+  const formatAmount = useFormatAmount();
+  // Not on board a-add; kept so the budget's daily figure still answers "can I spend this today".
   const dailyBudgetInfo = useDailyAllowanceHint({
     createdAt,
     amount: expenseAmount,
@@ -75,6 +81,7 @@ const ExpenseEntryComponent: React.FC<ExpenseEntryProps> = ({editing, draft}) =>
             text={editing ? t('transaction.editTitle') : t('transaction.addTitle')}
           />
         </View>
+        {kindSwitch}
 
         <CustomInput
           colors={colors}
@@ -84,19 +91,24 @@ const ExpenseEntryComponent: React.FC<ExpenseEntryProps> = ({editing, draft}) =>
           label={t('transaction.titleLabel')}
           schema={expenseSchema}
           returnKeyType="next"
-          onSubmitEditing={() => descriptionRef.current?.focus()}
+          onSubmitEditing={() => (editing?.description ? descriptionRef : amountRef).current?.focus()}
         />
-        <CustomInput
-          ref={descriptionRef}
-          colors={colors}
-          input={expenseDescription}
-          setInput={setExpenseDescription}
-          placeholder={t('transaction.descriptionPlaceholder')}
-          label={t('transaction.descriptionLabel')}
-          schema={expenseDescriptionSchema}
-          returnKeyType="next"
-          onSubmitEditing={() => amountRef.current?.focus()}
-        />
+        {/* Optional, as in 2.8 (owner, M14a): it never takes focus by itself. Adding, the title's
+          Next goes straight to the amount, so the taps to add stay as they were. Hidden while
+          Repeat is on (Pro): a rule has no description, so one typed there would not be kept. */}
+        {repeat.repeats ? null : (
+          <CustomInput
+            ref={descriptionRef}
+            colors={colors}
+            input={expenseDescription}
+            setInput={setExpenseDescription}
+            placeholder={t('transaction.descriptionPlaceholder')}
+            label={t('transaction.descriptionLabel')}
+            schema={expenseDescriptionSchema}
+            returnKeyType="next"
+            onSubmitEditing={() => amountRef.current?.focus()}
+          />
+        )}
 
         <PrimaryText size={12} color={colors.secondaryText} style={gs.mb5}>
           {t('transaction.amountLabel')}
@@ -145,7 +157,13 @@ const ExpenseEntryComponent: React.FC<ExpenseEntryProps> = ({editing, draft}) =>
         ) : null}
 
         {/* Editing only: money that came back on this expense (2.8 refunds). */}
-        {editing ? <ExpenseRefunds expenseId={editing.id} expenseAmount={editing.amount} /> : null}
+        {editing ? (
+          <ExpenseRefunds
+            expenseId={editing.id}
+            expenseAmount={editing.amount}
+            expenseName={editing.title || displayCategoryName(editing.category?.name ?? '', t)}
+          />
+        ) : null}
 
         {/* No future dates: the month picker cannot browse future months, so a
           future-dated expense would be saved and then unreachable (B4). */}
@@ -158,9 +176,16 @@ const ExpenseEntryComponent: React.FC<ExpenseEntryProps> = ({editing, draft}) =>
           maxDate={new Date()}
         />
 
-        <AccountRow {...account} />
+        {account.shown && account.selected ? (
+          <EntryLine
+            label={t('transaction.accountLabel')}
+            value={displayAccountName(account.selected.name, t)}
+            onPress={account.pick}
+          />
+        ) : null}
+        {editing ? null : <RepeatPicker repeat={repeat} />}
 
-        <View style={[gs.rowCenter, gs.gap6, gs.mb8]}>
+        <View style={[gs.rowCenter, gs.gap6, gs.mb6, gs.mt15]}>
           <PrimaryText size={12} color={colors.secondaryText}>
             {t('transaction.categoryLabel')}
           </PrimaryText>
@@ -170,35 +195,36 @@ const ExpenseEntryComponent: React.FC<ExpenseEntryProps> = ({editing, draft}) =>
             </PrimaryText>
           ) : null}
         </View>
-        {/* Nested on purpose (audit 2026-11-08, Appendix A, reviewed): in
-          portrait with no keyboard FormScroll does not scroll and the form is
-          one screen tall, so this list shrinks into the space left (a
-          ScrollView's default flexShrink) and scrolls the categories while
-          Add stays on screen. When FormScroll does scroll (landscape, keyboard
-          up), Android only lets this inner list scroll with
-          nestedScrollEnabled. keyboardShouldPersistTaps + keyboardDismissMode
+        {/* A ScrollView for its default flexGrow: when the form fits the screen
+          the list takes the space left and Add sits at the bottom. When the
+          chips make the form taller than the screen, the list grows with them
+          and the whole form scrolls (FormScroll), so every chip and Add can be
+          reached; held to one screen, the fifth chip sat under Add (iOS walk
+          2026-11-29, IOS-2). nestedScrollEnabled keeps Android's nested
+          scrolling as it was; keyboardShouldPersistTaps + keyboardDismissMode
           keep a chip tap from being eaten by the keyboard. */}
         <ScrollView
           nestedScrollEnabled
           showsVerticalScrollIndicator={false}
           keyboardShouldPersistTaps="handled"
           keyboardDismissMode="on-drag">
-          <CategoryContainer
-            categories={categories}
-            colors={colors}
-            toggleCategorySelection={toggleCategorySelection}
-            selectedCategories={selectedCategories}
-          />
-          <PrimaryButton
-            onPress={addCategory}
-            colors={colors}
-            buttonTitle={t('transaction.addCategoryButton')}
-            variant="ghost"
-            size="sm"
-            fullWidth={false}
-          />
+          {categories.length === 0 ? (
+            // Every expense names a category: with none, say so and offer one, never a silent Add (ONB-1).
+            <EntryLine
+              label={t('transaction.noCategoryYet')}
+              value={t('transaction.addCategoryButton')}
+              onPress={addCategory}
+            />
+          ) : (
+            <CategoryContainer
+              categories={categories}
+              colors={colors}
+              toggleCategorySelection={toggleCategorySelection}
+              selectedCategories={selectedCategories}
+            />
+          )}
         </ScrollView>
-        <View style={gs.mt5}>
+        <View style={gs.mt4}>
           <PrimaryButton
             onPress={() => logRejection(save())}
             colors={colors}

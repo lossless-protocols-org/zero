@@ -25,6 +25,7 @@ import {
   ensureIncomeCategory,
   reorderCategories,
   softDeleteCategoryById,
+  unarchiveCategory,
   updateCategoryById,
 } from '../../src/data/services/categoryService';
 import {createExpense, updateExpenseById} from '../../src/data/services/expenseService';
@@ -43,6 +44,7 @@ import {
   setDefaultAccount,
   updateAccount,
 } from '../../src/data/services/accountService';
+import {renameHeading} from '../../src/data/services/headingService';
 import {fromRoot} from '../harness/paths';
 import {seedCategory} from '../harness/seedCategory';
 
@@ -235,6 +237,19 @@ const WRITERS: Writer[] = [
       return {
         id: food,
         patches: {archive: {apply: () => softDeleteCategoryById(food), columns: ['category_status']}},
+      };
+    },
+  },
+  {
+    // M14b: an archived category brought back.
+    fn: 'unarchiveCategory',
+    table: 'categories',
+    seed: async () => {
+      const {food} = await seedUser();
+      await softDeleteCategoryById(food);
+      return {
+        id: food,
+        patches: {bringBack: {apply: () => unarchiveCategory(food), columns: ['category_status']}},
       };
     },
   },
@@ -434,6 +449,81 @@ const WRITERS: Writer[] = [
     },
   },
   {
+    // REC-1: an edit of "the recurring entry" opened from an entry the rule made reaches that entry.
+    fn: 'updateRule',
+    table: 'expenses',
+    seed: async () => {
+      const {userId, food, travel} = await seedUser();
+      const savings = await seedAccount(userId, 'Savings');
+      const id = await createExpense(userId, 'Gym', 999, 'with Ravi', food, WHEN);
+      const ruleId = await seedRule(userId, food, savings);
+      await linkToRule('expenses', id, ruleId);
+      const today = '2026-11-05';
+      const follow = (patch: Parameters<typeof updateRule>[1]) => updateRule(ruleId, patch, today, {fromEntryId: id});
+      return {
+        id,
+        empty: () => follow({}),
+        patches: {
+          title: {apply: () => follow({title: 'Gym plus'}), columns: ['title']},
+          category: {apply: () => follow({categoryId: travel}), columns: ['category_id']},
+          // The seeded entry is on the default account; the rule's own account moves it.
+          account: {apply: () => follow({accountId: savings}), columns: ['account_id']},
+          amount: {apply: () => follow({amount: 1200}), columns: ['amount']},
+          // The rule's own schedule, end and reminder are not the entry's.
+          schedule: {apply: () => follow({interval: 2, endDate: '2027-12-02', remindDaysBefore: 3}), columns: []},
+        },
+      };
+    },
+  },
+  {
+    // REC-1, a repeating move: the entry it was opened from follows the rule edit.
+    fn: 'updateRule',
+    table: 'transfers',
+    seed: async () => {
+      const {userId} = await seedUser();
+      const savings = await seedAccount(userId, 'Savings');
+      const card = await seedAccount(userId, 'Card');
+      const cash = defaultAccountId(userId);
+      const id = await createTransfer(userId, {
+        fromAccountId: cash,
+        toAccountId: savings,
+        amount: 750,
+        date: '2026-11-06',
+        note: 'to savings',
+      });
+      const ruleId = await createRule(
+        userId,
+        {
+          target: 'transfer',
+          title: 'to savings',
+          categoryId: '',
+          accountId: cash,
+          toAccountId: savings,
+          amount: 750,
+          cadence: 'monthly',
+          interval: 1,
+          startDate: '2026-11-06',
+          endDate: null,
+          remindDaysBefore: null,
+        },
+        '2026-11-06',
+      );
+      await linkToRule('transfers', id, ruleId);
+      const today = '2026-11-06';
+      const follow = (patch: Parameters<typeof updateRule>[1]) => updateRule(ruleId, patch, today, {fromEntryId: id});
+      return {
+        id,
+        empty: () => follow({}),
+        patches: {
+          from: {apply: () => follow({accountId: card}), columns: ['from_account_id']},
+          to: {apply: () => follow({toAccountId: card}), columns: ['to_account_id']},
+          amount: {apply: () => follow({amount: 800}), columns: ['amount']},
+          note: {apply: () => follow({title: 'rent'}), columns: ['note']},
+        },
+      };
+    },
+  },
+  {
     fn: 'updateCheckpoint',
     table: 'checkpoints',
     seed: async () => {
@@ -494,6 +584,35 @@ const WRITERS: Writer[] = [
         // The word it already has: nothing to write.
         empty: () => renameAccountKind(userId, 'spend', [id], 'Salary'),
         patches: {rename: {apply: () => renameAccountKind(userId, 'spend', [id], 'Joint'), columns: ['kind']}},
+      };
+    },
+  },
+  {
+    fn: 'renameHeading (an account)',
+    table: 'accounts',
+    seed: async () => {
+      const {userId} = await seedUser();
+      const id = await seedAccount(userId, 'Savings');
+      const rows = {accountIds: [id], debtorIds: []};
+      return {
+        id,
+        // The word it already has: nothing to write.
+        empty: () => renameHeading(userId, rows, 'Salary'),
+        patches: {rename: {apply: () => renameHeading(userId, rows, 'Joint'), columns: ['kind']}},
+      };
+    },
+  },
+  {
+    fn: 'renameHeading (a person)',
+    table: 'debtors',
+    seed: async () => {
+      const {userId} = await seedUser();
+      const id = await createDebtor('Rohit', userId, 'user', 'Friends', '#555555');
+      const rows = {accountIds: [], debtorIds: [id]};
+      return {
+        id,
+        empty: () => renameHeading(userId, rows, 'Friends'),
+        patches: {rename: {apply: () => renameHeading(userId, rows, 'Family'), columns: ['type']}},
       };
     },
   },
@@ -629,18 +748,24 @@ const EDIT_SITES: Record<string, number> = {
   'services/currencyService.ts': 1,
   // P9: updateRule, setRulePaused, startFromToday, the rule moving on after a made row (prepareAdvance),
   // and deleteRule taking the link off the rows a rule made. Tested by recurringService.test.ts.
-  'services/recurringService.ts': 5,
+  // REC-1: updateRule's made expense, money in and move following the edit (writers above,
+  // recurring.qa.test.tsx).
+  'services/recurringService.ts': 8,
   // P9: removing Pro data takes the link to a rule off made rows (recurringFold.test.ts).
   'services/recurringFold.ts': 1,
   // P11: removing Pro data clears the month start day (monthStartFold.test.ts).
   'services/monthStartFold.ts': 1,
   // The relabel inside updateCurrencyById; updateAccount; setAccountArchived; setDefaultAccount; renameAccountKind.
   'services/accountService.ts': 5,
-  'services/categoryService.ts': 4, // update, archive, reorder, ensureIncomeCategory
+  // update, archive, unarchive (M14b), reorder, ensureIncomeCategory; mergeCategories: the category of the rows and
+  // budgets that named the merged one, and the remaining one made active (categoryService.test.ts).
+  'services/categoryService.ts': 8,
   'services/expenseService.ts': 1,
   'services/incomeService.ts': 1,
   'services/refundService.ts': 1,
   'services/debtorService.ts': 1,
+  // renameHeading: the accounts' kind and the people's type under one heading, one batch (headingService.test.ts).
+  'services/headingService.ts': 2,
   'services/debtService.ts': 1,
   'services/transferService.ts': 1,
   'services/checkpointService.ts': 1,

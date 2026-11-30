@@ -65,6 +65,8 @@ export const CLEARED_PREFIXES: readonly string[] = [
   // in onboarding, after a wipe or on a new install.) The folder and key are native and stay;
   // turning it on again asks for the passphrase.
   'auto_backup_',
+  // Categories merged away, for widget entries queued before the merge: after a wipe there are none.
+  'widgetMergedCategories',
 ];
 
 /** Removes every key not in KEPT_KEYS; returns the removed keys (for tests and Diagnostics). */

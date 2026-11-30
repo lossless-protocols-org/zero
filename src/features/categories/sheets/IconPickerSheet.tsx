@@ -1,4 +1,4 @@
-import {TouchableOpacity, View, useWindowDimensions} from 'react-native';
+import {StyleSheet, TouchableOpacity, View, useWindowDimensions} from 'react-native';
 import React, {useCallback, useMemo, useState} from 'react';
 import {useTranslation} from 'react-i18next';
 import {SheetManager, SheetProps, ScrollView as SheetScrollView} from 'react-native-actions-sheet';
@@ -19,9 +19,7 @@ export const IconPickerSheet: React.FC<SheetProps<'icon-picker-sheet'>> = React.
   const [searchText, setSearchText] = useState('');
   const selectedIcon = props.payload?.selectedIcon;
 
-  const {width: screenWidth, height: screenHeight} = useWindowDimensions();
-  const iconsPerRow = 6;
-  const iconSize = (screenWidth * 0.85) / iconsPerRow;
+  const {height: screenHeight} = useWindowDimensions();
 
   const filteredIcons = useMemo(() => {
     if (!searchText) return CATEGORY_ICONS;
@@ -55,20 +53,16 @@ export const IconPickerSheet: React.FC<SheetProps<'icon-picker-sheet'>> = React.
         accessibilityLabel={item.replaceAll('-', ' ')}
         accessibilityState={{selected: selectedIcon === item}}
         style={[
-          gs.m8,
+          styles.cell,
           gs.center,
           gs.rounded8,
-          {
-            width: iconSize,
-            height: iconSize,
-            backgroundColor: selectedIcon === item ? colors.primaryText : undefined,
-          },
+          {backgroundColor: selectedIcon === item ? colors.primaryText : undefined},
         ]}
         onPress={() => handleSelectIcon(item)}>
         <Icon name={item} size={30} color={selectedIcon === item ? colors.containerColor : colors.secondaryText} />
       </TouchableOpacity>
     ),
-    [colors, selectedIcon, iconSize, handleSelectIcon],
+    [colors, selectedIcon, handleSelectIcon],
   );
 
   return (
@@ -83,7 +77,7 @@ export const IconPickerSheet: React.FC<SheetProps<'icon-picker-sheet'>> = React.
       }}
       onClose={handleClose}
       gestureEnabled>
-      <View style={gs.px15}>
+      <View style={[gs.px16, gs.pt10]}>
         <CustomInput
           input={searchText}
           label={undefined}
@@ -96,7 +90,7 @@ export const IconPickerSheet: React.FC<SheetProps<'icon-picker-sheet'>> = React.
 
       {/* Viewport-relative: a fixed height is cramped on small phones and
           wastes space on tablets. */}
-      <View style={[gs.px10, {height: screenHeight * 0.45}]}>
+      <View style={[styles.grid, {height: screenHeight * 0.45}]}>
         {filteredIcons.length === 0 ? (
           <View style={[gs.flex1, gs.center]}>
             <Icon name="search" size={40} color={colors.secondaryText} />
@@ -116,4 +110,10 @@ export const IconPickerSheet: React.FC<SheetProps<'icon-picker-sheet'>> = React.
       </View>
     </CustomBottomSheet>
   );
+});
+
+// As drawn (canvas a-iconpick, a-colourpick): six to a row, 56 dp tall, 6 dp apart, 16 dp from the sides.
+const styles = StyleSheet.create({
+  grid: {paddingHorizontal: 13},
+  cell: {height: 56, marginHorizontal: 3, marginBottom: 6},
 });

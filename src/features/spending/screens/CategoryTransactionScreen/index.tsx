@@ -5,18 +5,21 @@ import {useRoute} from '@react-navigation/native';
 import {AppHeader} from '../../../../ui/atoms/AppHeader';
 import {goBack} from '../../../../platform/navigationUtils';
 import {TransactionList} from '../../components/TransactionList';
+import {useAccountNames} from '../../hooks/useAccountNames';
 import {useCategoryTransaction, CategoryTransactionRouteProp} from './useCategoryTransaction';
 import {PrimaryView} from '../../../../ui/atoms/PrimaryView';
 import {PrimaryText} from '../../../../ui/atoms/PrimaryText';
 import {Amount} from '../../../../ui/atoms/Amount';
 import {Icon} from '../../../../ui/atoms/Icons';
-import {useFormatSpend} from '../../../../ui/hooks/useFormatSpend';
+import {useFormatAmount} from '../../../../ui/hooks/useFormatAmount';
 import {gs} from '../../../../ui/globalStyles';
 import {hexToRgba} from '../../../../ui/colorUtils';
 import {DataErrorBanner} from '../../../../ui/atoms/DataErrorBanner';
 
 export const CategoryTransactionScreen = () => {
   const route = useRoute<CategoryTransactionRouteProp>();
+  // Pro: each row says its account after its category (canvas 2026-11-21).
+  const accountNames = useAccountNames();
   const {
     refunds,
     refundedByExpense,
@@ -30,8 +33,9 @@ export const CategoryTransactionScreen = () => {
     yearMonth,
   } = useCategoryTransaction(route);
   const {t} = useTranslation();
-  // Net of refunds; a refund-only day or category reads as money back.
-  const formatSpend = useFormatSpend();
+  const formatAmount = useFormatAmount();
+  // The total of one category, as it is: refunds past its spending put it below zero (thesis §19 G16).
+  const total = totalAmount < 0 ? `−${formatAmount(-totalAmount)}` : formatAmount(totalAmount);
 
   const listHeader = useMemo(
     () => (
@@ -45,7 +49,7 @@ export const CategoryTransactionScreen = () => {
               {monthLabel}
             </PrimaryText>
             <Amount size={15} weight="semibold">
-              {formatSpend(totalAmount).text}
+              {total}
             </Amount>
           </View>
           <View style={[gs.px10, gs.py3, gs.rounded8, {backgroundColor: hexToRgba(categoryColor, 0.125)}]}>
@@ -56,7 +60,7 @@ export const CategoryTransactionScreen = () => {
         </View>
       </View>
     ),
-    [colors, formatSpend, totalAmount, categoryColor, categoryIcon, monthLabel, transactions.length, t],
+    [colors, total, categoryColor, categoryIcon, monthLabel, transactions.length, t],
   );
 
   const listEmpty = useMemo(
@@ -83,6 +87,7 @@ export const CategoryTransactionScreen = () => {
         allExpenses={transactions}
         refunds={refunds}
         refundedByExpense={refundedByExpense}
+        accountNames={accountNames}
         targetMonth={yearMonth}
         ListHeaderComponent={listHeader}
         ListEmptyComponent={listEmpty}

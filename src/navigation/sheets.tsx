@@ -4,6 +4,7 @@ import React from 'react';
 import {registerSheet, type SheetDefinition, type SheetProps} from 'react-native-actions-sheet';
 import {IconPickerSheet} from '../features/categories/sheets/IconPickerSheet';
 import {ColorPickerSheet} from '../features/categories/sheets/ColorPickerSheet';
+import {CategoryMergeSheet} from '../features/categories/sheets/CategoryMergeSheet';
 import {DatePickerSheet} from '../ui/sheets/DatePickerSheet';
 import {CurrencyPickerSheet} from '../features/settings/sheets/CurrencyPickerSheet';
 import {ChangeNameSheet} from '../ui/sheets/ChangeNameSheet';
@@ -20,8 +21,12 @@ import {UpgradeSheet} from '../features/pro/sheets/UpgradeSheet';
 import {ProEndedSheet} from '../features/pro/sheets/ProEndedSheet';
 import {AccountPickerSheet} from '../ui/sheets/AccountPickerSheet';
 import {AddChoiceSheet, type AddChoice} from '../ui/sheets/AddChoiceSheet';
+import {EditHeadingsSheet} from '../features/money/sheets/EditHeadingsSheet';
+import type {EditableHeading} from '../features/money/hooks/useEditHeadings';
+import type {HeadingRows} from '../data/services/headingService';
 import type {AccountSummary} from '../data/services/accountService';
 import type {RowExtraAction} from '../ui/hooks/useRowActions';
+import type {CategoryData} from '../domain/types';
 // Loaded at startup on purpose, and it must stay: see below.
 import '../ui/atoms/CustomBottomSheet';
 
@@ -62,11 +67,13 @@ registerSheet('language-picker-sheet', (props: SheetProps<'language-picker-sheet
 ));
 registerSheet('budget-sheet', (props: SheetProps<'budget-sheet'>) => <BudgetSheet {...props} />);
 registerSheet('row-actions-sheet', (props: SheetProps<'row-actions-sheet'>) => <RowActionsSheet {...props} />);
+registerSheet('category-merge-sheet', (props: SheetProps<'category-merge-sheet'>) => <CategoryMergeSheet {...props} />);
 registerSheet('list-sort-sheet', (props: SheetProps<'list-sort-sheet'>) => <ListSortSheet {...props} />);
 registerSheet('upgrade-sheet', (props: SheetProps<'upgrade-sheet'>) => <UpgradeSheet {...props} />);
 registerSheet('pro-ended-sheet', (props: SheetProps<'pro-ended-sheet'>) => <ProEndedSheet {...props} />);
 registerSheet('add-choice-sheet', (props: SheetProps<'add-choice-sheet'>) => <AddChoiceSheet {...props} />);
 registerSheet('account-picker-sheet', (props: SheetProps<'account-picker-sheet'>) => <AccountPickerSheet {...props} />);
+registerSheet('edit-headings-sheet', (props: SheetProps<'edit-headings-sheet'>) => <EditHeadingsSheet {...props} />);
 
 declare module 'react-native-actions-sheet' {
   interface Sheets {
@@ -160,6 +167,15 @@ declare module 'react-native-actions-sheet' {
         onRemove?: (isRecurring: boolean, categoryId?: string) => void;
       };
     }>;
+    'edit-headings-sheet': SheetDefinition<{
+      payload: {
+        headings?: readonly EditableHeading[];
+        /** Renames one heading; true when it was saved. */
+        onRename?: (rows: HeadingRows, label: string) => Promise<boolean>;
+        /** "New heading": opens the add form. */
+        onNew?: () => void;
+      };
+    }>;
     'add-choice-sheet': SheetDefinition<{
       payload: {
         title?: string;
@@ -174,6 +190,20 @@ declare module 'react-native-actions-sheet' {
         onEdit?: () => void;
         onDelete?: () => void;
         extraActions?: readonly RowExtraAction[];
+        /** One line under the actions (Categories: what deleting does). */
+        note?: string;
+      };
+    }>;
+    'category-merge-sheet': SheetDefinition<{
+      payload: {
+        /** The category being deleted, as shown. */
+        name?: string;
+        /** How many entries and plans name it. */
+        uses?: number;
+        categories?: readonly CategoryData[];
+        onSelect?: (categoryId: string) => void;
+        /** Archive it instead (M14b): its entries stay where they are. */
+        onArchive?: () => void;
       };
     }>;
   }

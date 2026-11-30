@@ -29,6 +29,13 @@ const CATEGORY_KEYS: ReadonlyMap<string, ParseKeys> = new Map<string, ParseKeys>
   ['Education', 'defaultCategories.education'],
   ['Gifts', 'defaultCategories.gifts'],
   ['Other', 'defaultCategories.other'],
+  // Offered by the add form only (features/categories/moreSuggestions.ts).
+  ['Rent', 'defaultCategories.rent'],
+  ['Pets', 'defaultCategories.pets'],
+  ['Insurance', 'defaultCategories.insurance'],
+  ['Fitness', 'defaultCategories.fitness'],
+  ['Personal care', 'defaultCategories.personalCare'],
+  ['Electronics', 'defaultCategories.electronics'],
   // Seeded on first use of money in (categoryService.DEFAULT_INCOME_CATEGORY).
   ['Income', 'money.incomeCategory'],
   [UNKNOWN_NAME, 'common.unknown'],

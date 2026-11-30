@@ -1,5 +1,5 @@
 import React, {useCallback, useState} from 'react';
-import {ScrollView, View} from 'react-native';
+import {ScrollView, StyleSheet, View} from 'react-native';
 import {useTranslation} from 'react-i18next';
 import {PrimaryView} from '../../../../ui/atoms/PrimaryView';
 import {AppHeader} from '../../../../ui/atoms/AppHeader';
@@ -26,6 +26,8 @@ import {useRangeReport} from '../../hooks/useRangeReport';
 import {useReportWords} from '../../hooks/useReportWords';
 import {useSharePdf} from '../../hooks/useSharePdf';
 import {spendingReportDoc} from '../../reportDocs';
+import {usePeriodArticulation} from '../../../../ui/hooks/usePeriodArticulation';
+import {navigate} from '../../../../platform/navigationUtils';
 
 /** Past this many days the calendar would be taller than the rest of the screen: the figures and the donut carry it. */
 const HEATMAP_MAX_DAYS = 62;
@@ -33,15 +35,22 @@ const HEATMAP_MAX_DAYS = 62;
 /**
  * Reports for any two days (3.0 Pro, plan P11): pick From and To, and the
  * screen shows what Reports shows for a month, by the same rules: the total
- * and daily average, money in and kept, the calendar and where it went. A
- * range has no budget (budgets are a month's), and a category does not open
- * a list (that list is a month's too).
+ * and daily average, money in and kept (with Pro's whole sum, thesis S4,
+ * S6), the calendar and where it went. A range has no budget (budgets are a
+ * month's). A category opens its rows for the same days.
  */
 export const RangeReportScreen = () => {
   const {t} = useTranslation();
   const colors = useThemeColors();
   const formatAmount = useFormatAmount();
   const range = useRangeReport();
+  // The range's whole sum: one read for every figure of the card, so its lines add up.
+  const change = usePeriodArticulation(range.from, range.to);
+  const {from, to} = range;
+  const openCategory = useCallback(
+    (categoryId: string) => navigate('CategoryTransactionScreen', {categoryId, range: {from, to}}),
+    [from, to],
+  );
   const {words, format} = useReportWords();
   const pdf = useSharePdf();
   const weekStart = usePreference(weekStartPreference);
@@ -106,7 +115,7 @@ export const RangeReportScreen = () => {
           <AppHeader onPress={goBack} colors={colors} text={t('reports.rangeTitle')} />
         </View>
 
-        <View style={[gs.row, gs.gap10]}>
+        <View style={[gs.row, gs.gap8]}>
           <View style={gs.flex1}>
             <DatePicker
               label={t('reports.rangeFrom')}
@@ -115,6 +124,7 @@ export const RangeReportScreen = () => {
               showDatePicker={showFrom}
               setShowDatePicker={setShowFrom}
               maxDate={todayDate}
+              flush
             />
           </View>
           <View style={gs.flex1}>
@@ -125,10 +135,11 @@ export const RangeReportScreen = () => {
               showDatePicker={showTo}
               setShowDatePicker={setShowTo}
               maxDate={todayDate}
+              flush
             />
           </View>
         </View>
-        <PrimaryText size={12} color={colors.secondaryText} style={gs.mb10}>
+        <PrimaryText size={11} color={colors.secondaryText} style={styles.days}>
           {t('reports.rangeDays', {count: range.days})}
         </PrimaryText>
 
@@ -143,18 +154,19 @@ export const RangeReportScreen = () => {
               {tile(t('reports.avgPerDay'), formatAmount(range.totals.spent / range.days))}
             </View>
 
-            {range.totals.received > 0 ? (
+            {range.totals.received > 0 || range.totals.refunded > 0 || change !== null ? (
               <View style={gs.mt10}>
                 <MoneyInStrip
                   colors={colors}
-                  received={range.totals.received}
-                  spent={range.totals.spent}
+                  received={change?.received ?? range.totals.received}
+                  spent={change?.spent ?? range.totals.spent}
                   refunded={0}
+                  gaps={change}
                 />
               </View>
             ) : null}
             {range.totals.refunded > 0 ? (
-              <Amount weight="medium" size={12} color={colors.secondaryText} style={gs.mt8}>
+              <Amount weight="medium" size={12} color={colors.secondaryText} style={gs.mb10}>
                 {t('reports.rangeBack', {amount: formatAmount(range.totals.refunded)})}
               </Amount>
             ) : null}
@@ -172,14 +184,15 @@ export const RangeReportScreen = () => {
                     dayNames={rotateWeekdays(getWeekdayShortNames(), weekStart)}
                     weekStart={weekStart}
                   />
-                ) : (
-                  <PrimaryText size={12} color={colors.secondaryText} style={gs.mt10}>
+                ) : null}
+                <View style={[gs.mt5, gs.mb10]}>
+                  <CategoryDonut transactions={range.rows} categoryBudgets={NO_BUDGETS} onOpenCategory={openCategory} />
+                </View>
+                {range.days > HEATMAP_MAX_DAYS ? (
+                  <PrimaryText size={11} color={colors.secondaryText} style={[styles.days, gs.mb20]}>
                     {t('reports.rangeHeatmapTooLong')}
                   </PrimaryText>
-                )}
-                <View style={[gs.mt20, gs.mb20]}>
-                  <CategoryDonut transactions={range.rows} categoryBudgets={NO_BUDGETS} />
-                </View>
+                ) : null}
               </>
             )}
 
@@ -201,3 +214,8 @@ export const RangeReportScreen = () => {
 };
 
 const NO_BUDGETS = {};
+
+const styles = StyleSheet.create({
+  // A small line under the dates and under the list, as drawn: 8 above and below, 3 in from the edge.
+  days: {marginVertical: 8, marginHorizontal: 3},
+});

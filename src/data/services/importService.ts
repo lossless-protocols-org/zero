@@ -52,9 +52,13 @@ type ImportPhase =
   | 'categories'
   | 'debtors'
   | 'currencies'
+  | 'accounts'
+  | 'recurring'
   | 'expenses'
   | 'incomes'
   | 'debts'
+  | 'transfers'
+  | 'checkpoints'
   | 'budgets'
   | 'writing'
   | 'committed';
@@ -107,7 +111,10 @@ export const importAllData = async (
     const categoryIdByKey = new Map<string, string>();
     const newCategories = plan.categories.map(planned => {
       const id = nanoid(24);
-      categoryIdByKey.set(categoryKey(planned.kind, planned.name), id);
+      if (planned.referable) {
+        // An archived twin of a name is restored but never named (planner: `referable`).
+        categoryIdByKey.set(categoryKey(planned.kind, planned.name), id);
+      }
       return database.get<Category>('categories').prepareCreate(cat => {
         cat._raw.id = id;
         cat.name = planned.name;
@@ -151,6 +158,8 @@ export const importAllData = async (
     // Accounts belong with the currency group on the progress list. The
     // default's id derives from the new user id, like on a fresh install.
     const accountIdByName = new Map<string, string>();
+    await yieldToUi();
+    onProgress?.('accounts');
     const newAccounts = plan.accounts.map(planned => {
       const id = planned.isDefault ? defaultAccountId(userId) : nanoid(24);
       accountIdByName.set(planned.name, id);
@@ -186,6 +195,8 @@ export const importAllData = async (
     };
     // P9: rules first, so each made row can take its rule's new id.
     const ruleIdByRef = new Map<string, string>();
+    await yieldToUi();
+    onProgress?.('recurring');
     const newRules = plan.recurring.map(planned => {
       const id = nanoid(24);
       ruleIdByRef.set(planned.ref, id);
@@ -277,11 +288,13 @@ export const importAllData = async (
         debt.userId = userId;
         debt.date = planned.date;
         debt.type = planned.type;
-        debt.accountId = planned.accountName === null ? null : idFor(accountIdByName, planned.accountName, 'account');
+        debt.accountId = idFor(accountIdByName, planned.accountName, 'account');
         keepTimestamps(debt, planned);
       }),
     );
     // Positions between the user's own accounts (v6) travel with the debts on the progress list.
+    await yieldToUi();
+    onProgress?.('transfers');
     const newTransfers = plan.transfers.map(planned =>
       database.get<Transfer>('transfers').prepareCreate(transfer => {
         transfer.userId = userId;
@@ -294,6 +307,8 @@ export const importAllData = async (
         keepTimestamps(transfer, planned);
       }),
     );
+    await yieldToUi();
+    onProgress?.('checkpoints');
     const newCheckpoints = plan.checkpoints.map(planned =>
       database.get<Checkpoint>('checkpoints').prepareCreate(checkpoint => {
         checkpoint.userId = userId;

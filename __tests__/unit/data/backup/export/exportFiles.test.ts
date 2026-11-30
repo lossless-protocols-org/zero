@@ -12,6 +12,7 @@ import RNFS from 'react-native-fs';
 import * as errorLog from '../../../../../src/platform/errorLog';
 import type {ExportDraft} from '../../../../../src/data/backup/export/format';
 import {exportCsv, exportJson, type ExportDeps} from '../../../../../src/data/backup/export/exportFiles';
+import type {CsvView} from '../../../../../src/data/backup/export/csv';
 
 const writeFile = jest.mocked(RNFS.writeFile);
 const unlink = jest.mocked(RNFS.unlink);
@@ -77,10 +78,13 @@ const onIos = (action: 'sharedAction' | 'dismissedAction'): jest.SpyInstance => 
   return jest.spyOn(Share, 'share').mockResolvedValue({action: Share[action], activityType: undefined});
 };
 
+/** What a free user's file holds (the view only shapes the columns; these cases are about saving). */
+const FREE_FILE: CsvView = {accounts: false, incomeCategories: false};
+
 describe('exportCsv', () => {
   it('reports failure and writes nothing when the database read fails', async () => {
     const deps = makeDeps(null);
-    await expect(exportCsv(deps)).resolves.toBe('failed');
+    await expect(exportCsv(deps, FREE_FILE)).resolves.toBe('failed');
     expect(deps.calls).toEqual([false]);
     expect(writeFile).not.toHaveBeenCalled();
   });
@@ -88,7 +92,7 @@ describe('exportCsv', () => {
   it('writes the CSV of the data read NOW into Downloads on Android', async () => {
     onAndroid();
     const deps = makeDeps(sample);
-    await expect(exportCsv(deps)).resolves.toBe('saved');
+    await expect(exportCsv(deps, FREE_FILE)).resolves.toBe('saved');
     expect(writeFile).toHaveBeenCalledTimes(1);
     expect(writeFile).toHaveBeenCalledWith(
       expect.stringMatching(/^\/tmp\/downloads\/zero_expenses_\d{14}\.csv$/),
@@ -101,7 +105,7 @@ describe('exportCsv', () => {
   it('a denied storage permission on Android shows the permission dialog, writes nothing and fails', async () => {
     onAndroid();
     const deps = makeDeps(sample, false);
-    await expect(exportCsv(deps)).resolves.toBe('failed');
+    await expect(exportCsv(deps, FREE_FILE)).resolves.toBe('failed');
     expect(deps.dialogs).toBe(1);
     expect(deps.calls).toEqual([]);
     expect(writeFile).not.toHaveBeenCalled();
@@ -112,7 +116,7 @@ describe('exportCsv', () => {
     const log = jest.spyOn(errorLog, 'appendErrorLog').mockImplementation(() => undefined);
     writeFile.mockRejectedValueOnce(new Error('ENOSPC'));
     const deps = makeDeps(sample);
-    await expect(exportCsv(deps)).resolves.toBe('failed');
+    await expect(exportCsv(deps, FREE_FILE)).resolves.toBe('failed');
     expect(log).toHaveBeenCalledTimes(1);
     expect(deps.calls).toEqual([false]);
   });
@@ -123,7 +127,7 @@ describe('exportCsv', () => {
     // A malformed row: the CSV builder dereferences category.name.
     const broken = {...sample, expenses: [{...sample.expenses[0], category: undefined}]} as unknown as ExportDraft; // deliberately invalid shape for this test
     const deps = makeDeps(broken);
-    await expect(exportCsv(deps)).resolves.toBe('failed');
+    await expect(exportCsv(deps, FREE_FILE)).resolves.toBe('failed');
     expect(log).toHaveBeenCalledTimes(1);
     expect(deps.calls).toEqual([false]);
     expect(writeFile).not.toHaveBeenCalled();

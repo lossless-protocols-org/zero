@@ -10,6 +10,8 @@ import {gs} from '../globalStyles';
 interface DataErrorBannerProps {
   /** Thunk domains this screen loads from: 'expense', 'budget', 'debt', … */
   domains: readonly string[];
+  /** A read the screen makes itself (not a thunk) failed: shown the same way. */
+  failed?: boolean;
 }
 
 /**
@@ -17,11 +19,11 @@ interface DataErrorBannerProps {
  * failed (M1, v2.7.1). Replaces the "nothing here yet" empty state, which
  * read as "your entries are gone". The message itself stays in Diagnostics.
  */
-const DataErrorBannerView: React.FC<DataErrorBannerProps> = ({domains}) => {
+const DataErrorBannerView: React.FC<DataErrorBannerProps> = ({domains, failed = false}) => {
   const colors = useThemeColors();
   const {t} = useTranslation();
   const error = useDataError(domains);
-  if (!error) {
+  if (!error && !failed) {
     return null;
   }
   return (

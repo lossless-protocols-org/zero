@@ -167,6 +167,27 @@ describe('archive and default', () => {
     await setAccountArchived(cash, true);
     expect(await accountRule(setDefaultAccount(cash))).toBe('archivedCannotBeDefault');
   });
+
+  it('only a held account paid with can be the default: never a card, a loan, savings or one not paid with', async () => {
+    for (const type of ['card', 'loan', 'investment', 'other'] as const) {
+      const id = await createAccount(userId, fields({name: `Not default ${type}`, type}));
+      expect(await accountRule(setDefaultAccount(id))).toBe('notADefaultType');
+    }
+    expect((await accounts()).filter(a => a.isDefault).map(a => a.id)).toEqual([cash]);
+  });
+
+  it('the default cannot be edited into a card, a loan, savings or one not paid with (audit 7a)', async () => {
+    for (const type of ['card', 'loan', 'investment', 'other'] as const) {
+      expect(await accountRule(updateAccount(cash, {type}))).toBe('notADefaultType');
+    }
+    expect((await find(cash)).type).toBe('cash');
+    // Another spend type is fine; an account that is not the default may become a card.
+    await updateAccount(cash, {type: 'bank'});
+    expect((await find(cash)).type).toBe('bank');
+    const other = await createAccount(userId, fields());
+    await updateAccount(other, {type: 'card'});
+    expect((await find(other)).type).toBe('card');
+  });
 });
 
 describe('renameAccountKind', () => {

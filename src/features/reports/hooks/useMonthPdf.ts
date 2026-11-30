@@ -4,10 +4,10 @@ import {useStore} from 'react-redux';
 import type {RootState} from '../../../store/rootReducer';
 import {selectExpenseData, selectMonthRefunds} from '../../../store/slices/expenseDataSlice';
 import {displayCategoryName} from '../../../i18n/displayNames';
-import type {Period} from '../../../domain/period';
-import {daysIn} from '../../../domain/period';
+import {daysSoFarIn, type Period} from '../../../domain/period';
+import {todayIsoDay} from '../../../domain/dates';
 import {formatMonthLabel} from '../../../platform/dateFormat';
-import {spendingReportDoc} from '../reportDocs';
+import {spendingReportDoc, type SpendingReportInput} from '../reportDocs';
 import {useReportWords} from './useReportWords';
 import {useSharePdf} from './useSharePdf';
 
@@ -18,8 +18,8 @@ interface MonthOnScreen {
   yearMonth: string;
   period: Period;
   received: number;
-  /** The overall budget the screen shows for the month, or null. */
-  budget: number | null;
+  /** The overall budget the screen's meter shows for the month (bills still due included), or null. */
+  budget: SpendingReportInput['budget'];
 }
 
 /**
@@ -43,7 +43,8 @@ export const useMonthPdf = (month: MonthOnScreen) => {
           {
             // With its year, whatever year it is now: a document is read later.
             periodLabel: formatMonthLabel(period, 'monthYearLong', NO_CURRENT_YEAR),
-            days: daysIn(period),
+            // The screen's Avg/day: the days so far while the month is under way (REP-1).
+            days: daysSoFarIn(period, todayIsoDay()),
             expenses: selectExpenseData(state, yearMonth),
             refunds: selectMonthRefunds(state, yearMonth),
             received,

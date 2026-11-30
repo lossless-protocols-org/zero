@@ -28,6 +28,20 @@ export const scheduleText = (cadence: Cadence, interval: number, t: TFunction): 
   }
 };
 
+/** "monthly", "every 2 weeks": the end of a rule's line in "Everything that repeats" (board a-comingup). */
+export const cadenceWord = (cadence: Cadence, interval: number, t: TFunction): string => {
+  switch (cadence) {
+    case 'monthly':
+      return t('recurring.cadenceWordMonthly', {count: interval});
+    case 'weekly':
+      return t('recurring.cadenceWordWeekly', {count: interval});
+    case 'yearly':
+      return t('recurring.cadenceWordYearly', {count: interval});
+    case 'everyNDays':
+      return t('recurring.cadenceWordDays', {count: interval});
+  }
+};
+
 /** What a rule's row says instead of its next day, when it is not running. */
 export const STATUS_LABEL: Partial<Record<RuleStatus, ParseKeys>> = {
   paused: 'recurring.statusPaused',

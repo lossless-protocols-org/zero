@@ -2,21 +2,34 @@ import {Q} from '@nozbe/watermelondb';
 import type {Clause} from '@nozbe/watermelondb/QueryDescription';
 import {database} from '../database/database';
 import {Account} from '../database/models/Account';
-import {dayRangeClauses, periodClauses} from './expenseDateRange';
-import type {Period} from '../../domain/period';
+import {dayRangeClauses} from './expenseDateRange';
 import {flowSumsAt} from './positionSums';
 import {getDayRangeSummary} from './periodSummaryService';
 import {isBorrowType} from '../../domain/debtType';
 import {fromMoneyUnits, toMoneyUnits} from '../../domain/money';
-import {toAccountType, toCheckpointKind, type AccountType} from '../../domain/accounts';
+import {
+  checkpointKindFor,
+  personBalanceUnits,
+  personPeriodOf,
+  toAccountType,
+  toCheckpointKind,
+  type AccountType,
+} from '../../domain/accounts';
+import type {CheckpointKind} from '../../domain/types';
 import {
   anchorOn,
   articulationOf,
   balanceOn,
   compareCheckpoints,
+  effectiveGap,
+  gapsOf,
   linesOf,
   movementOf,
   netWorthOf,
+  openingAtStart,
+  isFormStartingCount,
+  standingOf,
+  startingCountId,
   type AccountMovement,
   type CheckpointPoint,
   type FlowsBetween,
@@ -61,15 +74,43 @@ export interface NetWorth {
   accounts: AccountBalance[];
 }
 
-/** R16 over the days after `after` up to `upTo`, in major units; `holds` is decided in exact units. */
+/**
+ * Why net worth changed (thesis Result 4, R16) over the days after `after`
+ * up to `upTo`, in major units; `holds` is decided in exact units.
+ * change = received − spent + revaluations + adjustments.
+ */
 export interface PeriodArticulation {
   netWorthChange: number;
+  received: number;
+  spent: number;
   kept: number;
   revaluations: number;
   adjustments: number;
-  openings: number;
-  debtsOutsideAccounts: number;
+  /** Gross Unexplained (thesis S6). */
+  grossAdjustments: number;
+  /** Moves between two accounts in the period: their count and their amounts added. They change no line above. */
+  moveCount: number;
+  moveTotal: number;
   holds: boolean;
+}
+
+/**
+ * One account (or person) over a period (thesis F7): the balance at both ends
+ * and why it changed. end − start = received − spent + moves + revaluations +
+ * adjustments, where moves are money in from other accounts less money out to
+ * them. Major units. `after` null: since the start, and `opening` is then the
+ * Opening amount (in no period otherwise, so 0).
+ */
+export interface AccountPeriod {
+  start: number;
+  end: number;
+  opening: number;
+  received: number;
+  spent: number;
+  moves: number;
+  revaluations: number;
+  adjustments: number;
+  grossAdjustments: number;
 }
 
 // Raw row shapes (column names; keep in step with schema.ts, v5Tables.ts, v6Tables.ts).
@@ -127,21 +168,64 @@ const flowsAt = async (
   return (after, upTo) => (after !== null && after >= upTo ? 0 : at(upTo) - at(after));
 };
 
-const checkpointsOf = async (userId: string, accountId: string): Promise<CheckpointPoint[]> =>
-  (await rowsOf<RawCheckpointRow>('checkpoints', Q.where('user_id', userId), Q.where('account_id', accountId)))
-    .map(row => ({
-      id: row.id,
-      date: row.date,
-      balanceUnits: toMoneyUnits(row.balance),
-      createdAt: row.created_at,
-      kind: toCheckpointKind(row.kind),
-    }))
-    .sort(compareCheckpoints);
+/** The account's counts that stand, and of them the ones the screen lists (the starting count only when it has a gap). */
+const listedCountsOf = (
+  ordered: readonly CheckpointPoint[],
+): {standing: CheckpointPoint[]; listed: CheckpointPoint[]} => {
+  const standing = standingOf(ordered);
+  return {standing, listed: standing.filter((c, index) => index > 0 || !isFormStartingCount(c.id))};
+};
 
-const openingOf = (account: Account): Opening => ({
-  units: toMoneyUnits(account.openingBalance),
-  date: account.openingDate,
-});
+/**
+ * The account's counts in `compareCheckpoints` order. A starting count with a
+ * day is a count too (thesis Rule 3, "Starting count"): it stands on its day
+ * like any Check balance, so a count dated earlier cannot unseat it, and S7
+ * names its day. It sorts before every Check balance of its own day (one made
+ * on that day was made after the account), so such a check stands over it.
+ */
+const checkpointsOf = async (userId: string, account: Account): Promise<CheckpointPoint[]> => {
+  const rows = await rowsOf<RawCheckpointRow>(
+    'checkpoints',
+    Q.where('user_id', userId),
+    Q.where('account_id', account.id),
+  );
+  const points: CheckpointPoint[] = rows.map(row => ({
+    id: row.id,
+    date: row.date,
+    balanceUnits: toMoneyUnits(row.balance),
+    createdAt: row.created_at,
+    kind: toCheckpointKind(row.kind),
+  }));
+  if (account.openingDate) {
+    points.push({
+      id: startingCountId(account.id),
+      date: account.openingDate,
+      balanceUnits: toMoneyUnits(account.openingBalance),
+      createdAt: Number.MIN_SAFE_INTEGER,
+      kind: checkpointKindFor(toAccountType(account.type)),
+    });
+  }
+  return points.sort(compareCheckpoints);
+};
+
+/**
+ * The account's Opening amount, dated at the start (thesis Rule 3, §19 G1).
+ * An account with a starting count as of a day: its earliest standing count
+ * by day is its starting count ("Starting count"; usually the one the form
+ * states, or a Check balance dated before it), and the Opening is that count
+ * less what the entries had done by the end of its day, so that count's gap
+ * is Opening's and never Unexplained or Value change. With no day the count
+ * is at the start and is the amount. `ordered` is `checkpointsOf(account)`.
+ */
+const openingOf = async (userId: string, account: Account, ordered: readonly CheckpointPoint[]): Promise<Opening> => {
+  const count = toMoneyUnits(account.openingBalance);
+  const earliest = account.openingDate ? standingOf(ordered)[0] : undefined;
+  if (!earliest) {
+    return {units: count};
+  }
+  const [upToDay] = await flowSumsAt(userId, account.id, null, [earliest.date]);
+  return {units: openingAtStart(earliest.balanceUnits, upToDay ?? 0)};
+};
 
 /** Balance in units and its anchor, reading only the rows after the anchor. */
 const balanceUnitsOf = async (
@@ -149,10 +233,10 @@ const balanceUnitsOf = async (
   account: Account,
   asOf: string,
 ): Promise<{units: number; anchorDate: string | null}> => {
-  const ordered = await checkpointsOf(userId, account.id);
+  const ordered = await checkpointsOf(userId, account);
   const anchorDate = anchorOn(ordered, asOf)?.date ?? null;
   const flows = await flowsAt(userId, account.id, anchorDate, [asOf]);
-  return {units: balanceOn(ordered, openingOf(account), flows, asOf), anchorDate};
+  return {units: balanceOn(ordered, await openingOf(userId, account, ordered), flows, asOf), anchorDate};
 };
 
 const accountsOf = (userId: string): Promise<Account[]> =>
@@ -248,7 +332,7 @@ const movementIn = async (
   // Every day a balance or a gap is asked at: both ends, and each checkpoint in the period.
   const inPeriod = ordered.filter(c => c.date > after && c.date <= to).map(c => c.date);
   const flows = await flowsAt(userId, account.id, windowAfter, [after, to, ...inPeriod]);
-  return movementOf(ordered, openingOf(account), flows, after, to);
+  return movementOf(ordered, await openingOf(userId, account, ordered), flows, after, to);
 };
 
 /**
@@ -258,30 +342,47 @@ const movementIn = async (
  * accounts with such a checkpoint in the period are read. Investments'
  * value changes are not here: they are not flows, and never in Reports.
  */
-export const getUnexplained = async (userId: string, from: string, to: string): Promise<number> => {
+export interface GapTotals {
+  /** Value change total. */
+  revaluations: number;
+  /** Unexplained total. */
+  adjustments: number;
+  /** Gross Unexplained beside it (thesis S6). */
+  grossAdjustments: number;
+}
+
+/** The Value change and Unexplained totals of the days `from` to `to`, with gross Unexplained. Major units. */
+export const getGapTotals = async (userId: string, from: string, to: string): Promise<GapTotals> => {
   const after = shiftIsoDay(from, -1);
   const accounts = await accountsOf(userId);
   const parts = await Promise.all(
     accounts.map(async account => {
-      const ordered = await checkpointsOf(userId, account.id);
-      const touched = ordered.some(c => c.kind === 'adjustment' && c.date > after && c.date <= to);
-      return touched ? (await movementIn(userId, account, ordered, after, to)).adjustments : 0;
+      const ordered = await checkpointsOf(userId, account);
+      const touched = ordered.some(c => c.date > after && c.date <= to);
+      return touched ? await movementIn(userId, account, ordered, after, to) : null;
     }),
   );
-  return fromMoneyUnits(parts.reduce((sum, units) => sum + units, 0));
+  const add = (pick: (m: AccountMovement) => number) =>
+    fromMoneyUnits(parts.reduce((sum, m) => sum + (m ? pick(m) : 0), 0));
+  return {
+    revaluations: add(m => m.revaluations),
+    adjustments: add(m => m.adjustments),
+    grossAdjustments: add(m => m.grossAdjustments),
+  };
 };
 
 export const articulate = async (userId: string, from: string, to: string): Promise<PeriodArticulation> => {
   const after = shiftIsoDay(from, -1);
-  const [accounts, debts, summary] = await Promise.all([
+  const [accounts, debts, summary, transfers] = await Promise.all([
     accountsOf(userId),
     debtsUpTo(userId, to),
     getDayRangeSummary(userId, after, to),
+    rowsOf<AmountRow>('transfers', Q.where('user_id', userId), ...dayRangeClauses(after, to)),
   ]);
   const movements = await Promise.all(
     accounts.map(async account => ({
       type: toAccountType(account.type),
-      movement: await movementIn(userId, account, await checkpointsOf(userId, account.id), after, to),
+      movement: await movementIn(userId, account, await checkpointsOf(userId, account), after, to),
     })),
   );
   const debtLines = (asOf: string) => netDebtUnitsByPerson(debts, asOf);
@@ -293,34 +394,114 @@ export const articulate = async (userId: string, from: string, to: string): Prom
     movements.map(({type, movement}) => ({type, balanceUnits: movement.end})),
     debtLines(to),
   );
-  // Lent or borrowed through no account: a lending is owed to you (+), a borrowing is owed by you (−).
-  const debtsOutsideAccounts = debts
-    .filter(row => row.account_id === null && row.date.slice(0, 10) > after)
-    .reduce((sum, row) => sum + (isBorrowType(row.type) ? -1 : 1) * toMoneyUnits(row.amount), 0);
   const sum = (pick: (m: (typeof movements)[number]['movement']) => number): number =>
     movements.reduce((total, {movement}) => total + pick(movement), 0);
   const result = articulationOf({
     netWorthChange: netWorthOf(endLines) - netWorthOf(startLines),
-    kept: toMoneyUnits(summary.kept),
+    received: toMoneyUnits(summary.received),
+    spent: toMoneyUnits(summary.spent),
     revaluations: sum(m => m.revaluations),
     adjustments: sum(m => m.adjustments),
-    openings: sum(m => m.opening),
-    debtsOutsideAccounts,
+    grossAdjustments: sum(m => m.grossAdjustments),
   });
+  // Moves: transfers, and every lend or borrow (a move between the person and an account, G2).
+  const debtsInPeriod = debts.filter(row => row.date.slice(0, 10) > after);
+  const moveRows = [...transfers, ...debtsInPeriod];
   return {
     netWorthChange: fromMoneyUnits(result.netWorthChange),
+    received: fromMoneyUnits(result.received),
+    spent: fromMoneyUnits(result.spent),
     kept: fromMoneyUnits(result.kept),
     revaluations: fromMoneyUnits(result.revaluations),
     adjustments: fromMoneyUnits(result.adjustments),
-    openings: fromMoneyUnits(result.openings),
-    debtsOutsideAccounts: fromMoneyUnits(result.debtsOutsideAccounts),
+    grossAdjustments: fromMoneyUnits(result.grossAdjustments),
+    moveCount: moveRows.length,
+    moveTotal: fromMoneyUnits(moveRows.reduce((total, row) => total + toMoneyUnits(row.amount), 0)),
     holds: result.holds,
+  };
+};
+
+/**
+ * One account over the days after `after` (null: since the start) up to
+ * `to` (thesis F7): both end balances and the five parts of the change.
+ */
+export const getAccountPeriod = async (
+  userId: string,
+  accountId: string,
+  after: string | null,
+  to: string,
+): Promise<AccountPeriod> => {
+  const [account] = await database
+    .get<Account>('accounts')
+    .query(Q.where('id', accountId), Q.where('user_id', userId))
+    .fetch();
+  if (!account) {
+    throw new Error(`No account ${accountId} for this user`);
+  }
+  const ordered = await checkpointsOf(userId, account);
+  const opening = await openingOf(userId, account, ordered);
+  const windowAfter = after === null ? null : (anchorOn(ordered, after)?.date ?? null);
+  const inPeriod = ordered.filter(c => (after === null || c.date > after) && c.date <= to).map(c => c.date);
+  const flows = await flowsAt(
+    userId,
+    account.id,
+    windowAfter,
+    after === null ? [to, ...inPeriod] : [after, to, ...inPeriod],
+  );
+  const range = [Q.where('user_id', userId), Q.where('account_id', accountId), ...dayRangeClauses(after, to)];
+  const [expenses, refunds, incomes] = await Promise.all([
+    rowsOf<AmountRow>('expenses', ...range),
+    rowsOf<AmountRow>('refunds', ...range),
+    rowsOf<AmountRow>('incomes', ...range),
+  ]);
+  const total = (rows: readonly AmountRow[]) => rows.reduce((t, row) => t + toMoneyUnits(row.amount), 0);
+  const received = total(incomes);
+  const spent = total(expenses) - total(refunds);
+  if (after === null) {
+    // Since the start: the Opening amount, then every row and every standing count's gap.
+    const end = balanceOn(ordered, opening, flows, to);
+    const movement = gapsOf(ordered, opening, flows, null, to);
+    const allFlows = flows(null, to);
+    return {
+      start: 0,
+      end: fromMoneyUnits(end),
+      opening: fromMoneyUnits(opening.units),
+      received: fromMoneyUnits(received),
+      spent: fromMoneyUnits(spent),
+      moves: fromMoneyUnits(allFlows - received + spent),
+      revaluations: fromMoneyUnits(movement.revaluations),
+      adjustments: fromMoneyUnits(movement.adjustments),
+      grossAdjustments: fromMoneyUnits(movement.grossAdjustments),
+    };
+  }
+  const movement = movementOf(ordered, opening, flows, after, to);
+  return {
+    start: fromMoneyUnits(movement.start),
+    end: fromMoneyUnits(movement.end),
+    opening: 0,
+    received: fromMoneyUnits(received),
+    spent: fromMoneyUnits(spent),
+    moves: fromMoneyUnits(movement.flows - received + spent),
+    revaluations: fromMoneyUnits(movement.revaluations),
+    adjustments: fromMoneyUnits(movement.adjustments),
+    grossAdjustments: fromMoneyUnits(movement.grossAdjustments),
   };
 };
 
 /** What a row on an account's month list is. */
 type AccountEntryKind =
-  'expense' | 'refund' | 'income' | 'transferIn' | 'transferOut' | 'lent' | 'borrowed' | 'checkpoint';
+  | 'expense'
+  | 'refund'
+  | 'income'
+  | 'transferIn'
+  | 'transferOut'
+  | 'lent'
+  | 'borrowed'
+  | 'checkpoint'
+  /** On a person's list: money that came to them from one of your accounts (a lend). */
+  | 'personIn'
+  /** On a person's list: money that went from them to one of your accounts (a borrow, or paying you back). */
+  | 'personOut';
 
 /** One row of an account's month: every fact table merged (ZERO_3.0_PRO.md §5, AccountScreen). */
 export interface AccountEntry {
@@ -333,6 +514,17 @@ export interface AccountEntry {
   label: string;
   /** A refund's expense, for opening it. */
   expenseId?: string;
+  /** The category of an expense, a refund (its expense's) or money in. */
+  category?: EntryCategory;
+  /** A transfer's or a debt row's note, '' when none. */
+  note?: string;
+}
+
+/** A category as an entry row shows it. */
+interface EntryCategory {
+  name: string;
+  icon: string;
+  color: string;
 }
 
 interface RawIdRow extends AmountRow {
@@ -340,30 +532,54 @@ interface RawIdRow extends AmountRow {
 }
 
 /**
- * Every row on one account dated in a period (the user's month), newest first. Names
- * (an expense title, another account, a person) are read here once per
- * month, not per row.
+ * Every row on one account dated after `after` (null: since the start) up to
+ * `to`, newest first: the account screen's list, and a priced account's since
+ * the start (board a-priced).
  */
-export const getAccountMonth = async (userId: string, accountId: string, period: Period): Promise<AccountEntry[]> => {
-  const month = periodClauses(period);
+export const getAccountEntries = (
+  userId: string,
+  accountId: string,
+  after: string | null,
+  to: string,
+): Promise<AccountEntry[]> => entriesIn(userId, accountId, dayRangeClauses(after, to), after, to);
+
+const entriesIn = async (
+  userId: string,
+  accountId: string,
+  month: Clause[],
+  after: string | null,
+  to: string,
+): Promise<AccountEntry[]> => {
   const own = [Q.where('user_id', userId), Q.where('account_id', accountId), ...month];
+  const [self] = await database
+    .get<Account>('accounts')
+    .query(Q.where('id', accountId), Q.where('user_id', userId))
+    .fetch();
+  // A debt row that names no account is a move through the default account (G2).
+  const debtClauses = self?.isDefault
+    ? [
+        Q.where('user_id', userId),
+        Q.or(Q.where('account_id', accountId), Q.where('account_id', null), Q.where('account_id', '')),
+        ...month,
+      ]
+    : own;
   const [expenses, refunds, incomes, sent, received, debts, checkpoints, accounts] = await Promise.all([
-    rowsOf<RawIdRow & {title: string}>('expenses', ...own),
+    rowsOf<RawIdRow & {title: string; category_id: string}>('expenses', ...own),
     rowsOf<RawIdRow & {expense_id: string}>('refunds', ...own),
-    rowsOf<RawIdRow & {note: string | null}>('incomes', ...own),
-    rowsOf<RawIdRow & {to_account_id: string}>(
+    rowsOf<RawIdRow & {note: string | null; category_id: string}>('incomes', ...own),
+    rowsOf<RawIdRow & {to_account_id: string; note: string | null}>(
       'transfers',
       Q.where('user_id', userId),
       Q.where('from_account_id', accountId),
       ...month,
     ),
-    rowsOf<RawIdRow & {from_account_id: string}>(
+    rowsOf<RawIdRow & {from_account_id: string; note: string | null}>(
       'transfers',
       Q.where('user_id', userId),
       Q.where('to_account_id', accountId),
       ...month,
     ),
-    rowsOf<RawIdRow & RawDebtRow>('debts', ...own),
+    rowsOf<RawIdRow & RawDebtRow & {description: string | null}>('debts', ...debtClauses),
     rowsOf<RawCheckpointRow>('checkpoints', ...own),
     accountsOf(userId),
   ]);
@@ -373,15 +589,34 @@ export const getAccountMonth = async (userId: string, accountId: string, period:
   const [parents, debtors] = await Promise.all([
     parentIds.length === 0
       ? Promise.resolve([])
-      : rowsOf<{id: string; title: string}>('expenses', Q.where('id', Q.oneOf(parentIds))),
+      : rowsOf<{id: string; title: string; category_id: string}>('expenses', Q.where('id', Q.oneOf(parentIds))),
     debtorIds.length === 0
       ? Promise.resolve([])
       : rowsOf<{id: string; title: string}>('debtors', Q.where('id', Q.oneOf(debtorIds))),
   ]);
   const parentTitle = new Map(parents.map(p => [p.id, p.title]));
+  const parentCategory = new Map(parents.map(p => [p.id, p.category_id]));
   const debtorTitle = new Map(debtors.map(d => [d.id, d.title]));
+  const categoryIds = [
+    ...new Set([...expenses.map(r => r.category_id), ...incomes.map(r => r.category_id), ...parentCategory.values()]),
+  ];
+  const categories =
+    categoryIds.length === 0
+      ? []
+      : await rowsOf<{id: string; name: string; icon: string | null; color: string}>(
+          'categories',
+          Q.where('id', Q.oneOf(categoryIds)),
+        );
+  const categoryOf = new Map(categories.map(c => [c.id, {name: c.name, icon: c.icon ?? '', color: c.color}] as const));
   const entries: AccountEntry[] = [
-    ...expenses.map(r => ({kind: 'expense' as const, id: r.id, date: r.date, amount: -r.amount, label: r.title})),
+    ...expenses.map(r => ({
+      kind: 'expense' as const,
+      id: r.id,
+      date: r.date,
+      amount: -r.amount,
+      label: r.title,
+      category: categoryOf.get(r.category_id),
+    })),
     ...refunds.map(r => ({
       kind: 'refund' as const,
       id: r.id,
@@ -389,14 +624,23 @@ export const getAccountMonth = async (userId: string, accountId: string, period:
       amount: r.amount,
       label: parentTitle.get(r.expense_id) ?? '',
       expenseId: r.expense_id,
+      category: categoryOf.get(parentCategory.get(r.expense_id) ?? ''),
     })),
-    ...incomes.map(r => ({kind: 'income' as const, id: r.id, date: r.date, amount: r.amount, label: r.note ?? ''})),
+    ...incomes.map(r => ({
+      kind: 'income' as const,
+      id: r.id,
+      date: r.date,
+      amount: r.amount,
+      label: r.note ?? '',
+      category: categoryOf.get(r.category_id),
+    })),
     ...sent.map(r => ({
       kind: 'transferOut' as const,
       id: r.id,
       date: r.date,
       amount: -r.amount,
       label: accountName.get(r.to_account_id) ?? '',
+      note: r.note ?? '',
     })),
     ...received.map(r => ({
       kind: 'transferIn' as const,
@@ -404,6 +648,7 @@ export const getAccountMonth = async (userId: string, accountId: string, period:
       date: r.date,
       amount: r.amount,
       label: accountName.get(r.from_account_id) ?? '',
+      note: r.note ?? '',
     })),
     ...debts.map(r =>
       isBorrowType(r.type)
@@ -413,10 +658,232 @@ export const getAccountMonth = async (userId: string, accountId: string, period:
             date: r.date,
             amount: r.amount,
             label: debtorTitle.get(r.debtor_id) ?? '',
+            note: r.description ?? '',
           }
-        : {kind: 'lent' as const, id: r.id, date: r.date, amount: -r.amount, label: debtorTitle.get(r.debtor_id) ?? ''},
+        : {
+            kind: 'lent' as const,
+            id: r.id,
+            date: r.date,
+            amount: -r.amount,
+            label: debtorTitle.get(r.debtor_id) ?? '',
+            note: r.description ?? '',
+          },
     ),
     ...checkpoints.map(r => ({kind: 'checkpoint' as const, id: r.id, date: r.date, amount: r.balance, label: ''})),
+    // The form's starting count, when a Check balance dated before it gave it a gap (listedCountsOf).
+    ...(self ? listedCountsOf(await checkpointsOf(userId, self)).listed : [])
+      .filter(c => isFormStartingCount(c.id) && (after === null || c.date > after) && c.date <= to)
+      .map(c => ({
+        kind: 'checkpoint' as const,
+        id: c.id,
+        date: c.date,
+        amount: fromMoneyUnits(c.balanceUnits),
+        label: '',
+      })),
   ];
   return entries.sort((a, b) => compareDateKeys(a.date, b.date, -1));
+};
+
+/** One standing count of an account and its gap as the rows stand now (thesis Rule 3). Major units. */
+export interface AccountCount {
+  id: string;
+  date: string;
+  balance: number;
+  /** Value change on a priced account, Unexplained on any other. */
+  gap: number;
+  kind: CheckpointKind;
+}
+
+const accountOf = async (userId: string, accountId: string): Promise<Account> => {
+  const [account] = await database
+    .get<Account>('accounts')
+    .query(Q.where('id', accountId), Q.where('user_id', userId))
+    .fetch();
+  if (!account) {
+    throw new Error(`No account ${accountId} for this user`);
+  }
+  return account;
+};
+
+/**
+ * Every standing count of one account, oldest first, each with the gap it
+ * finds today (a count set aside by a later one on its day has none and is
+ * left out). The account screen's "it matched" and its count rows read this.
+ */
+export const getAccountCounts = async (userId: string, accountId: string): Promise<AccountCount[]> => {
+  const account = await accountOf(userId, accountId);
+  const {standing, listed} = listedCountsOf(await checkpointsOf(userId, account));
+  if (listed.length === 0) {
+    return [];
+  }
+  const opening = await openingOf(userId, account, standing);
+  const flows = await flowsAt(
+    userId,
+    accountId,
+    null,
+    standing.map(c => c.date),
+  );
+  return standing.flatMap((c, index) =>
+    listed.includes(c)
+      ? [
+          {
+            id: c.id,
+            date: c.date,
+            balance: fromMoneyUnits(c.balanceUnits),
+            gap: fromMoneyUnits(effectiveGap(standing, index, opening, flows)),
+            kind: c.kind,
+          },
+        ]
+      : [],
+  );
+};
+
+const ENTRY_TABLES = ['expenses', 'refunds', 'incomes'] as const;
+
+/**
+ * Whether any entry on the account is dated after `after` and on or before
+ * `upTo` (thesis S7: a priced balance says when entries follow its last
+ * count). Counts only; reads no amount.
+ */
+export const hasEntriesBetween = async (
+  userId: string,
+  accountId: string,
+  after: string,
+  upTo: string,
+): Promise<boolean> => {
+  if (after >= upTo) {
+    return false;
+  }
+  const range = dayRangeClauses(after, upTo);
+  const counts = await Promise.all([
+    ...ENTRY_TABLES.map(table =>
+      database
+        .get(table)
+        .query(Q.where('user_id', userId), Q.where('account_id', accountId), ...range)
+        .fetchCount(),
+    ),
+    database
+      .get('transfers')
+      .query(
+        Q.where('user_id', userId),
+        Q.or(Q.where('from_account_id', accountId), Q.where('to_account_id', accountId)),
+        ...range,
+      )
+      .fetchCount(),
+    database
+      .get('debts')
+      .query(Q.where('user_id', userId), Q.where('account_id', accountId), ...range)
+      .fetchCount(),
+  ]);
+  return counts.some(count => count > 0);
+};
+
+/** A person (a `debtors` row) as an account: their balance at the end of a day. Above zero they owe you. */
+export interface PersonBalance {
+  debtorId: string;
+  name: string;
+  /** The heading they are listed under: `debtors.type` as stored. */
+  heading: string;
+  balance: number;
+  icon: string;
+  color: string;
+}
+
+interface RawDebtorRow {
+  id: string;
+  title: string;
+  type: string;
+  icon: string | null;
+  color: string;
+}
+
+const debtUnits = (row: RawDebtRow) => ({
+  units: toMoneyUnits(row.amount),
+  borrow: isBorrowType(row.type),
+  day: row.date.slice(0, 10),
+});
+
+/** Every person of the user with their balance at the end of `asOf` (design §2.1 PersonBalance). */
+export const getPersonBalances = async (userId: string, asOf: string): Promise<PersonBalance[]> => {
+  const [debtors, debts] = await Promise.all([
+    rowsOf<RawDebtorRow>('debtors', Q.where('user_id', userId)),
+    debtsUpTo(userId, asOf),
+  ]);
+  const rowsBy = new Map<string, Array<ReturnType<typeof debtUnits>>>();
+  for (const row of debts) {
+    const list = rowsBy.get(row.debtor_id) ?? [];
+    list.push(debtUnits(row));
+    rowsBy.set(row.debtor_id, list);
+  }
+  return debtors.map(d => ({
+    debtorId: d.id,
+    name: d.title,
+    heading: d.type,
+    balance: fromMoneyUnits(personBalanceUnits(rowsBy.get(d.id) ?? [])),
+    icon: d.icon ?? '',
+    color: d.color,
+  }));
+};
+
+const personRows = (userId: string, debtorId: string, to: string) =>
+  rowsOf<RawDebtRow & {id: string; description: string | null}>(
+    'debts',
+    Q.where('user_id', userId),
+    Q.where('debtor_id', debtorId),
+    ...dayRangeClauses(null, to),
+  );
+
+/**
+ * A person over the days after `after` up to `to` (thesis F7): both end
+ * balances and the moves between them, in the shape of an account's period.
+ * A person has no Money in, Spent or gap: every row with them is a move.
+ */
+export const getPersonPeriod = async (
+  userId: string,
+  debtorId: string,
+  after: string,
+  to: string,
+): Promise<AccountPeriod> => {
+  const period = personPeriodOf((await personRows(userId, debtorId, to)).map(debtUnits), after, to);
+  return {
+    start: fromMoneyUnits(period.start),
+    end: fromMoneyUnits(period.end),
+    opening: 0,
+    received: 0,
+    spent: 0,
+    moves: fromMoneyUnits(period.moves),
+    revaluations: 0,
+    adjustments: 0,
+    grossAdjustments: 0,
+  };
+};
+
+/**
+ * Every row with a person dated after `after` up to `to`, newest first, each
+ * named by the account the money went through. A row that names no account
+ * went through the default account (§19 G2 reading (a)).
+ */
+export const getPersonEntries = async (
+  userId: string,
+  debtorId: string,
+  after: string,
+  to: string,
+): Promise<AccountEntry[]> => {
+  const [rows, accounts] = await Promise.all([personRows(userId, debtorId, to), accountsOf(userId)]);
+  const name = new Map(accounts.map(a => [a.id, a.name]));
+  const fallback = accounts.find(a => a.isDefault)?.name ?? '';
+  return rows
+    .filter(row => row.date.slice(0, 10) > after)
+    .map(row => {
+      const borrow = isBorrowType(row.type);
+      return {
+        kind: borrow ? ('personOut' as const) : ('personIn' as const),
+        id: row.id,
+        date: row.date,
+        amount: borrow ? -row.amount : row.amount,
+        label: (row.account_id && name.get(row.account_id)) || fallback,
+        note: row.description ?? '',
+      };
+    })
+    .sort((a, b) => compareDateKeys(a.date, b.date, -1));
 };

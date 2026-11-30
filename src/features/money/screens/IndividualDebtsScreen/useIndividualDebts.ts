@@ -1,18 +1,15 @@
 import {useAppDispatch, useAppSelector} from '../../../../store/hooks';
 import {useThemeColors} from '../../../../ui/hooks/useThemeColors';
-import {useFormatAmount} from '../../../../ui/hooks/useFormatAmount';
 import {useCallback, useEffect, useMemo, useState} from 'react';
 import {fetchDebtsByDebtor, selectDebtsOf} from '../../../../store/slices/debtDataSlice';
-import {selectUserId} from '../../../../store/slices/userIdSlice';
 import {goBack, navigate} from '../../../../platform/navigationUtils';
-import {createDebt, deleteDebtById} from '../../../../data/services/debtService';
-import {deleteDebtorById} from '../../../../data/services/debtorService';
+import {deleteDebtById} from '../../../../data/services/debtService';
+import {DebtorInUseError, deleteDebtorById} from '../../../../data/services/debtorService';
 import {RouteProp, useFocusEffect} from '@react-navigation/native';
 import {useFreshWhileFocused} from '../../../../ui/hooks/useFreshWhileFocused';
 import type {HomeStackParamList} from '../../../../navigation/types';
-import {BORROW, LEND, isBorrowType, netDebt} from '../../../../domain/debtType';
+import {isBorrowType, netDebt} from '../../../../domain/debtType';
 import {sumAmounts} from '../../../../domain/money';
-import {getISODateTime} from '../../../../domain/dates';
 import {appendErrorLog} from '../../../../platform/errorLog';
 import {selectDebtorData} from '../../../../store/slices/debtorDataSlice';
 import {sortByDateDesc} from '../../../../domain/dates';
@@ -24,7 +21,6 @@ import {
 } from '../../../../store/slices/individualDebtorDataSlice';
 import {useDialog} from '../../../../ui/context/DialogContext';
 import {useTranslation} from 'react-i18next';
-import {SETTLEMENT_DESCRIPTION} from '../../../../i18n/displayNames';
 
 export type IndividualDebtsScreenRouteProp = RouteProp<HomeStackParamList, 'IndividualDebtsScreen'>;
 
@@ -33,8 +29,6 @@ export const useIndividualDebts = (route: IndividualDebtsScreenRouteProp) => {
   const dispatch = useAppDispatch();
   const {showDialog, showAlert} = useDialog();
   const {t} = useTranslation();
-  const formatAmount = useFormatAmount();
-  const userId = useAppSelector(selectUserId);
   const [refreshing, setRefreshing] = useState(false);
   const {debtorId} = route.params;
   // Only this person's debts: another person's, still loaded, read as none (audit §3.11).
@@ -93,25 +87,27 @@ export const useIndividualDebts = (route: IndividualDebtsScreenRouteProp) => {
   );
 
   /**
-   * Deletes the debtor and, via the cascading service, every debt they hold.
-   * Previously this only settled the debts when any existed, which made the
-   * trash button behave identically to "mark as paid" and left the debtor
-   * behind.
+   * Deletes a person with no entries, asking first. A person with entries is
+   * refused at once, with the reason (design §19 G2, G15; thesis P7).
    */
   const handleDeleteDebtor = useCallback(async () => {
-    const hasDebts = individualDebts.length > 0;
-    const confirmed = await showDialog({
-      type: 'warning',
-      message: hasDebts
-        ? t('debtor.deleteWithDebtsConfirm', {name: debtorName})
-        : t('debtor.deleteConfirm', {name: debtorName}),
-    });
+    const refuse = () => showAlert({type: 'info', message: t('debtsTab.personInUse', {name: debtorName})});
+    if (individualDebts.length > 0) {
+      await refuse();
+      return;
+    }
+    const confirmed = await showDialog({type: 'warning', message: t('debtor.deleteConfirm', {name: debtorName})});
     if (!confirmed) {
       return;
     }
     try {
       await deleteDebtorById(debtorId);
     } catch (error) {
+      // An entry added since the screen was read: the service is the backstop.
+      if (error instanceof DebtorInUseError) {
+        await refuse();
+        return;
+      }
       appendErrorLog(error, false);
       await showAlert({type: 'error', message: t('debts.actionFailed')});
       return;
@@ -119,41 +115,14 @@ export const useIndividualDebts = (route: IndividualDebtsScreenRouteProp) => {
     goBack(); // Money reads its debtors and debts again on focus
   }, [debtorId, debtorName, individualDebts.length, showAlert, showDialog, t]);
 
-  /**
-   * "Mark as paid" used to hard-delete every entry the person had — the
-   * history of who paid what was gone the moment the balance was cleared, and
-   * a mis-tap on the tick could not be undone (B7).
-   *
-   * Settling is now what a ledger does: one balancing entry for the net
-   * amount, dated today, so the balance reads zero while every past entry
-   * stays. No schema change, exports/imports unchanged, and an old app
-   * version renders the settlement as an ordinary entry.
-   */
-  const handleMarkAsPaid = useCallback(async () => {
+  /** Settle up (board a-settle): paid back, or let go; never a row that names nothing in Pro (§19 G3). */
+  const handleSettle = useCallback(async () => {
     if (debtorTotal === 0) {
       await showAlert({type: 'info', message: t('debts.alreadySettled', {name: debtorName})});
       return;
     }
-    const amount = Math.abs(debtorTotal);
-    const confirmed = await showDialog({
-      type: 'success',
-      message: t('debts.settleConfirm', {name: debtorName, amount: formatAmount(amount)}),
-    });
-    if (!confirmed) {
-      return;
-    }
-    try {
-      // Positive total = you owe them, so the balancing entry is a lending.
-      const settlementType = debtorTotal > 0 ? LEND : BORROW;
-      // Stored in English and translated where shown (M32): a translated
-      // string here would freeze the language of the day it was settled.
-      await createDebt(userId, amount, SETTLEMENT_DESCRIPTION, debtorId, getISODateTime(), settlementType);
-    } catch (error) {
-      appendErrorLog(error, false);
-      await showAlert({type: 'error', message: t('debts.actionFailed')});
-    }
-    // The settlement shows through useFreshWhileFocused below.
-  }, [debtorId, debtorName, debtorTotal, formatAmount, showAlert, showDialog, t, userId]);
+    navigate('SettleScreen', {debtorId});
+  }, [debtorId, debtorName, debtorTotal, showAlert, t]);
 
   const handleUpdateDebtor = useCallback(() => {
     navigate('UpdateDebtorScreen', {debtorId});
@@ -198,7 +167,7 @@ export const useIndividualDebts = (route: IndividualDebtsScreenRouteProp) => {
     handleEditDebt,
     handleDeleteDebt,
     handleDeleteDebtor,
-    handleMarkAsPaid,
+    handleSettle,
     handleUpdateDebtor,
     sortedBorrowings,
     sortedLendings,

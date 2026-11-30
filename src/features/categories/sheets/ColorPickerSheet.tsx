@@ -1,4 +1,4 @@
-import {TouchableOpacity, View, useWindowDimensions} from 'react-native';
+import {StyleSheet, TouchableOpacity, View, useWindowDimensions} from 'react-native';
 import React, {useCallback, useMemo} from 'react';
 import {useTranslation} from 'react-i18next';
 import {SheetManager, SheetProps, ScrollView as SheetScrollView} from 'react-native-actions-sheet';
@@ -13,9 +13,7 @@ export const ColorPickerSheet: React.FC<SheetProps<'color-picker-sheet'>> = Reac
   const colors = useThemeColors();
   const selectedColor = props.payload?.selectedColor;
 
-  const {width: screenWidth, height: screenHeight} = useWindowDimensions();
-  const colorsPerRow = 6;
-  const colorSize = (screenWidth * 0.85) / colorsPerRow;
+  const {height: screenHeight} = useWindowDimensions();
 
   const colorsList = useMemo(() => Object.keys(allColors), []);
 
@@ -33,20 +31,16 @@ export const ColorPickerSheet: React.FC<SheetProps<'color-picker-sheet'>> = Reac
         accessibilityLabel={t('sheets.colourOption', {index: index + 1, total: colorsList.length})}
         accessibilityState={{selected: selectedColor === color}}
         style={[
-          gs.m8,
+          styles.cell,
           gs.center,
           gs.rounded8,
-          {
-            width: colorSize,
-            height: colorSize,
-            backgroundColor: selectedColor === color ? colors.primaryText : undefined,
-          },
+          {backgroundColor: selectedColor === color ? colors.primaryText : undefined},
         ]}
         onPress={() => handleSelectColor(color)}>
         <View style={[gs.size36, gs.rounded18, {backgroundColor: color}]} />
       </TouchableOpacity>
     ),
-    [colorSize, selectedColor, colors.primaryText, handleSelectColor, t, colorsList.length],
+    [selectedColor, colors.primaryText, handleSelectColor, t, colorsList.length],
   );
 
   return (
@@ -62,7 +56,7 @@ export const ColorPickerSheet: React.FC<SheetProps<'color-picker-sheet'>> = Reac
       gestureEnabled>
       {/* Viewport-relative: a fixed height is cramped on small phones and
           wastes space on tablets. */}
-      <View style={[gs.px10, {height: screenHeight * 0.45}]}>
+      <View style={[styles.grid, {height: screenHeight * 0.45}]}>
         <FlashList
           renderScrollComponent={SheetScrollView}
           data={colorsList}
@@ -73,4 +67,10 @@ export const ColorPickerSheet: React.FC<SheetProps<'color-picker-sheet'>> = Reac
       </View>
     </CustomBottomSheet>
   );
+});
+
+// As drawn (canvas a-iconpick, a-colourpick): six to a row, 56 dp tall, 6 dp apart, 16 dp from the sides.
+const styles = StyleSheet.create({
+  grid: {paddingHorizontal: 13, paddingTop: 10},
+  cell: {height: 56, marginHorizontal: 3, marginBottom: 6},
 });

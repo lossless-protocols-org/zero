@@ -10,7 +10,8 @@ import * as proData from '../../../../../src/data/services/proDataService';
 import {ProSection} from '../../../../../src/features/settings/components/ProSection';
 import {nativeBilling} from '../../../../../src/pro/billing';
 import type {Entitlement} from '../../../../../src/pro/schema';
-import {answerNextDialog, dialogsSaid, resetDialogs} from '../../../../harness/mocks/dialogs';
+import type {ExportOutcome} from '../../../../../src/data/backup/export/exportFiles';
+import {answerDialogs, dialogsSaid, resetDialogs} from '../../../../harness/mocks/dialogs';
 import {nextStoreAnswer, resetEntitlement, setEntitlement} from '../../../../harness/mocks/entitlement';
 import type {FakeBilling} from '../../../../harness/fakeBilling';
 import {setMockTranslations} from '../../../../harness/mocks/reactI18next';
@@ -35,12 +36,17 @@ jest.mock('../../../../../src/pro/billing', () => ({
 
 const billing = nativeBilling as FakeBilling;
 let kept = 0;
+const exportData = jest.fn<Promise<ExportOutcome>, []>();
 
 beforeEach(() => {
   kept = 0;
   billing.calls.length = 0;
   jest.spyOn(SheetManager, 'show').mockResolvedValue(undefined);
   jest.spyOn(proData, 'countKeptProData').mockImplementation(async () => kept);
+  jest
+    .spyOn(proData, 'countKeptProDataByKind')
+    .mockImplementation(async () => (kept > 0 ? [{kind: 'accounts', count: kept}] : []));
+  exportData.mockReset().mockResolvedValue('saved');
   jest.spyOn(proData, 'removeProData').mockImplementation(async () => {
     kept = 0;
   });
@@ -54,7 +60,7 @@ afterEach(async () => {
 
 const open = async (entitlement: Partial<Entitlement> = {}) => {
   await act(async () => setEntitlement(entitlement));
-  await renderWithTheme(<ProSection />);
+  await renderWithTheme(<ProSection exportData={exportData} />);
   await waitFor(() => expect(screen.getByRole('header', {name: 'settings.sectionPro'})).toBeTruthy());
 };
 /** The first row's accessible name: "<label>. <subtitle>". */
@@ -115,15 +121,15 @@ it('"Manage subscription" shows exactly when a store subscription exists', async
   }
 });
 
-it('"Restore purchases" shows exactly when Pro is not on, and says how it went', async () => {
-  for (const state of ['trial', 'subscribed', 'grace', 'lifetime'] as const) {
+it('"Restore purchases" is always there, Pro on or not (canvas a-settings), and says how it went', async () => {
+  for (const state of ['none', 'trial', 'subscribed', 'grace', 'lifetime', 'expired'] as const) {
     await open({state});
-    expect({state, restore: has('pro.restore')}).toEqual({state, restore: false});
+    expect({state, restore: has('pro.restore')}).toEqual({state, restore: true});
     await screen.unmount();
   }
   await open({state: 'expired'});
   nextStoreAnswer({state: 'lifetime'}, {kind: 'known', records: 1});
-  await fireEvent.press(screen.getByRole('button', {name: /^pro\.restore\./}));
+  await fireEvent.press(screen.getByRole('button', {name: 'pro.restore'}));
   await waitFor(() => expect(dialogsSaid()).toEqual(['success: pro.restored']));
 });
 
@@ -148,11 +154,18 @@ describe('data only Pro shows (L9)', () => {
     expect(dialogsSaid()).toEqual(['info: pro.keptBody']);
   });
 
-  it('is removed only after a confirmation, and the rows then go', async () => {
+  it('is removed only after a backup is offered and a confirmation, and the rows then go', async () => {
     kept = 4;
     await open({state: 'expired'});
     await fireEvent.press(await screen.findByRole('button', {name: 'pro.keptRemove'}));
-    await waitFor(() => expect(dialogsSaid()).toEqual(['warning: pro.keptRemoveConfirm', 'success: pro.keptRemoved']));
+    await waitFor(() =>
+      expect(dialogsSaid()).toEqual([
+        'info: pro.keptRemoveAsk',
+        'warning: pro.keptRemoveConfirm',
+        'success: pro.keptRemoved',
+      ]),
+    );
+    expect(exportData).toHaveBeenCalledTimes(1);
     expect(proData.removeProData).toHaveBeenCalledTimes(1);
     await waitFor(() => expect(has('pro.keptRemove')).toBe(false));
   });
@@ -160,9 +173,9 @@ describe('data only Pro shows (L9)', () => {
   it('is left alone when the confirmation is declined', async () => {
     kept = 4;
     await open({state: 'expired'});
-    answerNextDialog(false);
+    answerDialogs([false, false]); // Skip the backup, then decline
     await fireEvent.press(await screen.findByRole('button', {name: 'pro.keptRemove'}));
-    await waitFor(() => expect(dialogsSaid()).toEqual(['warning: pro.keptRemoveConfirm']));
+    await waitFor(() => expect(dialogsSaid()).toEqual(['info: pro.keptRemoveAsk', 'warning: pro.keptRemoveConfirm']));
     expect(proData.removeProData).not.toHaveBeenCalled();
     expect(has('pro.keptRemove')).toBe(true);
   });
@@ -173,7 +186,11 @@ describe('data only Pro shows (L9)', () => {
     await open({state: 'expired'});
     await fireEvent.press(await screen.findByRole('button', {name: 'pro.keptRemove'}));
     await waitFor(() =>
-      expect(dialogsSaid()).toEqual(['warning: pro.keptRemoveConfirm', 'error: pro.keptRemoveFailed']),
+      expect(dialogsSaid()).toEqual([
+        'info: pro.keptRemoveAsk',
+        'warning: pro.keptRemoveConfirm',
+        'error: pro.keptRemoveFailed',
+      ]),
     );
     expect(has('pro.keptRemove')).toBe(true);
   });

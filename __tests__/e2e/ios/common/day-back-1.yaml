@@ -1,0 +1,5 @@
+# On the open iOS date wheel: the day column back 1 day.
+appId: com.anotherwhy.zero
+---
+- tapOn:
+    point: '92,687'

@@ -4,7 +4,10 @@ import android.util.Base64
 import java.security.KeyPair
 import java.security.KeyPairGenerator
 import java.security.Signature
+import org.json.JSONObject
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -72,9 +75,52 @@ class PurchaseVerifierTest {
     }
   }
 
+  /**
+   * M6 (audit 2026-11-29): the key the build ships is either empty (it sells
+   * nothing) or the one that verifies a purchase Play really signed for this
+   * app, committed in play-licence-sample.json. A well-formed wrong key would
+   * let Play take money for a purchase that never verifies, is never
+   * acknowledged and is refunded after three days. The same rule gates the
+   * release scripts (scripts/check-licence-key.mjs).
+   */
   @Test
-  fun `this build ships no licence key yet, so it sells nothing`() {
-    // The day the owner pastes the key from Play Console, this test is deleted with the sentence in PlayCatalogue.
-    assertFalse(PurchaseVerifier(PlayCatalogue.LICENCE_KEY, "com.anotherwhy.zero").canVerify)
+  fun `the shipped licence key is empty or verifies a purchase Play signed for this app`() {
+    val shipped = PurchaseVerifier(PlayCatalogue.LICENCE_KEY, "com.anotherwhy.zero")
+    if (PlayCatalogue.LICENCE_KEY.isBlank()) {
+      assertFalse(shipped.canVerify)
+      return
+    }
+    val sample = licenceSample()
+    assertNotNull("a licence key is set, so play-licence-sample.json must hold a signed purchase", sample)
+    // Checked non-null on the line above.
+    val (json, signature) = sample!!
+    assertTrue("LICENCE_KEY does not verify the purchase Play signed: it is not this app's key", shipped.verified(json, signature))
+  }
+
+  @Test
+  fun `the gate takes a sample only with both a purchase and its signature, and the committed one reads`() {
+    assertNotNull(parseLicenceSample(JSONObject().put("originalJson", purchase).put("signature", signed(purchase)).toString()))
+    for (text in listOf("{\"originalJson\":null,\"signature\":null}", "{\"originalJson\":\"x\"}", "not json", "")) {
+      assertNull(text, parseLicenceSample(text))
+    }
+    // The file is on the test classpath (it is empty until the owner sets the key).
+    assertNotNull(javaClass.classLoader?.getResource(SAMPLE))
+  }
+
+  private fun licenceSample(): Pair<String, String>? =
+      javaClass.classLoader?.getResourceAsStream(SAMPLE)?.use { parseLicenceSample(it.reader().readText()) }
+
+  private fun parseLicenceSample(text: String): Pair<String, String>? =
+      try {
+        val sample = JSONObject(text)
+        val json = sample.opt("originalJson") as? String
+        val signature = sample.opt("signature") as? String
+        if (json != null && signature != null) json to signature else null
+      } catch (_: Exception) {
+        null
+      }
+
+  private companion object {
+    const val SAMPLE = "play-licence-sample.json"
   }
 }

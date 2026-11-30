@@ -3,15 +3,7 @@
  * money out of what the user can spend, what they add up to, and what the
  * accounts hold to spend. The sample household of the v2 design.
  */
-import {
-  billsInBudget,
-  foldByRule,
-  lessOf,
-  oldestCheckOf,
-  stillToPay,
-  toSpendOf,
-  type Due,
-} from '../../../src/domain/commitments';
+import {billsInBudget, foldByRule, lessOf, stillToPay, type Due} from '../../../src/domain/commitments';
 
 const due = (over: Partial<Due>): Due => ({
   ruleId: 'r',
@@ -58,25 +50,8 @@ it('sums exactly (no float drift)', () => {
   expect(lessOf(0.3, 0.1)).toBe(0.2);
 });
 
-const accounts = [
-  {type: 'cash' as const, balance: 4200, anchorDate: null, active: true},
-  {type: 'bank' as const, balance: 182_450, anchorDate: '2026-11-01', active: true},
-  {type: 'card' as const, balance: -49_256, anchorDate: '2026-10-20', active: true},
-  {type: 'investment' as const, balance: 434_118, anchorDate: '2026-09-01', active: true},
-  {type: 'wallet' as const, balance: 0, anchorDate: '2026-01-01', active: false},
-];
-
-it('in hand is the spend accounts only: what is owed on a card or a loan is not taken off it', () => {
-  expect(toSpendOf(accounts)).toBe(186_650);
-  expect(toSpendOf([...accounts, {type: 'loan' as const, balance: -300_000}])).toBe(186_650);
-  expect(toSpendOf([{type: 'bank' as const, balance: -200}])).toBe(-200);
-  expect(lessOf(toSpendOf(accounts), 34_859)).toBe(151_791);
-});
-
-it('the statement is as old as its stalest spendable balance set by hand', () => {
-  // The bank's: not the card's or the investment's (neither is money in hand), nor the archived wallet's.
-  expect(oldestCheckOf(accounts)).toBe('2026-11-01');
-  expect(oldestCheckOf([{type: 'cash', anchorDate: null, active: true}])).toBeNull();
+it('less is exact', () => {
+  expect(lessOf(186_650, 34_859)).toBe(151_791);
 });
 
 it('folds a rule that comes several times into one line with its sum', () => {

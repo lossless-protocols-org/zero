@@ -98,6 +98,12 @@ const isFastPathDate = (date: string): boolean => {
   return day <= daysInMonth(year, month - 1);
 };
 
+/**
+ * A date in a shape Zero stores, on the calendar: `YYYY-MM-DD`, optionally with
+ * `THH:mm` or `THH:mm:ss` local time. No offset, no milliseconds, no Feb 30.
+ */
+export const isLocalIsoDate = (date: string): boolean => isFastPathDate(date);
+
 /** Local calendar day (`YYYY-MM-DD`) of a stored date, without parsing in the common case. */
 export const toDayKey = (date: DateInput): string =>
   typeof date === 'string' && isFastPathDate(date) ? date.slice(0, 10) : formatDate(date, 'YYYY-MM-DD');

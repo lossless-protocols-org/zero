@@ -1,8 +1,10 @@
+import {categoryShare, shareBase} from '../../domain/categoryShare';
 import {toDayKey} from '../../domain/dates';
 import {fromMoneyUnits, toMoneyUnits} from '../../domain/money';
 import {keptOf, spendingOf} from '../../domain/periodMath';
 import type {TrendPoint} from '../../domain/trends';
 import type {ReportBlock, ReportDoc} from '../../pro/reportPdf';
+import {amountOrMinus} from './signedAmount';
 
 /**
  * What a PDF report says (3.0, plan P12; Pro key `reports`). Pure: the
@@ -24,9 +26,12 @@ import type {ReportBlock, ReportDoc} from '../../pro/reportPdf';
 export const MAX_LISTED_ENTRIES = 500;
 
 interface Formatters {
+  /** A non-negative amount; a negative one is written here with the minus sign (amountOrMinus). */
   money: (amount: number) => string;
   /** A stored date as a short day, e.g. "7 Nov". */
   day: (date: string) => string;
+  /** A whole percent, as the screen writes one (42 → "42%"). */
+  percent: (percent: number) => string;
 }
 
 export interface ReportWords {
@@ -42,6 +47,10 @@ export interface ReportWords {
   avgPerDay: string;
   budgetLeftLine: (budget: string, left: string) => string;
   budgetOverLine: (budget: string, over: string) => string;
+  /** The bills still due that the budget line already holds back, as the screen's meter says. */
+  budgetBillsLine: (amount: string) => string;
+  /** A share under one percent, as the screen writes it ("<1%"). */
+  underOnePercent: string;
   byCategory: string;
   category: string;
   amount: string;
@@ -68,20 +77,30 @@ interface SpendRow {
 export interface SpendingReportInput {
   /** The days covered, as the screen's header says them. */
   periodLabel: string;
-  /** How many days the period has (for the daily average the screen shows). */
+  /** The days the daily average divides by, as the screen does: so far, for a month under way. */
   days: number;
   expenses: readonly SpendRow[];
   /** The refunds dated in the period, each with its expense's title and category. */
   refunds: readonly SpendRow[];
   /** Money in during the period; 0 shows no money-in figures, as on the screen. */
   received: number;
-  /** The overall budget of the month, when the screen shows one (a picked range has none). */
-  budget: number | null;
+  /**
+   * The overall budget of the month as the screen's meter has it (domain/budgetMath
+   * budgetStatus, bills still due included), when the screen shows one; a picked range has none.
+   */
+  budget: {amount: number; exceeded: boolean; over: number; free: number; billsStillDue: number} | null;
   /** A category's name as the app shows it (translated defaults). */
   categoryName: (name: string) => string;
 }
 
-const percentOf = (part: number, whole: number): string => (whole > 0 ? `${Math.round((part / whole) * 100)}%` : '');
+/** A category's share as the screen writes it: blank for none, "<1%" under one percent. */
+const shareText = (value: number, base: number, words: ReportWords, format: Formatters): string => {
+  const share = categoryShare(value, base);
+  if (share.kind === 'none') {
+    return '';
+  }
+  return share.kind === 'underOne' ? words.underOnePercent : format.percent(share.percent);
+};
 
 /** Net spending per category, largest first; a category whose refunds outweigh its spending is last, negative. */
 const byCategory = (
@@ -109,34 +128,40 @@ export const spendingReportDoc = (input: SpendingReportInput, words: ReportWords
   const spending = spendingOf(expenses, refunds);
   const nameOf = (row: SpendRow): string =>
     row.category ? input.categoryName(row.category.name) : words.uncategorised;
+  // Any amount that can be below zero is written with the minus sign, as the screens write it.
+  const signed = (amount: number): string => amountOrMinus(format.money, amount);
   const blocks: ReportBlock[] = [];
 
   const stats = [
-    {label: words.spent, value: format.money(spending.spent)},
-    {label: words.avgPerDay, value: format.money(input.days > 0 ? spending.spent / input.days : 0)},
+    {label: words.spent, value: signed(spending.spent)},
+    {label: words.avgPerDay, value: signed(input.days > 0 ? spending.spent / input.days : 0)},
   ];
   if (received > 0) {
     stats.push({label: words.received, value: format.money(received)});
-    stats.push({label: words.kept, value: format.money(keptOf(received, spending.spent))});
+    stats.push({label: words.kept, value: amountOrMinus(format.money, keptOf(received, spending.spent))});
   }
   blocks.push({type: 'stats', items: stats});
   if (spending.refunded > 0) {
     blocks.push({type: 'text', text: words.refundedLine(format.money(spending.refunded))});
   }
-  if (input.budget !== null && input.budget > 0) {
-    const left = fromMoneyUnits(toMoneyUnits(input.budget) - toMoneyUnits(spending.spent));
+  const {budget} = input;
+  if (budget !== null && budget.amount > 0) {
+    // The screen's meter, word for word: what is free once the bills still due are held back.
     blocks.push({
       type: 'text',
-      text:
-        left >= 0
-          ? words.budgetLeftLine(format.money(input.budget), format.money(left))
-          : words.budgetOverLine(format.money(input.budget), format.money(-left)),
+      text: budget.exceeded
+        ? words.budgetOverLine(format.money(budget.amount), format.money(budget.over))
+        : words.budgetLeftLine(format.money(budget.amount), format.money(budget.free)),
     });
+    if (!budget.exceeded && budget.billsStillDue > 0) {
+      blocks.push({type: 'text', text: words.budgetBillsLine(format.money(budget.billsStillDue))});
+    }
   }
 
   const categories = byCategory(expenses, refunds, nameOf);
   if (categories.length > 0) {
     const largest = Math.max(...categories.map(category => category.amount), 0);
+    const base = shareBase(categories.map(category => category.amount));
     blocks.push({type: 'heading', text: words.byCategory});
     blocks.push({
       type: 'bars',
@@ -157,10 +182,10 @@ export const spendingReportDoc = (input: SpendingReportInput, words: ReportWords
       ],
       rows: categories.map(category => [
         category.name,
-        format.money(category.amount),
-        category.amount > 0 ? percentOf(category.amount, spending.spent) : '',
+        signed(category.amount),
+        shareText(category.amount, base, words, format),
       ]),
-      total: [words.total, format.money(spending.spent), ''],
+      total: [words.total, signed(spending.spent), ''],
     });
   }
 
@@ -186,9 +211,9 @@ export const spendingReportDoc = (input: SpendingReportInput, words: ReportWords
         format.day(row.date),
         sign === 1 ? row.title : words.refundOf(row.title),
         nameOf(row),
-        format.money(sign * row.amount),
+        signed(sign * row.amount),
       ]),
-      total: [words.total, '', '', format.money(spending.spent)],
+      total: [words.total, '', '', signed(spending.spent)],
     });
   }
 
@@ -219,13 +244,14 @@ export const trendsReportDoc = (input: TrendsReportInput, words: ReportWords, fo
     fromMoneyUnits(points.reduce((total, point) => total + toMoneyUnits(pick(point)), 0));
   const spent = sum(point => point.spent);
   const received = sum(point => point.received);
+  const signed = (amount: number): string => amountOrMinus(format.money, amount);
   const blocks: ReportBlock[] = [
     {
       type: 'stats',
       items: [
-        {label: words.spent, value: format.money(spent)},
+        {label: words.spent, value: signed(spent)},
         {label: words.received, value: format.money(received)},
-        {label: words.kept, value: format.money(keptOf(received, spent))},
+        {label: words.kept, value: amountOrMinus(format.money, keptOf(received, spent))},
       ],
     },
   ];
@@ -236,7 +262,7 @@ export const trendsReportDoc = (input: TrendsReportInput, words: ReportWords, fo
     type: 'bars',
     rows: input.months.map(({label, point}) => ({
       label,
-      value: format.money(point.spent),
+      value: signed(point.spent),
       fraction: largest > 0 ? Math.max(point.spent, 0) / largest : 0,
     })),
   });
@@ -250,11 +276,11 @@ export const trendsReportDoc = (input: TrendsReportInput, words: ReportWords, fo
     ],
     rows: input.months.map(({label, point}) => [
       label,
-      format.money(point.spent),
+      signed(point.spent),
       format.money(point.received),
-      format.money(point.kept),
+      signed(point.kept),
     ]),
-    total: [words.total, format.money(spent), format.money(received), format.money(keptOf(received, spent))],
+    total: [words.total, signed(spent), format.money(received), signed(keptOf(received, spent))],
   });
 
   if (input.insights.length > 0) {
@@ -275,6 +301,7 @@ export const trendsReportDoc = (input: TrendsReportInput, words: ReportWords, fo
     .filter(row => row.total !== 0)
     .sort((a, b) => b.total - a.total || a.name.localeCompare(b.name));
   if (rows.length > 0) {
+    const base = shareBase(rows.map(row => row.total));
     blocks.push({type: 'heading', text: words.byCategory});
     blocks.push({
       type: 'table',
@@ -283,8 +310,8 @@ export const trendsReportDoc = (input: TrendsReportInput, words: ReportWords, fo
         {title: words.amount, align: 'end', weight: 3},
         {title: words.share, align: 'end', weight: 2},
       ],
-      rows: rows.map(row => [row.name, format.money(row.total), row.total > 0 ? percentOf(row.total, spent) : '']),
-      total: [words.total, format.money(spent), ''],
+      rows: rows.map(row => [row.name, signed(row.total), shareText(row.total, base, words, format)]),
+      total: [words.total, signed(spent), ''],
     });
   }
 

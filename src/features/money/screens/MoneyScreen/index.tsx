@@ -1,100 +1,148 @@
-import {ScrollView, View} from 'react-native';
-import {AddFab} from '../../../../ui/atoms/AddFab';
-import React, {useCallback, useState} from 'react';
+import {ScrollView, TouchableOpacity, View} from 'react-native';
+import React, {useCallback, useMemo} from 'react';
 import {useTranslation} from 'react-i18next';
-import {HeaderContainer} from '../../../../ui/molecules/HeaderContainer';
-import {navigate} from '../../../../platform/navigationUtils';
-import {useMoney} from './useMoney';
-import {ReceivedSection} from '../../components/ReceivedSection';
-import {HeldAccounts} from '../../components/HeldAccounts';
-import {SegmentedTabs} from '../../../../ui/atoms/SegmentedTabs';
-import {useProFeature} from '../../../../ui/hooks/useProFeature';
-import {CLASS_ICON, CLASS_LABEL, CLASS_MEANING} from '../../../../ui/accountWords';
-import {useDialog} from '../../../../ui/context/DialogContext';
-import {SheetManager} from 'react-native-actions-sheet';
-import {formatMonthLabel} from '../../../../platform/dateFormat';
-import {logRejection} from '../../../../platform/errorLog';
+import {AddFab} from '../../../../ui/atoms/AddFab';
+import {Amount} from '../../../../ui/atoms/Amount';
+import {Icon} from '../../../../ui/atoms/Icons';
+import {PrimaryText} from '../../../../ui/atoms/PrimaryText';
 import {PrimaryView} from '../../../../ui/atoms/PrimaryView';
 import {DataErrorBanner} from '../../../../ui/atoms/DataErrorBanner';
+import {HeaderContainer} from '../../../../ui/molecules/HeaderContainer';
+import {AccountHeadingList, type AccountHeading} from '../../../../ui/molecules/AccountHeadingList';
+import {isListed} from '../../../../ui/molecules/AccountSections';
+import {useThemeColors} from '../../../../ui/hooks/useThemeColors';
+import {useFormatAmount} from '../../../../ui/hooks/useFormatAmount';
+import {useNetWorth} from '../../../../ui/hooks/useNetWorth';
+import {usePricedReadings} from '../../../../ui/hooks/usePricedReadings';
+import {useAccountRowActions} from '../../../../ui/hooks/useAccountRowActions';
+import {formatBalance, headingOf, pricedSentence} from '../../../../ui/accountWords';
+import {displayAccountName} from '../../../../i18n/displayNames';
+import {formatDisplayDate} from '../../../../platform/dateFormat';
+import {navigate} from '../../../../platform/navigationUtils';
+import {logRejection} from '../../../../platform/errorLog';
+import {accountKindKey, isPricedType, sideOfType} from '../../../../domain/accounts';
+import {fromMoneyUnits, toMoneyUnits} from '../../../../domain/money';
+import {partsOf} from '../../../../domain/positions';
+import {formatDate} from '../../../../domain/dates';
+import type {AccountBalance} from '../../../../data/services/netWorthService';
 import {gs} from '../../../../ui/globalStyles';
-import {useIncomeCategories} from '../../../../ui/hooks/useIncomeCategories';
-import {useOpenEntry} from '../../../../ui/hooks/useOpenEntry';
 
 /** Thunk domains the Money tab loads from. */
-const MONEY_DOMAINS = ['user', 'income'];
+const MONEY_DOMAINS = ['user'];
 
-type MoneyView = 'accounts' | 'in';
-const HELD_CLASSES = ['spend', 'save'] as const;
+const unitsOf = (accounts: readonly AccountBalance[]): number[] => accounts.map(a => toMoneyUnits(a.balance));
+const sumOf = (accounts: readonly AccountBalance[]): number =>
+  fromMoneyUnits(unitsOf(accounts).reduce((sum, units) => sum + units, 0));
 
 /**
- * The Money tab: what is held (approved A2; round two item 4). One screen
- * has one time frame, so the tab has two views. For everyone, Money in: what
- * came in during a month and what was kept, exactly the free app's tab. With
- * Pro, a second view beside it and shown first, Accounts: what is in hand
- * now, the accounts to spend from and the money put away, and net worth as a
- * foot line. Without Pro there is no control and no Accounts view (L8). The
- * plus adds what the view lists: an account (it asks which kind), or money in.
+ * The Money tab (Pro; board a-money): what is held, today. Held with its two
+ * parts (thesis S5) and the day each priced account was last counted (S7),
+ * the way into Net worth, then every held account under the owner's own
+ * headings, each heading with its subtotal. Rows add up to their heading,
+ * headings to Held. A closed account is listed while it still holds
+ * something (isListed). Tap opens an account; swipe right edits it, left
+ * deletes it (asks first). The plus adds a held account.
  */
 export const MoneyScreen = () => {
-  const {
-    colors,
-    month,
-    availableYears,
-    period,
-    previousPeriod,
-    incomes,
-    incomeCategories,
-    received,
-    kept,
-    canCopyLastMonth,
-    copyLastMonth,
-  } = useMoney();
-  // Without Pro every money-in row is drawn under one category (src/pro/projection.ts).
-  const incomeView = useIncomeCategories();
   const {t} = useTranslation();
-  // An entry a recurring rule made asks "this one or the rule?" first (Pro, P9).
-  const {openIncome, showsRepeat} = useOpenEntry();
-  const {showAlert} = useDialog();
-  const {yearMonth} = month;
-  const accountsOn = useProFeature('accounts');
-  const [picked, setPicked] = useState<MoneyView>('accounts');
-  const view: MoneyView = accountsOn ? picked : 'in';
+  const colors = useThemeColors();
+  const formatAmount = useFormatAmount();
+  const {worth, failed} = useNetWorth(true);
+  const entriesSince = usePricedReadings(worth?.accounts);
+  const actions = useAccountRowActions();
+  const today = formatDate(undefined);
+  const dayMonth = useCallback((day: string) => formatDisplayDate(day, 'dayMonth'), []);
 
-  const addAccount = useCallback(() => {
-    void SheetManager.show('add-choice-sheet', {
-      payload: {
-        title: t('money.addToMoney'),
-        choices: HELD_CLASSES.map(accountClass => ({
-          name: accountClass,
-          icon: CLASS_ICON[accountClass],
-          label: t(CLASS_LABEL[accountClass]),
-          hint: t(CLASS_MEANING[accountClass]),
-          onPress: () => navigate('AccountFormScreen', {accountClass}),
-        })),
-      },
+  const held = useMemo(() => (worth?.accounts ?? []).filter(a => sideOfType(a.type) === 'held'), [worth]);
+  const listed = useMemo(() => held.filter(isListed), [held]);
+  const total = sumOf(held);
+  const parts = partsOf(unitsOf(held));
+
+  const partsLine =
+    parts.below === 0
+      ? t('accounts.nothingBelowZero')
+      : parts.above === 0
+        ? t('accounts.nothingAboveZero')
+        : t('accounts.partsLine', {
+            above: formatAmount(fromMoneyUnits(parts.above)),
+            below: formatBalance(formatAmount, fromMoneyUnits(parts.below)),
+          });
+  const pricedLine = pricedSentence(
+    listed
+      .filter(a => isPricedType(a.type))
+      .map(a => ({
+        name: displayAccountName(a.name, t),
+        anchorDate: a.anchorDate,
+        entriesSince: entriesSince.get(a.accountId) ?? false,
+      })),
+    'short',
+    t,
+    dayMonth,
+  );
+
+  const subtitleOf = useCallback(
+    (account: AccountBalance): string => {
+      if (!account.active) {
+        return t('accounts.closed');
+      }
+      if (account.anchorDate === null) {
+        return t('accounts.neverChecked');
+      }
+      const date = dayMonth(account.anchorDate);
+      if (!isPricedType(account.type)) {
+        return t('accounts.checkedOn', {date});
+      }
+      return entriesSince.get(account.accountId)
+        ? t('accounts.checkedEntriesSince', {date})
+        : t('accounts.checkedNoEntriesSince', {date});
+    },
+    [t, dayMonth, entriesSince],
+  );
+
+  const headings = useMemo((): AccountHeading[] => {
+    // One heading per word whatever its case ("Savings", "savings"), as on Debts and in the form: the first spelling shown.
+    const byKey = new Map<string, {label: string; accounts: AccountBalance[]}>();
+    for (const account of listed) {
+      const label = headingOf(account, t);
+      const key = accountKindKey(label);
+      const group = byKey.get(key);
+      if (group) {
+        group.accounts.push(account);
+      } else {
+        byKey.set(key, {label, accounts: [account]});
+      }
+    }
+    return [...byKey.values()].map(({label, accounts}) => {
+      const subtotal = sumOf(accounts);
+      return {
+        key: label,
+        label,
+        subtotal: formatBalance(formatAmount, subtotal),
+        subtotalColor: subtotal < 0 ? colors.accentRed : undefined,
+        rows: accounts.map(account => {
+          const name = displayAccountName(account.name, t);
+          return {
+            key: account.accountId,
+            icon: account.icon,
+            iconColor: account.color || undefined,
+            title: name,
+            subtitle: subtitleOf(account),
+            amount: formatBalance(formatAmount, account.balance),
+            amountColor: account.balance < 0 ? colors.accentRed : undefined,
+            onPress: () => navigate('AccountScreen', {accountId: account.accountId}),
+            onEdit: () => actions.edit(account),
+            onDelete: () => logRejection(actions.remove(account)),
+            editLabel: t('accounts.editTitle'),
+            deleteLabel: t('common.delete'),
+            testID: `account-${account.accountId}`,
+          };
+        }),
+      };
     });
-  }, [t]);
+  }, [listed, t, formatAmount, colors, subtitleOf, actions]);
 
-  const handleCopy = useCallback(() => {
-    logRejection(
-      copyLastMonth().then(async ok => {
-        if (!ok) {
-          await showAlert({type: 'error', message: t('money.copyFailed')});
-        }
-      }),
-    );
-  }, [copyLastMonth, showAlert, t]);
-
-  const openMonthPicker = useCallback(() => {
-    void SheetManager.show('month-year-picker-sheet', {
-      payload: {
-        selectedMonth: month.selectedMonthIndex,
-        selectedYear: month.selectedYear,
-        availableYears,
-        onSelect: month.handleMonthYearSelect,
-      },
-    });
-  }, [month.selectedMonthIndex, month.selectedYear, month.handleMonthYearSelect, availableYears]);
+  const heldFigure = formatBalance(formatAmount, total);
+  const netWorth = worth ? formatBalance(formatAmount, worth.total) : '';
 
   return (
     <PrimaryView colors={colors} useBottomPadding={false} useSidePadding={false}>
@@ -102,56 +150,66 @@ export const MoneyScreen = () => {
         <HeaderContainer headerText={t('money.title')} />
       </View>
       <View style={gs.px16}>
-        <DataErrorBanner domains={MONEY_DOMAINS} />
+        <DataErrorBanner domains={MONEY_DOMAINS} failed={failed} />
       </View>
-      {accountsOn ? (
-        <View style={[gs.px16, gs.mb15]}>
-          <SegmentedTabs<MoneyView>
-            tabs={[
-              {key: 'accounts', label: t('money.viewAccounts')},
-              {key: 'in', label: t('money.received')},
-            ]}
-            value={view}
-            onChange={setPicked}
-            colors={colors}
-          />
-        </View>
-      ) : null}
       <ScrollView contentContainerStyle={[gs.px16, gs.pb100]} showsVerticalScrollIndicator={false}>
-        {view === 'accounts' ? (
-          <HeldAccounts />
-        ) : (
-          <ReceivedSection
-            colors={colors}
-            monthLabel={formatMonthLabel(period)}
-            canGoForward={month.canGoForward}
-            onShiftMonth={month.shiftMonth}
-            onOpenMonthPicker={openMonthPicker}
-            incomes={incomes}
-            categories={incomeCategories}
-            oneCategory={incomeView.oneCategory}
-            received={received}
-            kept={kept}
-            copyFromMonth={canCopyLastMonth ? formatMonthLabel(previousPeriod, 'monthYear') : null}
-            onCopyLastMonth={handleCopy}
-            showRepeat={showsRepeat}
-            onOpen={incomeId => {
-              const income = incomes.find(row => row.id === incomeId);
-              void openIncome({id: incomeId, recurringId: income?.recurringId});
-            }}
-          />
-        )}
+        {worth ? (
+          <>
+            <View
+              accessible
+              accessibilityLabel={[t('accounts.heldToday', {date: dayMonth(today)}), heldFigure, partsLine, pricedLine]
+                .filter(Boolean)
+                .join(', ')}
+              testID="money-held"
+              style={[gs.rounded12, gs.px14, gs.py12, {backgroundColor: colors.containerColor}]}>
+              <PrimaryText size={11} color={colors.secondaryText}>
+                {t('accounts.heldToday', {date: dayMonth(today)})}
+              </PrimaryText>
+              <Amount size={20} weight="bold" color={total < 0 ? colors.accentRed : colors.primaryText}>
+                {heldFigure}
+              </Amount>
+              <PrimaryText size={11} color={colors.secondaryText} style={gs.mt4}>
+                {partsLine}
+              </PrimaryText>
+              {pricedLine ? (
+                <PrimaryText size={11} color={colors.secondaryText}>
+                  {pricedLine}
+                </PrimaryText>
+              ) : null}
+            </View>
+            <TouchableOpacity
+              onPress={() => navigate('NetWorthScreen')}
+              activeOpacity={0.7}
+              accessibilityRole="button"
+              accessibilityLabel={t('common.fieldValue', {field: t('accounts.netWorthTitle'), value: netWorth})}
+              testID="net-worth-line"
+              style={[
+                gs.rowCenter,
+                gs.rounded12,
+                gs.px14,
+                gs.mt6,
+                gs.h45,
+                gs.gap10,
+                {backgroundColor: colors.containerColor},
+              ]}>
+              <PrimaryText size={13} weight="medium" style={gs.flex1}>
+                {t('accounts.netWorthTitle')}
+              </PrimaryText>
+              <Amount size={14} weight="semibold" color={worth.total < 0 ? colors.accentRed : colors.primaryText}>
+                {netWorth}
+              </Amount>
+              <Icon name="chevron-right" size={16} color={colors.secondaryText} />
+            </TouchableOpacity>
+            <AccountHeadingList headings={headings} />
+          </>
+        ) : null}
       </ScrollView>
-      {view === 'accounts' ? (
-        <AddFab kind="account" onPress={addAccount} label={t('accounts.add')} colors={colors} />
-      ) : (
-        <AddFab
-          kind="income"
-          onPress={() => navigate('AddIncomeScreen', {yearMonth})}
-          label={t('money.addIncome')}
-          colors={colors}
-        />
-      )}
+      <AddFab
+        kind="account"
+        onPress={() => navigate('AccountFormScreen', {side: 'held'})}
+        label={t('accounts.add')}
+        colors={colors}
+      />
     </PrimaryView>
   );
 };

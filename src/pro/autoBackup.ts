@@ -39,8 +39,11 @@ import type {Entitlement} from './schema';
  * stands at that moment. Nothing was scheduled, so nothing needs cancelling.
  */
 
-/** Every table a backup holds: a write to any of them makes the next backup due. */
-const BACKED_UP_TABLES: readonly WatchedTable[] = [
+/**
+ * Every table a backup holds: a write to any of them makes the next backup due.
+ * @internal Exported for the test that pins it to the model registry.
+ */
+export const BACKED_UP_TABLES: readonly WatchedTable[] = [
   'expenses',
   'refunds',
   'incomes',

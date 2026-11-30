@@ -132,3 +132,17 @@ it('Pro arriving adds the screen at once', async () => {
   await act(async () => setEntitlement({state: 'lifetime'}));
   expect(routeNames()).toContain('FakeProScreen');
 });
+
+// Round three, the thesis: Money lists what you hold, and only Pro has accounts.
+const tabNames = (): readonly string[] => navigation.getRootState()?.routes[0]?.state?.routeNames ?? [];
+
+it('without Pro there are four tabs and no Money tab', async () => {
+  await mount();
+  expect(tabNames()).toEqual(['HomeScreen', 'ReportsScreen', 'DebtsScreen', 'CategoryScreen']);
+});
+
+it('with Pro the Money tab sits between Reports and Debts', async () => {
+  await act(async () => setEntitlement({state: 'lifetime'}));
+  await mount();
+  expect(tabNames()).toEqual(['HomeScreen', 'ReportsScreen', 'MoneyScreen', 'DebtsScreen', 'CategoryScreen']);
+});

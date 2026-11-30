@@ -2,7 +2,7 @@ import {useCallback, useRef, useState} from 'react';
 import {useTranslation} from 'react-i18next';
 import {nativeBilling, type Billing} from '../../pro/billing';
 import {isPro} from '../../pro/entitlement';
-import {getStoreStatus, restoreEntitlement} from '../../pro/entitlementStore';
+import {restoreAndSay, restoreFoundNothing} from '../../pro/entitlementStore';
 import {useDialog} from '../context/DialogContext';
 
 /**
@@ -25,8 +25,9 @@ export const useProActions = (billing: Billing = nativeBilling) => {
     inFlight.current = true;
     setRestoring(true);
     try {
-      const entitlement = await restoreEntitlement(billing);
-      const answered = getStoreStatus().lastAnswer?.kind === 'known';
+      // This restore's own answer: a refresh landing meanwhile must not change the words (M5).
+      const {entitlement, answer} = await restoreAndSay(billing);
+      const answered = restoreFoundNothing(answer);
       if (isPro(entitlement.state)) {
         await showAlert({type: 'success', message: t('pro.restored')});
       } else if (entitlement.state === 'pending') {

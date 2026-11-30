@@ -213,4 +213,27 @@ describe('publishing schedule', () => {
       stop();
     }
   });
+
+  it('Pro ending (or starting) republishes at once: bills and the Pro month must not stay on the widget (M11)', async () => {
+    setEntitlement({state: 'lifetime'});
+    const userId = await services.createUser('Ravi', '');
+    await services.createCurrency('INR', '₹', 'Indian Rupee', userId);
+    mockWriteSnapshot.mockClear();
+    const stop = startWidgetPublisher();
+    try {
+      markTimeToInteractive();
+      await settle(1000);
+      expect(mockWriteSnapshot).toHaveBeenCalledTimes(1);
+      // No data changes: only who is paying.
+      setEntitlement({state: 'expired'});
+      await settle(1000);
+      expect(mockWriteSnapshot).toHaveBeenCalledTimes(2);
+      setEntitlement({state: 'subscribed'});
+      await settle(1000);
+      expect(mockWriteSnapshot).toHaveBeenCalledTimes(3);
+    } finally {
+      stop();
+      setEntitlement({state: 'none'});
+    }
+  });
 });

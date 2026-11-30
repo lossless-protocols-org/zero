@@ -33,21 +33,26 @@ const sumsInJs = async (
   const own = [Q.where('user_id', userId), Q.where('account_id', accountId), ...range];
   const signed = (rows: readonly AmountRow[], sign: 1 | -1) =>
     rows.map(row => ({day: row.date.slice(0, 10), units: sign * toMoneyUnits(row.amount)}));
-  const [expenses, refunds, incomes, sent, received, debts] = await Promise.all([
+  const [expenses, refunds, incomes, sent, received, debts, defaults] = await Promise.all([
     rowsOf<AmountRow>('expenses', ...own),
     rowsOf<AmountRow>('refunds', ...own),
     rowsOf<AmountRow>('incomes', ...own),
     rowsOf<AmountRow>('transfers', Q.where('user_id', userId), Q.where('from_account_id', accountId), ...range),
     rowsOf<AmountRow>('transfers', Q.where('user_id', userId), Q.where('to_account_id', accountId), ...range),
-    rowsOf<DebtAmountRow>('debts', ...own),
+    rowsOf<DebtAmountRow & {account_id: string | null}>('debts', Q.where('user_id', userId), ...range),
+    rowsOf<{id: string}>('accounts', Q.where('user_id', userId), Q.where('is_default', true)),
   ]);
+  // Every write and the v6 upgrade store a debt's account (H1). A row with none (damaged or
+  // foreign data) is read against the default, as the SQL does, so nothing fails on it.
+  const isDefault = defaults.some(row => row.id === accountId);
+  const ownDebts = debts.filter(row => (row.account_id ? row.account_id === accountId : isDefault));
   const rows = [
     ...signed(expenses, -1),
     ...signed(refunds, 1),
     ...signed(incomes, 1),
     ...signed(sent, -1),
     ...signed(received, 1),
-    ...debts.map(row => ({
+    ...ownDebts.map(row => ({
       day: row.date.slice(0, 10),
       units: (isBorrowType(row.type) ? 1 : -1) * toMoneyUnits(row.amount),
     })),

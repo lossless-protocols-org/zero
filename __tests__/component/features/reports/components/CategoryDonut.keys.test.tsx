@@ -35,7 +35,7 @@ it('keeps a translated seed name and a same-named user category apart', async ()
   expect(texts()).toEqual(['Comida', '12', '71%', 'Comida', '5', '29%']);
 });
 
-it('nets refunds per category: a category refunded past its spending gets no wedge and a "back" line', async () => {
+it('nets refunds per category: a category refunded past its spending gets no wedge and its total as it is (G16)', async () => {
   // Signed spend rows: refunds are negative under their expense's category.
   const transactions: Transactions = [
     {amount: 3000, category: {id: 'shop', name: 'Shopping', color: '#333333', icon: 'bag'}},
@@ -46,7 +46,8 @@ it('nets refunds per category: a category refunded past its spending gets no wed
   ];
   await renderWithTheme(<CategoryDonut transactions={transactions} categoryBudgets={{}} yearMonth="2026-11" />);
   // Two wedges: Shopping nets to 1800 and the food cents add up exactly (no
-  // 0.30000000000000004); Coats, refunded past its spending, is only a "back" line.
+  // 0.30000000000000004); Coats, refunded past its spending, is a row below zero with no share,
+  // so the rows add up to the period's Spent. A share under one percent reads "<1%".
   // Seeded names show through their copy keys (Food has a translation set above).
   expect(texts()).toEqual([
     'defaultCategories.shopping',
@@ -54,7 +55,9 @@ it('nets refunds per category: a category refunded past its spending gets no wed
     '100%',
     'Comida',
     '0.3',
-    '0%',
-    'reports.categoryBack',
+    'reports.underOnePercent',
+    'Coats',
+    '−500',
+    '–',
   ]);
 });

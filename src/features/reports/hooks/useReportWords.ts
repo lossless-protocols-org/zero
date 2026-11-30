@@ -2,6 +2,7 @@ import {useMemo} from 'react';
 import {I18nManager} from 'react-native';
 import {useTranslation} from 'react-i18next';
 import {formatDisplayDate} from '../../../platform/dateFormat';
+import {formatPercent} from '../../../platform/numberFormat';
 import {useFormatAmount} from '../../../ui/hooks/useFormatAmount';
 import type {ReportWords} from '../reportDocs';
 
@@ -26,6 +27,8 @@ export const useReportWords = () => {
       avgPerDay: t('reports.avgPerDay'),
       budgetLeftLine: (budget, amount) => t('reports.pdfBudgetLeftLine', {budget, amount}),
       budgetOverLine: (budget, amount) => t('reports.pdfBudgetOverLine', {budget, amount}),
+      budgetBillsLine: amount => t('reports.pdfBudgetBillsLine', {amount}),
+      underOnePercent: t('reports.underOnePercent', {percent: formatPercent(1)}),
       byCategory: t('reports.pdfByCategory'),
       category: t('reports.pdfCategory'),
       amount: t('reports.pdfAmount'),
@@ -41,6 +44,9 @@ export const useReportWords = () => {
       month: t('reports.pdfMonth'),
       whatStoodOut: t('reports.pdfWhatStoodOut'),
     };
-    return {words, format: {money, day: (date: string) => formatDisplayDate(date, 'dayMonth')}};
+    return {
+      words,
+      format: {money, day: (date: string) => formatDisplayDate(date, 'dayMonth'), percent: formatPercent},
+    };
   }, [t, money]);
 };

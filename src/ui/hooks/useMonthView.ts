@@ -5,7 +5,7 @@ import {fetchIncomesByMonth, selectReceived} from '../../store/slices/incomeData
 import {fetchBudgetsByMonth, selectCurrentBudget} from '../../store/slices/budgetDataSlice';
 import {selectUserId} from '../../store/slices/userIdSlice';
 import {formatDate} from '../../domain/dates';
-import {dayNumberIn, daysIn, periodFor} from '../../domain/period';
+import {dayNumberIn, daysIn, daysSoFarIn, periodFor} from '../../domain/period';
 import {budgetStatus} from '../../domain/budgetMath';
 import {useCommitments} from './useCommitments';
 import {useProFeature} from './useProFeature';
@@ -109,6 +109,8 @@ export const useMonthView = () => {
       year: selectedYear,
       yearMonth,
       days,
+      /** The days the daily average divides by: so far in the month under way, else all (REP-1). */
+      daysSoFar: daysSoFarIn(period, today),
       isCurrent: isCurrentMonth,
       canGoForward: nav.canGoForward,
       availableYears,
@@ -123,6 +125,7 @@ export const useMonthView = () => {
       yearMonth,
       period,
       days,
+      today,
       isCurrentMonth,
       nav.canGoForward,
       availableYears,

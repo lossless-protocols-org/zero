@@ -7,9 +7,7 @@ import {PieChartLabels} from './PieChartLabels';
 import {useThemeColors} from '../../../ui/hooks/useThemeColors';
 import {useFormatAmount} from '../../../ui/hooks/useFormatAmount';
 import {navigate} from '../../../platform/navigationUtils';
-import {Amount} from '../../../ui/atoms/Amount';
 import {fromMoneyUnits, toMoneyUnits} from '../../../domain/money';
-import {gs} from '../../../ui/globalStyles';
 import type {CategoryRef} from '../../../domain/types';
 
 /** Slice key for expenses whose category row is missing. */
@@ -25,12 +23,24 @@ interface CategoryDonutProps {
    */
   transactions: ReadonlyArray<{amount: number; category?: CategoryRef}>;
   categoryBudgets: Readonly<Record<string, {amount: number}>>;
-  /** YYYY-MM, for the category drill-down. Without it (a picked range, P11) a category does not open. */
+  /** YYYY-MM, for the category drill-down of a month. */
   yearMonth?: string;
+  /** Opens a category's rows for other days (a picked range). Takes over from `yearMonth`. */
+  onOpenCategory?: (categoryId: string) => void;
 }
 
-/** Spend per category as a donut with a legend; slices can be hidden and opened. */
-export const CategoryDonut: React.FC<CategoryDonutProps> = ({transactions, categoryBudgets, yearMonth}) => {
+/**
+ * Spend per category as a donut with a legend; slices can be hidden and opened.
+ * Every category with a total is a row, so the rows add up to the period's
+ * Spent. A category whose refunds outweigh its spending has a total below
+ * zero (thesis §19 G16): it is listed as it is, with no wedge.
+ */
+export const CategoryDonut: React.FC<CategoryDonutProps> = ({
+  transactions,
+  categoryBudgets,
+  yearMonth,
+  onOpenCategory,
+}) => {
   const {t} = useTranslation();
   const colors = useThemeColors();
   const formatAmount = useFormatAmount();
@@ -54,7 +64,7 @@ export const CategoryDonut: React.FC<CategoryDonutProps> = ({transactions, categ
     setActiveSlice(current => (current === key ? null : current));
   }, []);
 
-  const donutData = useMemo(() => {
+  const pieChartData = useMemo(() => {
     const categoryMap = new Map<string, {name: string; color: string; id?: string; icon?: string; amount: number}>();
 
     transactions.forEach(({amount, category}) => {
@@ -78,39 +88,35 @@ export const CategoryDonut: React.FC<CategoryDonutProps> = ({transactions, categ
       }
     });
 
-    // A category whose refunds cover its spending has no wedge; it is listed as "back" below (R2).
-    const entries = Array.from(categoryMap.entries());
-    return {
-      slices: entries
-        .filter(([, item]) => item.amount > 0)
-        .map(([key, item]) => ({
-          key,
-          label: item.name,
-          value: item.amount,
-          color: item.color,
-          categoryId: item.id,
-          categoryIcon: item.icon,
-        })),
-      back: entries
-        .filter(([, item]) => item.amount < 0)
-        .map(([key, item]) => ({key, name: item.name, amount: -item.amount})),
-    };
+    // A category whose refunds outweigh its spending has no wedge; its row shows the total as it is.
+    return Array.from(categoryMap.entries())
+      .filter(([, item]) => item.amount !== 0)
+      .map(([key, item]) => ({
+        key,
+        label: item.name,
+        value: item.amount,
+        color: item.color,
+        categoryId: item.id,
+        categoryIcon: item.icon,
+      }));
   }, [transactions, t]);
-  const pieChartData = donutData.slices;
 
   const visibleSlices = useMemo(
-    () => pieChartData.filter(slice => !excludedKeys.has(slice.key)),
+    () => pieChartData.filter(slice => slice.value > 0 && !excludedKeys.has(slice.key)),
     [pieChartData, excludedKeys],
   );
 
   const handleCategoryPress = useCallback(
     (categoryId: string) => {
-      if (yearMonth !== undefined) {
+      if (onOpenCategory) {
+        onOpenCategory(categoryId);
+      } else if (yearMonth !== undefined) {
         navigate('CategoryTransactionScreen', {categoryId, yearMonth});
       }
     },
-    [yearMonth],
+    [yearMonth, onOpenCategory],
   );
+  const opens = onOpenCategory !== undefined || yearMonth !== undefined;
 
   return (
     <View>
@@ -128,13 +134,8 @@ export const CategoryDonut: React.FC<CategoryDonutProps> = ({transactions, categ
         excludedKeys={excludedKeys}
         onToggleExclude={toggleExcluded}
         categoryBudgets={categoryBudgets}
-        onCategoryPress={yearMonth === undefined ? undefined : handleCategoryPress}
+        onCategoryPress={opens ? handleCategoryPress : undefined}
       />
-      {donutData.back.map(item => (
-        <Amount weight="medium" key={item.key} size={12} color={colors.secondaryText} style={gs.mt6}>
-          {t('reports.categoryBack', {name: item.name, amount: formatAmount(item.amount)})}
-        </Amount>
-      ))}
     </View>
   );
 };

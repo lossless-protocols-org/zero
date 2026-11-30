@@ -24,14 +24,20 @@ export const useSharePdf = () => {
       }
       busy.current = true;
       setSharing(true);
+      let failed = false;
       try {
         await shareReportPdf(build(), name);
       } catch (error) {
         appendErrorLog(error, false);
-        await showAlert({type: 'error', message: t('reports.pdfFailed')});
+        failed = true;
       } finally {
+        // Free before the alert, never after it: an alert that cannot be shown (iOS, over a system
+        // sheet still closing) is never dismissed, and it held the button busy until a relaunch (IOS-6).
         busy.current = false;
         setSharing(false);
+      }
+      if (failed) {
+        await showAlert({type: 'error', message: t('reports.pdfFailed')});
       }
     },
     [showAlert, t],

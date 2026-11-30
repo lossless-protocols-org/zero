@@ -10,6 +10,7 @@ import type {ThemeColors} from '../../../ui/hooks/useThemeColors';
 import {useFormatAmount} from '../../../ui/hooks/useFormatAmount';
 import {hexToRgba} from '../../../ui/colorUtils';
 import {formatPercent} from '../../../platform/numberFormat';
+import {categoryShare, shareBase} from '../../../domain/categoryShare';
 import {gs} from '../../../ui/globalStyles';
 
 interface Label {
@@ -43,8 +44,10 @@ export const PieChartLabels: React.FC<PieChartLabelsProps> = React.memo(
     // Percentages are of what is SHOWN: hiding a category re-bases the rest,
     // which is the point of hiding it (the review asked to drop a dominant
     // slice to read the others).
+    // Only the wedges: a category below zero (refunds past its spending, thesis §19 G16) has none, and no share.
+    // One rule with the PDFs (domain/categoryShare, M10).
     const total = useMemo(
-      () => slices.reduce((sum, s) => (excludedKeys?.has(s.key) ? sum : sum + s.value), 0),
+      () => shareBase(slices.filter(s => !excludedKeys?.has(s.key)).map(s => s.value)),
       [slices, excludedKeys],
     );
     const sorted = useMemo(() => [...slices].sort((a, b) => b.value - a.value), [slices]);
@@ -64,7 +67,18 @@ export const PieChartLabels: React.FC<PieChartLabelsProps> = React.memo(
       <View style={gs.mt20}>
         {sorted.map(slice => {
           const excluded = excludedKeys?.has(slice.key) ?? false;
-          const pct = !excluded && total > 0 ? Math.round((slice.value / total) * 100) : 0;
+          const below = slice.value < 0;
+          const share = excluded ? null : categoryShare(slice.value, total);
+          // A share under one percent is "<1%" (board a-reports): never "0%", and never
+          // rounded up to "1%" (REP-2).
+          const pctText =
+            excluded || below
+              ? '–'
+              : share?.kind === 'underOne'
+                ? t('reports.underOnePercent', {percent: formatPercent(1)})
+                : formatPercent(share?.kind === 'percent' ? share.percent : 0);
+          // The total as it is: below zero it carries its sign.
+          const amountText = below ? `−${formatAmount(-slice.value)}` : formatAmount(slice.value);
           const isActive = activeKey === slice.key;
           const budget = slice.categoryId ? categoryBudgets?.[slice.categoryId] : undefined;
           const budgetRatio = budget ? slice.value / budget.amount : 0;
@@ -87,15 +101,15 @@ export const PieChartLabels: React.FC<PieChartLabelsProps> = React.memo(
                   {slice.label}
                 </PrimaryText>
                 <Amount size={13} weight="semibold" color={colors.primaryText}>
-                  {formatAmount(slice.value)}
+                  {amountText}
                 </Amount>
                 <View
                   style={[gs.px5, gs.py3, gs.rounded5, styles.pct, {backgroundColor: hexToRgba(slice.color, 0.125)}]}>
                   <PrimaryText size={11} weight="semibold" variant="number" color={slice.color}>
-                    {excluded ? '–' : formatPercent(pct)}
+                    {pctText}
                   </PrimaryText>
                 </View>
-                {onToggleExclude ? (
+                {onToggleExclude && !below ? (
                   <TouchableOpacity
                     onPress={() => onToggleExclude(slice.key)}
                     hitSlop={EYE_HIT_SLOP}
@@ -119,7 +133,7 @@ export const PieChartLabels: React.FC<PieChartLabelsProps> = React.memo(
                         gs.rounded4,
                         gs.h4,
                         {
-                          width: `${Math.min(budgetRatio * 100, 100)}%`,
+                          width: `${Math.max(0, Math.min(budgetRatio * 100, 100))}%`,
                           backgroundColor: overBudget ? colors.accentOrange : slice.color,
                         },
                       ]}
@@ -131,7 +145,7 @@ export const PieChartLabels: React.FC<PieChartLabelsProps> = React.memo(
                     color={overBudget ? colors.accentOrange : colors.secondaryText}
                     style={gs.mt3}>
                     {t('reports.categoryBudgetLine', {
-                      spent: formatAmount(slice.value),
+                      spent: amountText,
                       budget: formatAmount(budget.amount),
                     })}
                   </Amount>
@@ -155,18 +169,18 @@ export const PieChartLabels: React.FC<PieChartLabelsProps> = React.memo(
                 // a category from the chart (found on the iPhone, 2026-11-09).
                 accessibilityLabel={[
                   slice.label,
-                  formatAmount(slice.value),
-                  excluded ? '' : formatPercent(pct),
+                  amountText,
+                  excluded || below ? '' : pctText,
                   budget
                     ? t('reports.categoryBudgetLine', {
-                        spent: formatAmount(slice.value),
+                        spent: amountText,
                         budget: formatAmount(budget.amount),
                       })
                     : '',
                 ]
                   .filter(Boolean)
                   .join(', ')}
-                accessibilityActions={onToggleExclude ? [{name: 'toggle', label: toggleLabel}] : undefined}
+                accessibilityActions={onToggleExclude && !below ? [{name: 'toggle', label: toggleLabel}] : undefined}
                 onAccessibilityAction={event => {
                   if (event.nativeEvent.actionName === 'toggle') {
                     onToggleExclude?.(slice.key);

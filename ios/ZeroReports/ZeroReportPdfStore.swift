@@ -69,9 +69,15 @@ public final class ZeroReportPdfStore: NSObject {
       sheet.completionWithItemsHandler = { _, _, _, _ in settle(nil) }
       top.present(sheet, animated: true)
       // UIKit refuses to present over a screen that is itself mid-transition, and says nothing:
-      // without this the caller would wait for a sheet that never came.
-      if sheet.presentingViewController == nil {
-        settle("report: the share sheet could not be shown")
+      // without this the caller would wait for a sheet that never came. Asked once the
+      // presentation has had time to start, never in the same turn: on iOS 26 the sheet was on
+      // screen while `presentingViewController` still read nil right after `present`, so every
+      // share was reported as failed under an open sheet (iOS walk 2026-11-29, IOS-6). A sheet
+      // already closed by then has settled through its handler, and this does nothing.
+      DispatchQueue.main.asyncAfter(deadline: .now() + 1) {
+        if sheet.presentingViewController == nil && sheet.viewIfLoaded?.window == nil {
+          settle("report: the share sheet could not be shown")
+        }
       }
     }
   }

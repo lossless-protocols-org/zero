@@ -58,22 +58,28 @@ const show = async () => {
 };
 const styleOf = (testID: string) => StyleSheet.flatten(screen.getByTestId(testID).props['style']);
 
-it('opens on the last finished month: its money in, spent and kept above the chart', async () => {
+it('REP-3: opens on this month so far (board a-trends): its money in, spent and kept above the chart', async () => {
   await show();
-  // October: 5,000 came in, 1,900 went out.
-  expect(screen.getByRole('header', {name: 'Oct 2026'})).toBeTruthy();
-  expect(screen.getByLabelText('Money in, ₹5000')).toBeTruthy();
-  expect(screen.getByLabelText('Spent, ₹1900')).toBeTruthy();
-  expect(screen.getByLabelText('Kept, ₹3100')).toBeTruthy();
-  expect(screen.getByText('62% of money in')).toBeTruthy();
+  // November so far: nothing came in, 170 went out; kept below zero, with the minus sign (REP-4).
+  expect(screen.getByRole('header', {name: 'November 2026 so far'})).toBeTruthy();
+  expect(screen.getByLabelText('Money in, ₹0')).toBeTruthy();
+  expect(screen.getByLabelText('Spent, ₹170')).toBeTruthy();
+  expect(screen.getByLabelText('Kept, −₹170')).toBeTruthy();
   expect(columns().map(node => node.props['accessibilityState'])).toEqual([
     {selected: false},
     {selected: false},
     {selected: false},
     {selected: false},
-    {selected: true},
     {selected: false},
+    {selected: true},
   ]);
+  // October, the last finished month: 5,000 came in, 1,900 went out.
+  await fireEvent.press(screen.getByLabelText(/^October 2026: /));
+  expect(screen.getByRole('header', {name: 'October 2026'})).toBeTruthy();
+  expect(screen.getByLabelText('Money in, ₹5000')).toBeTruthy();
+  expect(screen.getByLabelText('Spent, ₹1900')).toBeTruthy();
+  expect(screen.getByLabelText('Kept, ₹3100')).toBeTruthy();
+  expect(screen.getByText('62% of money in')).toBeTruthy();
 });
 
 it('draws six months, each column saying its month and three figures; the newest says it is still running', async () => {
@@ -84,10 +90,15 @@ it('draws six months, each column saying its month and three figures; the newest
     'August 2026: money in ₹5000, spent ₹1000, kept ₹4000',
     'September 2026: money in ₹5000, spent ₹1000, kept ₹4000',
     'October 2026: money in ₹5000, spent ₹1900, kept ₹3100',
-    'November 2026 so far: money in ₹0, spent ₹170, kept ₹-170',
+    // REP-4: below zero with the minus sign (U+2212), never a hyphen.
+    'November 2026 so far: money in ₹0, spent ₹170, kept −₹170',
   ]);
-  expect(screen.getByText('your usual spending')).toBeTruthy();
-  expect(screen.getByText('Nov is still running')).toBeTruthy();
+  // One line under the chart, as drawn: the dashed line's words, then the running month.
+  expect(screen.getByText('your usual spending · Nov is still running')).toBeTruthy();
+  // What is not a figure of the record says so, once, at the end (thesis S3).
+  expect(
+    screen.getByText('Percentages, the usual line and the small bars are comparisons, not totals of your record.'),
+  ).toBeTruthy();
   // Three finished months have entries: nothing is said about needing more.
   expect(screen.queryByText(/^Trends need two finished months/)).toBeNull();
 });
@@ -107,18 +118,23 @@ it('a column is as tall as the money in, split into spent and kept; a month with
   expect(styleOf('trend-usual-line').bottom).toBeCloseTo(3 + (1300 / 5000) * TREND_CHART_HEIGHT);
 });
 
+it('under Kept: the value change and Unexplained of the month shown, with the gaps found (thesis S4, S6)', async () => {
+  await show();
+  expect(await screen.findByText('Value change ₹0 · Unexplained ₹0 (gaps found ₹0)')).toBeTruthy();
+});
+
 it('the figures follow the tapped column; the month still running says "so far" and shows kept below zero', async () => {
   await show();
   await fireEvent.press(screen.getByLabelText(/^September 2026: /));
-  expect(screen.getByRole('header', {name: 'Sep 2026'})).toBeTruthy();
+  expect(screen.getByRole('header', {name: 'September 2026'})).toBeTruthy();
   expect(screen.getByLabelText('Spent, ₹1000')).toBeTruthy();
   expect(screen.getByLabelText('Kept, ₹4000')).toBeTruthy();
   expect(screen.getByLabelText(/^September 2026: /).props['accessibilityState']).toEqual({selected: true});
 
   await fireEvent.press(screen.getByLabelText(/^November 2026 so far: /));
-  expect(screen.getByRole('header', {name: 'Nov 2026 so far'})).toBeTruthy();
+  expect(screen.getByRole('header', {name: 'November 2026 so far'})).toBeTruthy();
   expect(screen.getByLabelText('Money in, ₹0')).toBeTruthy();
-  expect(screen.getByLabelText('Kept, ₹-170')).toBeTruthy();
+  expect(screen.getByLabelText('Kept, −₹170')).toBeTruthy();
   // No money in: no share of it.
   expect(screen.queryByText(/% of money in$/)).toBeNull();
   // Five days are not set against a whole month: no category shows a change.
@@ -171,6 +187,7 @@ it('what stood out in the last finished month, as tiles: shares first, each a wh
 it('the categories of the months shown, with the selected month’s amount and its change', async () => {
   await show();
   expect(screen.getByRole('header', {name: 'Categories'})).toBeTruthy();
+  await fireEvent.press(screen.getByLabelText(/^October 2026: /));
   // October's food against September's 600; fuel was the same, and says no change.
   expect(screen.getByLabelText('Food, ₹1500, 150% more than Sep 2026')).toBeTruthy();
   expect(screen.getByLabelText('Fuel, ₹400')).toBeTruthy();
@@ -181,6 +198,8 @@ it('the categories of the months shown, with the selected month’s amount and i
 it('tapping a category shows it in the chart; tapping it again, or "All spending", brings all spending back', async () => {
   await show();
   expect(screen.queryByText('All spending')).toBeNull();
+  // October, the last finished month, is the one whose figures are shown.
+  await fireEvent.press(screen.getByLabelText(/^October 2026: /));
   await fireEvent.press(screen.getByLabelText(/^Fuel, /));
   expect(labels().slice(-4)).toEqual([
     'August 2026: ₹400',
@@ -251,7 +270,7 @@ it('with one finished month it draws what there is and says trends need two', as
   expect(screen.getByText('Trends need two finished months. Until then, this shows what there is.')).toBeTruthy();
   // No average is made up from one month.
   expect(screen.queryByTestId('trend-usual-line')).toBeNull();
-  expect(screen.queryByText('your usual spending')).toBeNull();
+  expect(screen.queryByText(/your usual spending/)).toBeNull();
   // No money in: October is its spending alone, the full height.
   expect(styleOf('trend-spent-2026-10').height).toBeCloseTo(TREND_CHART_HEIGHT);
   // What can be said of one month is still said.

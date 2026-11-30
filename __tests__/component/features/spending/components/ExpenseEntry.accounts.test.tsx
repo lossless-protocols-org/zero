@@ -85,7 +85,7 @@ const onlyExpenseAccount = async (): Promise<string | null> => {
 it('without Pro there is no account row, and the expense lands on the default account', async () => {
   await renderInApp(<ExpenseEntry />);
   await settle();
-  expect(screen.queryByText('accounts.rowLabel')).toBeNull();
+  expect(screen.queryByText('transaction.accountLabel')).toBeNull();
   expect(await addLunch()).toBe(2);
   expect(await onlyExpenseAccount()).toBe(defaultAccountId(userId));
 });
@@ -94,7 +94,7 @@ it('with Pro the row is there, filled in, and adding takes the same taps', async
   await act(async () => setEntitlement({state: 'lifetime'}));
   await renderInApp(<ExpenseEntry />);
   await settle();
-  expect(screen.getByText('accounts.rowLabel')).toBeTruthy();
+  expect(screen.getByText('transaction.accountLabel')).toBeTruthy();
   expect(screen.getByText('accounts.cash')).toBeTruthy(); // the default, translated
   expect(await addLunch()).toBe(2);
   expect(await onlyExpenseAccount()).toBe(defaultAccountId(userId));
@@ -108,7 +108,7 @@ it('with Pro, picking another account is a deliberate tap and the expense goes t
   });
   await renderInApp(<ExpenseEntry />);
   await settle();
-  await fireEvent.press(screen.getByText('accounts.rowLabel'));
+  await fireEvent.press(screen.getByText('transaction.accountLabel'));
   expect(screen.getByText('HDFC')).toBeTruthy();
   await addLunch();
   expect(await onlyExpenseAccount()).toBe(hdfc);
@@ -125,7 +125,7 @@ it('with Pro and one active account there is no row: nothing to choose', async (
   await act(async () => setEntitlement({state: 'lifetime'}));
   await renderInApp(<ExpenseEntry />);
   await settle();
-  expect(screen.queryByText('accounts.rowLabel')).toBeNull();
+  expect(screen.queryByText('transaction.accountLabel')).toBeNull();
 });
 
 it('a free edit keeps the account it cannot see (L6)', async () => {
@@ -133,7 +133,7 @@ it('a free edit keeps the account it cannot see (L6)', async () => {
   const editing = await services.getExpenseById(id);
   await renderInApp(<ExpenseEntry editing={editing!} />);
   await settle();
-  expect(screen.queryByText('accounts.rowLabel')).toBeNull();
+  expect(screen.queryByText('transaction.accountLabel')).toBeNull();
   await fireEvent.changeText(screen.getByLabelText('transaction.amountLabel'), '2800');
   await fireEvent.press(screen.getByText('common.update'));
   await settle();

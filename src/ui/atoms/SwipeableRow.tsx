@@ -5,8 +5,10 @@ import type {SwipeableMethods} from 'react-native-gesture-handler/ReanimatedSwip
 import {useTranslation} from 'react-i18next';
 import {swipeActionsPreference} from '../../platform/swipeActions';
 import {usePreference} from '../hooks/usePreference';
+import {markSwipeOpen} from '../hooks/useSwipeOpen';
 import {useRowActions, type RowExtraAction} from '../hooks/useRowActions';
 import {SwipeAction} from './SwipeAction';
+import type {IconName} from './IconRegistry';
 import {gs} from '../globalStyles';
 
 interface SwipeableRowProps {
@@ -15,8 +17,13 @@ interface SwipeableRowProps {
   /** Screen-reader labels; swipe is otherwise the only affordance. */
   editLabel?: string;
   deleteLabel?: string;
+  /** The swipe actions' icons, when they are not edit and delete (a coming-up row: Paid, Skip). */
+  editIcon?: IconName;
+  deleteIcon?: IconName;
   /** Shown as the title of the long-press menu when swipe is turned off. */
   menuTitle?: string;
+  /** One line under the long-press menu's actions. */
+  menuNote?: string;
   /** Actions besides edit and delete; see RowExtraAction. */
   extraActions?: readonly RowExtraAction[];
   /**
@@ -53,7 +60,10 @@ export const SwipeableRow: React.FC<SwipeableRowProps> = memo(
     onDelete,
     editLabel,
     deleteLabel,
+    editIcon = 'pencil',
+    deleteIcon = 'trash-2',
     menuTitle,
+    menuNote,
     children,
     colors,
     swipeRef,
@@ -68,10 +78,14 @@ export const SwipeableRow: React.FC<SwipeableRowProps> = memo(
     const localRef = useRef<SwipeableMethods | null>(null);
     const combinedRef = swipeRef ?? localRef;
 
+    // This row's identity in the open-rows set: the floating add button steps aside while it is open (HOME-1).
+    const openToken = useRef({}).current;
+
     useEffect(() => {
       // No-op on mount (nothing is open yet); closes a recycled row.
       combinedRef.current?.close();
-    }, [rowKey, combinedRef]);
+      markSwipeOpen(openToken, false);
+    }, [rowKey, combinedRef, openToken]);
 
     // Every row used to draw both action circles and icons while closed; on
     // Android each SVG icon is a bitmap upload, which made the first scroll
@@ -80,15 +94,26 @@ export const SwipeableRow: React.FC<SwipeableRowProps> = memo(
     const [actionsArmed, setActionsArmed] = useState(false);
     const armActions = useCallback(() => setActionsArmed(true), []);
 
+    useEffect(() => () => markSwipeOpen(openToken, false), [openToken]);
+    // Swipe turned off in Settings with this row open: the row redraws without its swipe
+    // container, so no close will come, and the add button would stay hidden (audit 2026-11-29).
+    useEffect(() => {
+      if (!swipeEnabled) {
+        markSwipeOpen(openToken, false);
+      }
+    }, [swipeEnabled, openToken]);
+    const handleSwipeWillClose = useCallback(() => markSwipeOpen(openToken, false), [openToken]);
+
     const handleSwipeWillOpen = useCallback(() => {
       setActionsArmed(true);
+      markSwipeOpen(openToken, true);
       if (openSwipeableRef?.current && openSwipeableRef.current !== combinedRef.current) {
         openSwipeableRef.current.close();
       }
       if (openSwipeableRef) {
         openSwipeableRef.current = combinedRef.current;
       }
-    }, [openSwipeableRef, combinedRef]);
+    }, [openSwipeableRef, combinedRef, openToken]);
 
     const {accessibilityActions, onAccessibilityAction, openMenu} = useRowActions({
       onEdit,
@@ -96,6 +121,7 @@ export const SwipeableRow: React.FC<SwipeableRowProps> = memo(
       editLabel,
       deleteLabel,
       menuTitle,
+      menuNote,
       extraActions,
     });
 
@@ -148,7 +174,7 @@ export const SwipeableRow: React.FC<SwipeableRowProps> = memo(
             ? (progress, _translation, swipeableMethods) => (
                 <SwipeAction
                   progress={progress}
-                  iconName="pencil"
+                  iconName={editIcon}
                   iconColor={colors.accentGreen}
                   backgroundColor={colors.lightAccent}
                   side="left"
@@ -167,7 +193,7 @@ export const SwipeableRow: React.FC<SwipeableRowProps> = memo(
             ? (progress, _translation, swipeableMethods) => (
                 <SwipeAction
                   progress={progress}
-                  iconName="trash-2"
+                  iconName={deleteIcon}
                   iconColor={colors.accentOrange}
                   backgroundColor={colors.lightAccent}
                   side="right"
@@ -182,6 +208,7 @@ export const SwipeableRow: React.FC<SwipeableRowProps> = memo(
             : undefined
         }
         onSwipeableWillOpen={handleSwipeWillOpen}
+        onSwipeableWillClose={handleSwipeWillClose}
         onSwipeableOpenStartDrag={armActions}
         friction={2}
         overshootLeft={false}

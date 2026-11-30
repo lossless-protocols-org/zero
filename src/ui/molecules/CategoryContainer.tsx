@@ -6,7 +6,7 @@ import type {ThemeColors} from '../hooks/useThemeColors';
 import type {CategoryChoice} from '../../domain/types';
 import {gs} from '../globalStyles';
 import {useTranslation} from 'react-i18next';
-import {displayCategoryName, displayDebtAccountName} from '../../i18n/displayNames';
+import {displayCategoryName} from '../../i18n/displayNames';
 
 /** A chip: a saved category (with its id) or a choice not saved yet (onboarding, the defaults list). */
 type Category = CategoryChoice & {id?: string};
@@ -16,16 +16,13 @@ interface CategoryContainerProps {
   toggleCategorySelection(category: Category): void;
   colors: ThemeColors;
   selectedCategories: Array<Category>;
-  /** Which seeded names to translate: expense categories (default) or debt account types. */
-  nameKind?: 'category' | 'debtAccount';
   /** One line (inside a horizontal scroll) instead of wrapping. */
   nowrap?: boolean;
 }
 
 export const CategoryContainer: React.FC<CategoryContainerProps> = React.memo(
-  ({categories, colors, toggleCategorySelection, selectedCategories, nameKind = 'category', nowrap = false}) => {
+  ({categories, colors, toggleCategorySelection, selectedCategories, nowrap = false}) => {
     const {t} = useTranslation();
-    const displayName = nameKind === 'debtAccount' ? displayDebtAccountName : displayCategoryName;
     return (
       <View style={nowrap ? gs.row : [gs.row, gs.wrap]}>
         {categories.map(category => {
@@ -37,7 +34,7 @@ export const CategoryContainer: React.FC<CategoryContainerProps> = React.memo(
               onPress={() => toggleCategorySelection(category)}
               accessibilityRole="button"
               accessibilityState={{selected: isSelected}}
-              accessibilityLabel={displayName(category.name, t)}
+              accessibilityLabel={displayCategoryName(category.name, t)}
               activeOpacity={0.7}>
               <View
                 style={[
@@ -66,7 +63,7 @@ export const CategoryContainer: React.FC<CategoryContainerProps> = React.memo(
                   numberOfLines={1}
                   style={gs.maxW220}
                   color={isSelected ? colors.buttonText : colors.primaryText}>
-                  {displayName(category.name, t)}
+                  {displayCategoryName(category.name, t)}
                 </PrimaryText>
               </View>
             </TouchableOpacity>

@@ -16,7 +16,7 @@ import {lessOf} from '../../../../domain/commitments';
 import {fromMoneyUnits, toMoneyUnits} from '../../../../domain/money';
 import type {AccountBalance} from '../../../../data/services/netWorthService';
 import {AccountBalanceRow} from '../../../../ui/molecules/AccountBalanceRow';
-import {AccountSections} from '../../../../ui/molecules/AccountSections';
+import {AccountSections, isListed} from '../../../../ui/molecules/AccountSections';
 import {CLASS_ICON, CLASS_LABEL, CLASS_MEANING, formatBalance} from '../../../../ui/accountWords';
 import {SheetManager} from 'react-native-actions-sheet';
 import {ACCOUNT_CLASSES} from '../../../../domain/accounts';
@@ -38,7 +38,8 @@ export const AccountsScreen = () => {
   const {worth, failed} = useNetWorth(true);
   const [showArchived, setShowArchived] = useState(false);
 
-  const archived = useMemo(() => (worth?.accounts ?? []).filter(account => !account.active), [worth]);
+  // A closed account that still holds or owes money stays in its section (AccountSections.isListed).
+  const archived = useMemo(() => (worth?.accounts ?? []).filter(account => !isListed(account)), [worth]);
   // Net worth also holds what people owe the user and what the user owes them: the line that completes the sum.
   const debts = useMemo(() => {
     if (!worth) {

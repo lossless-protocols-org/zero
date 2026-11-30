@@ -20,7 +20,13 @@ import {shiftIsoDay} from '../../domain/dates';
  * - a row counts on the day its date string starts with, as every range
  *   query in the app does;
  * - `_status is not 'deleted'` on every table (WatermelonDB adds it to its
- *   own queries, never to raw SQL).
+ *   own queries, never to raw SQL);
+ * - a debt row names the account the money moved through: every write
+ *   stores one, the default when none is chosen, and the v6 upgrade stamped
+ *   older rows (audit 2026-11-29 H1). A row with none (damaged data) is read
+ *   against the user's default account, as the JS twin does, so it never
+ *   fails; the two twins are run on the same rows in
+ *   __tests__/integration/positionSumsTwins.test.ts.
  *
  * Column `s<i>` is the sum over rows dated after `after` and on or before `days[i]`.
  */
@@ -31,13 +37,18 @@ const part = (table: string, accountColumn: string, units: string): string =>
   `select date, ${units} as units from ${table}` +
   ` where user_id is ? and ${accountColumn} is ? and date >= ? and date < ? and _status is not 'deleted'`;
 
+/** A debt's account: its own, else (damaged data only) the user's default. The subquery runs only for such a row. */
+const DEBT_ACCOUNT =
+  "coalesce(nullif(account_id, ''), (select a.id from accounts a where a.user_id = debts.user_id" +
+  " and a.is_default = 1 and a._status is not 'deleted' limit 1))";
+
 const PARTS = [
   part('expenses', 'account_id', `-${UNITS}`),
   part('refunds', 'account_id', UNITS),
   part('incomes', 'account_id', UNITS),
   part('transfers', 'from_account_id', `-${UNITS}`),
   part('transfers', 'to_account_id', UNITS),
-  part('debts', 'account_id', `case when lower(trim(type)) like 'borrow%' then ${UNITS} else -${UNITS} end`),
+  part('debts', DEBT_ACCOUNT, `case when lower(trim(type)) like 'borrow%' then ${UNITS} else -${UNITS} end`),
 ];
 
 /** The statement for `count` days asked (one column each). */

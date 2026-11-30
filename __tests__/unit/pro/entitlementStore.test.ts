@@ -271,6 +271,43 @@ describe('restore (the Restore purchases button)', () => {
     expect((await app.store.restoreEntitlement(billing, () => NOW)).state).toBe('lifetime');
     expect(app.store.getStoreStatus().lastAnswer).toEqual({kind: 'unknown', reason: 'NETWORK_ERROR'});
   });
+
+  it('an App Store that synced and found no purchase says so, and still changes nothing (M5, L3)', async () => {
+    const app = coldStart();
+    const billing = createFakeBilling();
+    billing.owns(fakeRecord('zero_pro_lifetime'));
+    await app.store.refreshEntitlement(billing, () => NOW);
+    billing.cannotSay(app.store.NO_PURCHASES);
+    // Asked as the Restore button asks: with the real clock.
+    const restored = await app.store.restoreAndSay(billing);
+    expect(restored.entitlement.state).toBe('lifetime');
+    expect(restored.answer).toEqual({kind: 'unknown', reason: 'noPurchases'});
+    expect(app.store.restoreFoundNothing(restored.answer)).toBe(true);
+  });
+
+  it('nothing found is a known answer or a synced empty store; anything else could not say', () => {
+    const app = coldStart();
+    expect(app.store.restoreFoundNothing({kind: 'known', records: 0})).toBe(true);
+    expect(app.store.restoreFoundNothing({kind: 'unknown', reason: 'noPurchases'})).toBe(true);
+    // The App Store's cache alone: a sync that failed or was cancelled.
+    expect(app.store.restoreFoundNothing({kind: 'unknown', reason: 'noTransactions'})).toBe(false);
+    expect(app.store.restoreFoundNothing({kind: 'unknown', reason: 'NETWORK_ERROR'})).toBe(false);
+    expect(app.store.restoreFoundNothing(null)).toBe(false);
+  });
+
+  it('the restore is told its own answer, not a refresh that landed while its sheet was up', async () => {
+    const app = coldStart();
+    const billing = createFakeBilling();
+    // The restore's sync found nothing; the cache, asked by a refresh, cannot say.
+    jest.spyOn(billing, 'restore').mockResolvedValue({kind: 'unknown', reason: app.store.NO_PURCHASES});
+    billing.cannotSay('noTransactions');
+    const restoring = app.store.restoreAndSay(billing, () => NOW);
+    // The app comes back to the front behind the sign-in sheet and asks the cache.
+    const refreshing = app.store.refreshEntitlement(billing, () => NOW);
+    const [restored] = await Promise.all([restoring, refreshing]);
+    expect(restored.answer).toEqual({kind: 'unknown', reason: 'noPurchases'});
+    expect(app.store.getStoreStatus().lastAnswer).toEqual({kind: 'unknown', reason: 'noTransactions'});
+  });
 });
 
 it('tells its listeners of each new decision, and not of an answer that changes nothing', async () => {

@@ -53,9 +53,28 @@ describe('buildImportPlan — category dedupe', () => {
         category('Fuel', {categoryStatus: true, icon: 'alive'}),
       ],
     });
-    const fuel = plan.categories.find(c => c.name === 'Fuel');
+    // The name points at the active row; the archived one is kept as it was, unreferenced (BAK-1).
+    const fuel = plan.categories.find(c => c.name === 'Fuel' && c.referable);
     expect(fuel?.status).toBe(true);
     expect(fuel?.icon).toBe('alive');
+    expect(plan.categories.filter(c => c.name === 'Fuel').map(c => [c.icon, c.status, c.referable])).toEqual([
+      ['dead', false, false],
+      ['alive', true, true],
+    ]);
+  });
+
+  it('keeps an archived duplicate that comes AFTER the active one, unreferenced, in the file’s order (BAK-1)', () => {
+    const plan = buildImportPlan({
+      ...emptyData,
+      categories: [
+        category('Fuel', {categoryStatus: true, icon: 'alive'}),
+        category('Fuel', {categoryStatus: false, icon: 'dead'}),
+      ],
+    });
+    expect(plan.categories.filter(c => c.name === 'Fuel').map(c => [c.icon, c.status, c.referable])).toEqual([
+      ['alive', true, true],
+      ['dead', false, false],
+    ]);
   });
 
   it('preserves soft-delete status instead of resurrecting everything', () => {
@@ -88,6 +107,28 @@ describe('buildImportPlan — auto-create instead of dropping transactions', () 
     expect(unknown?.status).toBe(true);
     expect(plan.expenses).toHaveLength(1);
     expect(plan.stats.autoCreatedCategories).toBe(1);
+  });
+
+  it('an archived twin (≤ 2.4.x) merges into the active person of that title; every debt and the total are kept (audit 7a)', () => {
+    // A file names a debt's person by title only, so which Ravi a row was cannot be read back.
+    // Lent 500 to the archived Ravi and 300 to the active one; borrowed 100 back: 500 + 300 − 100 = 700 owed in all.
+    const plan = buildImportPlan({
+      ...emptyData,
+      debtors: [
+        {title: 'Ravi', debtorStatus: false, type: 'Person'},
+        {title: 'Ravi', debtorStatus: true, type: 'Friends'},
+      ],
+      debts: [
+        {amount: 500, description: 'old', debtor: {title: 'Ravi'}, date: '2024-01-01', type: 'Lend'},
+        {amount: 300, description: 'new', debtor: {title: 'Ravi'}, date: '2026-01-01', type: 'Lend'},
+        {amount: 100, description: 'back', debtor: {title: 'Ravi'}, date: '2026-02-01', type: 'Borrow'},
+      ],
+    });
+    expect(plan.debtors.map(d => [d.title, d.status, d.type])).toEqual([['Ravi', true, 'Friends']]);
+    expect(plan.debts.map(d => d.amount)).toEqual([500, 300, 100]);
+    const owed = plan.debts.reduce((sum, d) => sum + (d.type === 'Borrow' ? -d.amount : d.amount), 0);
+    expect(owed).toBe(700);
+    expect(plan.stats.autoCreatedDebtors).toBe(0);
   });
 
   it('auto-creates a missing debtor referenced by a debt', () => {
@@ -366,6 +407,7 @@ describe('buildImportPlan — v5: kinds, accounts, refunds, timestamps', () => {
         color: '#3D9960',
         sortOrder: 10,
         autoCreated: false,
+        referable: true,
       },
     ]);
     expect(plan.stats.autoCreatedCategories).toBe(0);
@@ -498,12 +540,21 @@ describe('buildImportPlan — v6: transfers, checkpoints, debt accounts', () => 
     expect(plan.stats).toMatchObject({transfers: 1, rejectedTransfers: 1});
   });
 
-  it('a debt without an account touched none, and stays so', () => {
+  it('a file whose default is a card keeps the card, not as the default: a new Cash is (audit 7a)', () => {
     const plan = buildImportPlan({
       ...base,
-      debts: [{amount: 1, description: '', debtor: {title: 'Rohit'}, date: '2026-11-05', type: 'Lend'}],
+      accounts: [account('Amex', {type: 'card', isDefault: true, sortOrder: 0}), account('Savings')],
     });
-    expect(plan.debts.map(d => d.accountName)).toEqual([null]);
+    expect(plan.accounts.filter(a => a.isDefault).map(a => [a.name, a.type])).toEqual([['Cash', 'cash']]);
+    expect(plan.accounts.find(a => a.name === 'Amex')).toMatchObject({type: 'card', isDefault: false});
+  });
+
+  it('a debt naming no account (every file before v6) is stored on the default, as a write would (H1)', () => {
+    const debts = [{amount: 1, description: '', debtor: {title: 'Rohit'}, date: '2026-11-05', type: 'Lend' as const}];
+    expect(buildImportPlan({...base, debts}).debts.map(d => d.accountName)).toEqual(['Cash']);
+    // A file listing no accounts gets a new default, and the debt lands on it.
+    const bare = buildImportPlan({...base, accounts: [], debts});
+    expect(bare.debts.map(d => d.accountName)).toEqual(bare.accounts.filter(a => a.isDefault).map(a => a.name));
   });
 });
 

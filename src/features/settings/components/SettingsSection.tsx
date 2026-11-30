@@ -26,7 +26,8 @@ export const SettingsSection: React.FC<SettingsSectionProps> = ({title, children
       <View style={[gs.rounded12, gs.overflowHidden, {backgroundColor: colors.containerColor}]}>
         {rows.map((row, index) => (
           <React.Fragment key={React.isValidElement(row) && row.key !== null ? row.key : index}>
-            {index > 0 ? <View style={[gs.mx16, styles.divider, {backgroundColor: colors.secondaryAccent}]} /> : null}
+            {/* Full width, as drawn (canvas a-settings). */}
+            {index > 0 ? <View style={[styles.divider, {backgroundColor: colors.secondaryAccent}]} /> : null}
             {row}
           </React.Fragment>
         ))}
@@ -36,6 +37,6 @@ export const SettingsSection: React.FC<SettingsSectionProps> = ({title, children
 };
 
 const styles = StyleSheet.create({
-  title: {letterSpacing: 0.8},
+  title: {letterSpacing: 0.8, marginHorizontal: 2},
   divider: {height: 1},
 });

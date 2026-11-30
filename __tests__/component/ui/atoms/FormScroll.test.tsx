@@ -1,6 +1,6 @@
 /**
- * The body of a form screen (2.8): exactly the screen's height in portrait
- * (the layout as it always was), growing and scrolling in landscape, and on
+ * The body of a form screen (2.8): at least the screen's height, growing and
+ * scrolling when its content is taller (IOS-1, 2026-11-29), and on
  * Android making room for the keyboard it draws over the window. Before this
  * suite it had 3 of 39 lines covered (audit 2026-11-08 §7.6).
  */
@@ -48,17 +48,24 @@ const show = async (window: {width: number; height: number}) => {
 
 afterEach(() => jest.restoreAllMocks());
 
-it('portrait: the content is exactly the screen tall, and does not scroll', async () => {
+// IOS-1/IOS-2 (iOS walk 2026-11-29): portrait held the content to exactly the screen's height
+// and only scrolled with a keyboard up, so a restore summary pushed Continue off the screen
+// with no way to reach it. Jest has no layout engine: this pins the contract (at least the
+// screen tall, never held to it, always able to scroll); the Maestro restore flows prove it.
+it('portrait: the content fills the screen at least, grows past it, and scrolls', async () => {
   const parts = await show({width: 360, height: 800});
-  expect(parts().content.height).toBe(700);
-  expect(parts().scroll.props['scrollEnabled']).toBe(false);
+  expect(parts().content.minHeight).toBe(700);
+  expect(parts().content.height).toBeUndefined();
+  expect(parts().scroll.props['scrollEnabled']).not.toBe(false);
+  // A form that fits stays still: no rubber band on a screen with nothing to scroll.
+  expect(parts().scroll.props['alwaysBounceVertical']).toBe(false);
 });
 
 it('landscape: the content grows past the screen and scrolls', async () => {
   const parts = await show({width: 800, height: 360});
   expect(parts().content.minHeight).toBe(700);
   expect(parts().content.height).toBeUndefined();
-  expect(parts().scroll.props['scrollEnabled']).toBe(true);
+  expect(parts().scroll.props['scrollEnabled']).not.toBe(false);
 });
 
 it('Android: makes room for the keyboard while it is up, and scrolls while it is', async () => {
@@ -73,7 +80,7 @@ it('Android: makes room for the keyboard while it is up, and scrolls while it is
   expect(padding()).toBe(0);
   await act(() => listeners['keyboardDidShow']?.({endCoordinates: {height: 300}} as KeyboardEvent)); // only the height is read
   expect(padding()).toBe(300);
-  expect(parts().scroll.props['scrollEnabled']).toBe(true);
+  expect(parts().scroll.props['scrollEnabled']).not.toBe(false);
   await act(() => listeners['keyboardDidHide']?.({} as KeyboardEvent)); // the event is not read
   expect(padding()).toBe(0);
 });

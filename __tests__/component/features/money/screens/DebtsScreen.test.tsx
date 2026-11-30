@@ -1,20 +1,23 @@
 /**
- * The Debts tab (approved A2; round two item 5): what is owed, either way.
- * One top card, then sections in one row style. Free: people and the simple
- * card and loan tallies, and nothing of Pro's. Pro: what you owe and are owed
- * across cards, loans and people, the cards and loans as accounts, and one
- * plus that asks what to add. A section with nothing in it is not drawn
- * (world review W7). Real LokiJS database.
+ * The Debts tab (boards a-debts, a-free-debts). Free: "You owe" and "Owed to
+ * you" tiles, people under their headings with subtotals, Edit headings, the
+ * sentence on why there is no net worth, and nothing of Pro's. Pro: Owed
+ * today with its two parts (thesis S5), owed accounts and people together
+ * under the owner's headings, a card's bill from the next repeating move into
+ * it, and one plus that opens the add form on Owed. Real LokiJS database.
  */
 import React from 'react';
 import {act, fireEvent, screen} from '@testing-library/react-native';
 import {DebtsScreen} from '../../../../../src/features/money/screens/DebtsScreen';
 import {createAccount} from '../../../../../src/data/services/accountService';
 import {createDebt} from '../../../../../src/data/services/debtService';
+import {createRule} from '../../../../../src/data/services/recurringService';
+import {shiftIsoDay, todayIsoDay} from '../../../../../src/domain/dates';
 import {SheetManager} from 'react-native-actions-sheet';
 import {navigate} from '../../../../../src/platform/navigationUtils';
 import {setMockTranslations} from '../../../../harness/mocks/reactI18next';
 import {setEntitlement} from '../../../../harness/mocks/entitlement';
+import {dialogsSaid, resetDialogs} from '../../../../harness/mocks/dialogs';
 import {seedAccounts, type AccountsSeed} from '../../../../harness/accountsSeed';
 import * as services from '../../../../harness/services';
 import {renderInApp} from '../../../../harness/render';
@@ -24,6 +27,26 @@ jest.mock('../../../../../src/pro/entitlementStore', () =>
   require('../../../../harness/mocks/entitlement').entitlementStoreMock(),
 );
 jest.mock('../../../../../src/platform/navigationUtils', () => ({goBack: jest.fn(), navigate: jest.fn()}));
+jest.mock('../../../../../src/ui/context/DialogContext', () =>
+  require('../../../../harness/mocks/dialogs').dialogContextMock(),
+);
+// The swipe itself needs the gesture runtime; its two actions are what is checked, through the row's own actions.
+jest.mock('../../../../../src/ui/atoms/SwipeableRow', () => {
+  const {createElement} = require('react');
+  const {View} = require('react-native');
+  return {
+    SwipeableRow: (props: {children: unknown; menuTitle?: string; onEdit?: () => void; onDelete?: () => void}) =>
+      createElement(
+        View,
+        {
+          testID: `swipe-${props.menuTitle ?? ''}`,
+          onAccessibilityAction: (event: {nativeEvent: {actionName: string}}) =>
+            event.nativeEvent.actionName === 'edit' ? props.onEdit?.() : props.onDelete?.(),
+        },
+        props.children,
+      ),
+  };
+});
 jest.mock('@react-navigation/native', () => ({
   ...jest.requireActual('@react-navigation/native'),
   ...require('../../../../harness/mocks/focusEffect'),
@@ -32,13 +55,24 @@ jest.mock('@react-navigation/native', () => ({
 const showSheet = jest.spyOn(SheetManager, 'show').mockResolvedValue(undefined);
 
 let seed: AccountsSeed;
+let riya = '';
 beforeEach(async () => {
   seed = await seedAccounts(); // cash 0, bank 5,000, card owing 1,500, fund 9,000
-  const riya = await services.createDebtor('Riya', seed.userId, 'user', 'Person', '#222222');
+  riya = await services.createDebtor('Riya', seed.userId, 'user', 'Friends', '#222222');
   await createDebt(seed.userId, 700, 'lent', riya, '2026-11-08T10:00:00', 'Lend');
-  setMockTranslations({'accounts.youOweAmount': 'You owe {{amount}}', 'accounts.rowA11y': '{{name}}, {{amount}}'});
+  setMockTranslations({
+    'accounts.youOweLower': 'you owe {{amount}}',
+    'debtsTab.owedToYouLower': 'owed to you {{amount}}',
+    'debtsTab.youOwePart': 'You owe {{amount}}',
+    'debtsTab.owedToYouPart': 'Owed to you {{amount}}',
+    'debtsTab.bill': 'Bill {{amount}} on {{date}}',
+    'debtsTab.lastEntry': 'Last entry',
+    'debtsTab.rowOwesYou': 'Owes you · {{line}}',
+    'debtsTab.rowYouOwe': 'You owe · {{line}}',
+  });
   jest.mocked(navigate).mockClear();
   showSheet.mockClear();
+  resetDialogs();
 });
 afterEach(() => {
   setMockTranslations({});
@@ -52,41 +86,74 @@ const show = async () => {
   await settle();
 };
 
-it('free: people as a section, no empty tallies section, the plus adds a person, and nothing of Pro’s', async () => {
+it('free: two tiles, people under their heading with its subtotal, the sentence, and nothing of Pro’s', async () => {
+  await services.createDebtor('Baba', seed.userId, 'user', 'Family', '#222222');
   await show();
-  expect(screen.getByText('debts.title')).toBeTruthy();
-  expect(screen.getByText('debts.tabPerson')).toBeTruthy();
+  expect(screen.getByTestId('debts-tiles')).toBeTruthy();
+  expect(screen.getByText('accounts.lineYouOwe')).toBeTruthy();
+  expect(screen.getByText('accounts.lineOwedToYou')).toBeTruthy();
+  expect(screen.getByText('Friends')).toBeTruthy();
+  expect(screen.getByText('owed to you ₹700')).toBeTruthy();
   expect(screen.getByText('Riya')).toBeTruthy();
-  expect(screen.getByText('debts.owesYou')).toBeTruthy();
-  // No tally exists, so its section is not drawn (W7).
-  expect(screen.queryByText('debts.tabAccounts')).toBeNull();
+  expect(screen.getByText('Owes you · Last entry')).toBeTruthy();
+  expect(screen.getByText('Family')).toBeTruthy();
+  expect(screen.getByText('debtsTab.nothingBetween')).toBeTruthy();
+  expect(screen.getByText('debtsTab.noNetWorth')).toBeTruthy();
   // The accounts exist in the database (a lapsed Pro user's), and none of them shows.
-  expect(screen.queryByText('accounts.classCard')).toBeNull();
   expect(screen.queryByText('Amex')).toBeNull();
-  expect(screen.queryByText('accounts.lineYouOwe')).toBeNull();
-  expect(screen.queryByTestId('net-worth-line')).toBeNull();
-  await fireEvent.press(screen.getByLabelText('debts.addDebtor'));
+  expect(screen.queryByTestId('debts-owed')).toBeNull();
+  await fireEvent.press(screen.getByLabelText('debts.addToDebts'));
   expect(navigate).toHaveBeenLastCalledWith('AddDebtorScreen');
-  expect(showSheet).not.toHaveBeenCalled();
   await fireEvent.press(screen.getByText('Riya'));
-  expect(navigate).toHaveBeenLastCalledWith(
-    'IndividualDebtsScreen',
-    expect.objectContaining({debtorId: expect.any(String)}),
+  expect(navigate).toHaveBeenLastCalledWith('IndividualDebtsScreen', {debtorId: riya});
+});
+
+it('Edit headings opens the sheet with every heading, its count and its rows', async () => {
+  await show();
+  await fireEvent.press(screen.getByLabelText('debtsTab.editHeadings'));
+  expect(showSheet).toHaveBeenCalledWith(
+    'edit-headings-sheet',
+    expect.objectContaining({
+      payload: expect.objectContaining({
+        headings: [expect.objectContaining({label: 'Friends', count: 1, rows: {accountIds: [], debtorIds: [riya]}})],
+      }),
+    }),
   );
 });
 
-it('free: the simple card and loan tallies are their own section, under the free app’s name for them', async () => {
-  await services.createDebtor('Old card', seed.userId, 'credit-card', 'Credit Card', '#111111');
+it('swipe right edits a person; left asks, then deletes a person with no entries', async () => {
+  const mona = await services.createDebtor('Mona', seed.userId, 'user', 'Friends', '#222222');
   await show();
-  expect(screen.getByText('debts.tabAccounts')).toBeTruthy();
-  expect(screen.getByText('Old card')).toBeTruthy();
-  expect(screen.getByText('Riya')).toBeTruthy();
+  await fireEvent(screen.getByTestId('swipe-Riya'), 'accessibilityAction', {nativeEvent: {actionName: 'edit'}});
+  expect(navigate).toHaveBeenLastCalledWith('UpdateDebtorScreen', {debtorId: riya});
+  await fireEvent(screen.getByTestId('swipe-Mona'), 'accessibilityAction', {nativeEvent: {actionName: 'delete'}});
+  await settle();
+  expect(dialogsSaid()).toEqual(['warning: debtor.deleteConfirm']);
+  expect(await services.getDebtorByDebtorId(mona)).toBeNull();
+});
+
+it('a person with entries is refused at once, with the reason and no question first (DEBT-1, DEBT-4, §19 G15)', async () => {
+  // Riya's only row names no account: under G2 it went through the default account.
+  await show();
+  await fireEvent(screen.getByTestId('swipe-Riya'), 'accessibilityAction', {nativeEvent: {actionName: 'delete'}});
+  await settle();
+  expect(dialogsSaid()).toEqual(['info: debtsTab.personInUse']);
+  expect(await services.getDebtorByDebtorId(riya)).not.toBeNull();
+});
+
+it('a person with an entry through an account is refused at once too', async () => {
+  await createDebt(seed.userId, 100, 'rent', riya, '2026-11-09T10:00:00', 'Lend', {accountId: seed.bank});
+  await show();
+  await fireEvent(screen.getByTestId('swipe-Riya'), 'accessibilityAction', {nativeEvent: {actionName: 'delete'}});
+  await settle();
+  expect(dialogsSaid()).toEqual(['info: debtsTab.personInUse']);
+  expect(await services.getDebtorByDebtorId(riya)).not.toBeNull();
 });
 
 describe('with Pro', () => {
   beforeEach(() => setEntitlement({state: 'lifetime'}));
 
-  it('opens with what you owe and are owed across cards, loans and people, then Card, Loan and People', async () => {
+  it('Owed today with its two parts, then owed accounts and people under the owner’s headings', async () => {
     await createAccount(seed.userId, {
       name: 'Bike loan',
       type: 'loan',
@@ -96,47 +163,57 @@ describe('with Pro', () => {
       color: '',
     });
     await show();
-    // You owe: 1,500 on the card and 20,000 on the loan. Owed to you: the 700 Riya borrowed.
-    expect(screen.getByText('₹21,500')).toBeTruthy();
-    expect(screen.getAllByText('₹700')).toHaveLength(3); // the top card, the People heading, and Riya's own row
-    expect(screen.getByText('accounts.classCard')).toBeTruthy();
-    expect(screen.getByText('accounts.classLoan')).toBeTruthy();
-    expect(screen.getByText('debts.tabPerson')).toBeTruthy();
+    // You owe 1,500 on the card and 20,000 on the loan; Riya owes you 700. Owed: 21,500 less 700.
+    expect(screen.getByText('₹20,800')).toBeTruthy();
+    expect(screen.getByText('You owe ₹21,500')).toBeTruthy();
+    expect(screen.getByText('Owed to you ₹700')).toBeTruthy();
+    expect(screen.getByText('debtsTab.owedSentence')).toBeTruthy();
+    expect(screen.getByText('accounts.headCards')).toBeTruthy();
+    expect(screen.getByText('you owe ₹1,500')).toBeTruthy();
+    expect(screen.getByText('accounts.headLoans')).toBeTruthy();
+    expect(screen.getByText('you owe ₹20,000')).toBeTruthy();
+    expect(screen.getByText('Friends')).toBeTruthy();
+    expect(screen.getByText('owed to you ₹700')).toBeTruthy();
     expect(screen.getByText('Amex')).toBeTruthy();
     expect(screen.getByText('Bike loan')).toBeTruthy();
     // What is held is the Money tab's: the bank and the fund are not here.
     expect(screen.queryByText('HDFC')).toBeNull();
     expect(screen.queryByText('Index fund')).toBeNull();
-    expect(screen.getByText('Riya')).toBeTruthy();
-    // Net worth closes the tab, as it closes Money: 5,000 + 9,000 + 700 − 1,500 − 20,000.
-    expect(screen.getByText('−₹6,800')).toBeTruthy();
+    expect(screen.queryByText('debtsTab.noNetWorth')).toBeNull();
+    // No Pay bill buttons: a bill is paid from the card's own screen (Move).
+    expect(screen.queryByText('accounts.payBill')).toBeNull();
   });
 
-  it('one plus, and it asks: Person, Card or Loan', async () => {
+  it('a card’s line is its next repeating bill', async () => {
+    await createRule(
+      seed.userId,
+      {
+        target: 'transfer',
+        title: 'Card bill',
+        categoryId: '',
+        accountId: seed.bank,
+        toAccountId: seed.card,
+        amount: 500,
+        cadence: 'monthly',
+        interval: 1,
+        startDate: shiftIsoDay(todayIsoDay(), 5),
+        endDate: null,
+        remindDaysBefore: null,
+      },
+      todayIsoDay(),
+    );
+    await show();
+    expect(screen.getByText(/^You owe · Bill ₹500 on /)).toBeTruthy();
+  });
+
+  it('the plus opens the add form on Owed; a row opens its account screen', async () => {
     await show();
     await fireEvent.press(screen.getByLabelText('debts.addToDebts'));
-    expect(showSheet).toHaveBeenCalledTimes(1);
-    const payload = showSheet.mock.calls[0]?.[1]?.payload as
-      {choices: ReadonlyArray<{name: string; onPress: () => void}>} | undefined; // the add-choice sheet's payload, as DebtsScreen builds it
-    expect(payload?.choices.map(choice => choice.name)).toEqual(['person', 'card', 'loan']);
-    payload?.choices[2]?.onPress();
-    expect(navigate).toHaveBeenLastCalledWith('AccountFormScreen', {accountClass: 'loan'});
-    payload?.choices[0]?.onPress();
-    expect(navigate).toHaveBeenLastCalledWith('AddDebtorScreen');
-  });
-
-  it('a section with nothing in it is not drawn: no loan, no tally', async () => {
-    await show();
-    expect(screen.getByText('accounts.classCard')).toBeTruthy();
-    expect(screen.queryByText('accounts.classLoan')).toBeNull();
-    expect(screen.queryByText('debts.tabTallies')).toBeNull();
-    expect(screen.queryByText('debts.tabAccounts')).toBeNull();
-    await screen.unmount();
-    await services.createDebtor('Old card', seed.userId, 'credit-card', 'Credit Card', '#111111');
-    await show();
-    expect(screen.getByText('debts.tabTallies')).toBeTruthy();
-    expect(screen.getByText('Old card')).toBeTruthy();
-    // People and tallies are both on screen: sections, not a switch between them.
-    expect(screen.getByText('Riya')).toBeTruthy();
+    expect(navigate).toHaveBeenLastCalledWith('AccountFormScreen', {side: 'owed'});
+    expect(showSheet).not.toHaveBeenCalled();
+    await fireEvent.press(screen.getByText('Riya'));
+    expect(navigate).toHaveBeenLastCalledWith('AccountScreen', {debtorId: riya});
+    await fireEvent.press(screen.getByText('Amex'));
+    expect(navigate).toHaveBeenLastCalledWith('AccountScreen', {accountId: seed.card});
   });
 });
