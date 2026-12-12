@@ -1,18 +1,18 @@
 import React, {useMemo, useState} from 'react';
-import {Pressable, ScrollView, StyleSheet, TouchableOpacity, View} from 'react-native';
+import {ScrollView, View} from 'react-native';
 import {useTranslation} from 'react-i18next';
 import {PrimaryView} from '../../../../ui/atoms/PrimaryView';
-import {AppHeader} from '../../../../ui/atoms/AppHeader';
-import {PrimaryText} from '../../../../ui/atoms/PrimaryText';
-import {PrimaryButton} from '../../../../ui/atoms/PrimaryButton';
-import {Amount} from '../../../../ui/atoms/Amount';
-import {Icon} from '../../../../ui/atoms/Icons';
-import {SwipeableRow} from '../../../../ui/atoms/SwipeableRow';
-import {ListSection} from '../../../../ui/molecules/ListSection';
-import {ListRow} from '../../../../ui/molecules/ListRow';
+import {EmptyState} from '../../../../ui/atoms/EmptyState';
+import {AddFab} from '../../../../ui/atoms/AddFab';
+import {AppBar} from '../../../../ui/molecules/AppBar';
+import {SummaryFigure} from '../../../../ui/molecules/SummaryFigure';
+import {HintDisclosure} from '../../../../ui/molecules/HintDisclosure';
+import {SectionHeader} from '../../../../ui/molecules/SectionHeader';
+import {Row} from '../../../../ui/molecules/Row';
 import {useCommitments} from '../../../../ui/hooks/useCommitments';
 import {useComingUp, useComingUpActions, type ComingUpRow} from '../../../../ui/hooks/useComingUp';
 import {useThemeColors} from '../../../../ui/hooks/useThemeColors';
+import {useFabScroll} from '../../../../ui/hooks/useFabScroll';
 import {useFormatAmount} from '../../../../ui/hooks/useFormatAmount';
 import {formatDisplayDate} from '../../../../platform/dateFormat';
 import {goBack, navigate} from '../../../../platform/navigationUtils';
@@ -22,7 +22,8 @@ import {foldByRule, type FoldedDue} from '../../../../domain/commitments';
 import type {ParseKeys} from 'i18next';
 import {useRecurring} from '../../hooks/useRecurring';
 import {RuleRow} from '../../components/RuleRow';
-import {DayTile} from '../../components/DayTile';
+import {DueCard} from '../../components/DueCard';
+import {KIND_LABEL, MOVE_TINT} from '../../ruleCopy';
 import {gs} from '../../../../ui/globalStyles';
 
 /** "Everything that repeats", grouped as Home's flows are: money in, spent, and moves (board a-comingup). */
@@ -31,34 +32,6 @@ const GROUPS: ReadonlyArray<{target: RuleTarget; label: ParseKeys}> = [
   {target: 'expense', label: 'recurring.groupSpent'},
   {target: 'transfer', label: 'recurring.groupMoves'},
 ];
-
-const KIND_LABEL: Record<RuleTarget, ParseKeys> = {
-  expense: 'recurring.kindSpent',
-  income: 'recurring.kindIn',
-  transfer: 'recurring.kindMove',
-};
-
-/** A pill under a row that waits for the user: Skip (quiet) or the way forward (dark). */
-const Pill: React.FC<{label: string; strong?: boolean; onPress: () => void}> = ({label, strong = false, onPress}) => {
-  const colors = useThemeColors();
-  return (
-    <Pressable
-      onPress={onPress}
-      accessibilityRole="button"
-      accessibilityLabel={label}
-      style={[
-        gs.rounded12,
-        gs.px14,
-        gs.center,
-        styles.pill,
-        {backgroundColor: strong ? colors.primaryText : colors.secondaryBackground},
-      ]}>
-      <PrimaryText size={13} weight="semibold" color={strong ? colors.buttonText : colors.primaryText}>
-        {label}
-      </PrimaryText>
-    </Pressable>
-  );
-};
 
 /**
  * What is coming up (3.0, plan P9; canvas 2026-11-21, board a-comingup):
@@ -71,14 +44,22 @@ export const RecurringScreen = () => {
   const {t} = useTranslation();
   const colors = useThemeColors();
   const formatAmount = useFormatAmount();
+  const fabScroll = useFabScroll();
   const {behind, asks, addMissed, skipMissed, skipAsk} = useRecurring();
-  const {still, nextStart} = useCommitments(true);
+  const {still, nextStart, bills, cardBills} = useCommitments(true);
   // A rule that comes several times before the month is out is one line with its sum ("Milk, 3 more times").
-  const folded = useMemo(() => foldByRule(still.items), [still.items]);
+  // F139: an occurrence that waits for its amount is listed under "needs you" only, not again under
+  // "Before"; the figure above still counts it as it did ("+1 varies").
+  const folded = useMemo(() => {
+    const asked = new Set(asks.map(ask => `${ask.ruleId}:${ask.index}`));
+    return foldByRule(still.items.filter(item => !asked.has(`${item.ruleId}:${item.index}`)));
+  }, [still.items, asks]);
   const coming = useComingUp(folded, true);
-  const {rules, rows, categoryOf, accountName} = coming;
+  const {rules, rows, categoryOf, accountName, isOwedAccount} = coming;
   const {paid, skip} = useComingUpActions();
   const [showRules, setShowRules] = useState(true);
+  // B3 (manual-2026-12 F137): "Before <date>" folds as "Everything that repeats" does.
+  const [showBefore, setShowBefore] = useState(true);
   const byTarget = useMemo(
     () => new Map(GROUPS.map(({target}) => [target, rules.filter(rule => rule.target === target)])),
     [rules],
@@ -87,200 +68,262 @@ export const RecurringScreen = () => {
   const before = formatDisplayDate(nextStart, 'dayMonth');
   const waiting = behind.length + asks.length;
 
-  /** "Spent · Subscriptions · tomorrow · Jupiter", "Move to ICICI Coral · 24 Nov". */
-  const detailOf = (row: ComingUpRow<FoldedDue>): string => {
-    const when = row.due.more > 0 ? t('recurring.moreTimes', {when: row.when, count: row.due.more}) : row.when;
-    return (
-      row.due.target === 'transfer'
-        ? [row.toAccount ? t('recurring.moveTo', {account: row.toAccount}) : t(KIND_LABEL.transfer), when]
-        : [t(KIND_LABEL[row.due.target]), row.category?.name, when, row.account]
-    )
+  /** P5-L4 (D-J): into a card or a loan, "Pay <card> bill"; between held accounts, "Move to <account>". */
+  const moveWords = (toAccount: string, paysBill: boolean): string =>
+    toAccount === ''
+      ? t(KIND_LABEL.transfer)
+      : paysBill
+        ? t('recurring.payBill', {account: toAccount})
+        : t('recurring.moveTo', {account: toAccount});
+
+  /** What a row is: its category, or where a move goes. */
+  const whatOf = (row: ComingUpRow<FoldedDue>): string =>
+    row.due.target === 'transfer' ? moveWords(row.toAccount, row.paysBill) : (row.category?.name ?? '');
+
+  const moreOf = (row: ComingUpRow<FoldedDue>): string =>
+    row.due.more === 0
+      ? ''
+      : row.due.sum === null
+        ? t('recurring.moreTimesOnly', {count: row.due.more})
+        : t('recurring.thenMoreInAll', {count: row.due.more, amount: formatAmount(row.due.sum)});
+
+  /** The one line (owner walk 2026-12-12): "Subscriptions · 14 Dec", then a folded run's "then 2 more, ₹1,260 in all". */
+  const lineOf = (row: ComingUpRow<FoldedDue>): string =>
+    [whatOf(row), formatDisplayDate(row.due.day, 'dayMonth'), moreOf(row)].filter(Boolean).join(' · ');
+
+  /** What a screen reader hears: the day, the kind, the line's words and the account (P5-H3). */
+  const spokenOf = (row: ComingUpRow<FoldedDue>): string =>
+    [
+      row.when,
+      row.due.target === 'transfer' ? '' : t(KIND_LABEL[row.due.target]),
+      whatOf(row),
+      moreOf(row),
+      row.account,
+    ]
       .filter(Boolean)
       .join(' · ');
-  };
 
+  const addRule = () => navigate('RuleFormScreen', {});
+
+  // CU4: the value is the first occurrence, the one Paid writes; the run's sum is on the line.
   const amountOf = (row: ComingUpRow<FoldedDue>): string =>
-    row.due.sum === null ? t('recurring.variesShort') : formatAmount(row.due.sum);
+    row.due.amount === null ? t('recurring.variesShort') : formatAmount(row.due.amount);
+
+  /** A rule's tile: its category's icon and colour, as Home's rows; a move's arrows. */
+  const tileOf = (target: RuleTarget, categoryId: string) => {
+    const category = target === 'transfer' ? undefined : categoryOf(categoryId);
+    return target === 'transfer'
+      ? {icon: 'arrow-left-right' as const, tint: MOVE_TINT}
+      : {dynamicIcon: category?.icon || 'circle-dot', tint: category?.color || undefined};
+  };
+  const needsYouTag = {label: t('debtsTab.needsYouTag'), tone: 'attention' as const};
+
+  // The figure's one sub-line, as Home's and Reports' (SummaryFigure companion): what varies, then
+  // D-L's card bills and H3's spending bills (Home's "Spending bills" figure, found here on arrival).
+  const companion = [
+    still.varies.length > 0 ? t('recurring.plusVary', {count: still.varies.length}) : '',
+    cardBills > 0 ? t('recurring.includesCardBills', {amount: formatAmount(cardBills)}) : '',
+    bills > 0 ? t('recurring.spendingBills', {amount: formatAmount(bills)}) : '',
+  ]
+    .filter(Boolean)
+    .join(' · ');
 
   return (
     <PrimaryView colors={colors}>
-      <View style={[gs.mb20, gs.mt20]}>
-        <AppHeader
-          onPress={goBack}
-          colors={colors}
-          text={t('recurring.title')}
-          rightAction={
-            <TouchableOpacity
-              onPress={() => navigate('RuleFormScreen', {})}
-              accessibilityRole="button"
-              accessibilityLabel={t('recurring.add')}
-              style={gs.minTouch}>
-              <Icon name="plus" size={22} color={colors.primaryText} />
-            </TouchableOpacity>
-          }
-        />
-      </View>
-      <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={gs.pb80}>
+      <AppBar variant="pushed" title={t('recurring.title')} onBack={goBack} />
+      <ScrollView
+        showsVerticalScrollIndicator={false}
+        contentContainerStyle={gs.pb80}
+        onScroll={fabScroll.onScroll}
+        scrollEventThrottle={fabScroll.scrollEventThrottle}>
         {rules.length === 0 ? (
-          <View style={[gs.py12, gs.mb15]}>
-            <PrimaryText size={15} weight="semibold" style={gs.mb5}>
-              {t('recurring.emptyTitle')}
-            </PrimaryText>
-            <PrimaryText size={13} color={colors.secondaryText} style={gs.mb15}>
-              {t('recurring.emptyBody')}
-            </PrimaryText>
-            <PrimaryButton
-              onPress={() => navigate('RuleFormScreen', {})}
-              colors={colors}
-              buttonTitle={t('recurring.add')}
-            />
-          </View>
+          <EmptyState
+            colors={colors}
+            type="Recurring"
+            message={t('recurring.emptyBody')}
+            action={{label: t('recurring.add'), onPress: addRule}}
+          />
         ) : (
-          <View style={[gs.py12, gs.px14, gs.rounded12, {backgroundColor: colors.containerColor}]}>
-            <PrimaryText size={11} color={colors.secondaryText} style={styles.small}>
-              {still.items.length > 0
-                ? t('recurring.stillToPay', {date: before})
-                : t('recurring.nothingToPay', {date: before})}
-            </PrimaryText>
-            {still.items.length > 0 ? (
-              <Amount size={24} weight="bold" style={styles.big}>
-                {formatAmount(still.total)}
-              </Amount>
-            ) : null}
-            {still.varies.length > 0 ? (
-              <PrimaryText size={11} color={colors.secondaryText} style={styles.small}>
-                {t('money.plusVaries', {titles: still.varies.join(', ')})}
-              </PrimaryText>
-            ) : null}
-            <PrimaryText size={11} color={colors.secondaryText} style={styles.small}>
-              {t('recurring.planNote')}
-            </PrimaryText>
-          </View>
+          // P5-C1: one figure, what is still to pay before the month is out. D-I: that it is a plan
+          // in no total is said once, as a chip; the names that vary are on their rows ("Varies").
+          <SummaryFigure
+            label={
+              still.items.length > 0
+                ? t('recurring.stillToPayBefore', {date: before})
+                : t('recurring.nothingToPay', {date: before})
+            }
+            figure={still.items.length > 0 ? formatAmount(still.total) : undefined}
+            companion={companion || undefined}>
+            <View style={gs.mt8}>
+              <HintDisclosure
+                id="recurring.planNote"
+                mode="required"
+                text={t('recurring.planNote')}
+                short={t('recurring.plansChip')}
+              />
+            </View>
+          </SummaryFigure>
         )}
 
-        {waiting > 0 ? (
-          <ListSection title={t('recurring.needsYou', {count: waiting})} tone="attention" style={styles.section}>
-            {asks.map(ask => {
-              const rule = ruleById.get(ask.ruleId);
-              const due = t('recurring.dueOn', {date: formatDisplayDate(ask.day, 'dayMonth')});
-              const toAccount = rule ? accountName(rule.toAccountId) : '';
-              const detail = (
-                ask.target === 'transfer'
-                  ? [toAccount ? t('recurring.moveTo', {account: toAccount}) : t(KIND_LABEL.transfer), due]
-                  : [t(KIND_LABEL[ask.target]), rule ? categoryOf(rule.categoryId)?.name : '', due]
-              )
-                .concat(t('recurring.variesLower'))
+        {waiting > 0 ? <SectionHeader title={t('recurring.needsYou', {count: waiting})} tone="attention" /> : null}
+        {asks.map(ask => {
+          const rule = ruleById.get(ask.ruleId);
+          const category = rule && ask.target !== 'transfer' ? categoryOf(rule.categoryId) : undefined;
+          const due = t('recurring.dueOn', {date: formatDisplayDate(ask.day, 'dayMonth')});
+          const what =
+            ask.target === 'transfer'
+              ? moveWords(rule ? accountName(rule.toAccountId) : '', rule ? isOwedAccount(rule.toAccountId) : false)
+              : (category?.name ?? '');
+          // C30 (F121): a rule with no name (money in may have none) is called by its category.
+          const title = ask.title || (category?.name ?? '');
+          const confirm = () => navigate('ConfirmRecurringScreen', {ruleId: ask.ruleId, index: ask.index});
+          return (
+            <DueCard
+              key={`${ask.ruleId}:${ask.index}`}
+              rowKey={`ask:${ask.ruleId}:${ask.index}`}
+              {...tileOf(ask.target, rule?.categoryId ?? '')}
+              title={title}
+              subtitle={[what, due].filter(Boolean).join(' · ')}
+              value={t('recurring.variesShort')}
+              tag={needsYouTag}
+              // The amount is what it waits for: a tap opens Enter amount.
+              onPress={confirm}
+              primary={{label: t('recurring.confirm'), icon: 'pencil', run: confirm}}
+              secondary={{label: t('recurring.skip'), icon: 'x', run: () => logRejection(skipAsk({...ask, title}))}}
+              accessibilityLabel={[
+                title,
+                t('debtsTab.needsYouTag'),
+                t(KIND_LABEL[ask.target]),
+                what,
+                due,
+                t('recurring.variesLower'),
+              ]
                 .filter(Boolean)
-                .join(' · ');
-              return (
-                <View key={`${ask.ruleId}:${ask.index}`}>
-                  <ListRow tile={<DayTile day={ask.day} />} title={ask.title} subtitle={detail} />
-                  <View style={[gs.row, gs.gap8, gs.px14, styles.pills]}>
-                    <Pill label={t('recurring.skip')} onPress={() => logRejection(skipAsk(ask))} />
-                    <Pill
-                      label={t('recurring.confirm')}
-                      strong
-                      onPress={() => navigate('ConfirmRecurringScreen', {ruleId: ask.ruleId, index: ask.index})}
-                    />
-                  </View>
-                </View>
-              );
-            })}
-            {behind.map(rule => (
-              <View key={rule.ruleId}>
-                <ListRow
-                  icon="alert-circle"
-                  iconColor={colors.accentOrange}
-                  title={rule.title}
-                  subtitle={t('recurring.missedLine', {count: rule.missed})}
-                />
-                <View style={[gs.row, gs.gap8, gs.px14, styles.pills]}>
-                  <Pill label={t('recurring.missedSkip')} onPress={() => logRejection(skipMissed(rule.ruleId))} />
-                  <Pill label={t('recurring.missedAdd')} strong onPress={() => logRejection(addMissed(rule.ruleId))} />
-                </View>
-              </View>
-            ))}
-          </ListSection>
-        ) : null}
+                .join(', ')}
+            />
+          );
+        })}
+        {behind.map(missed => {
+          const rule = ruleById.get(missed.ruleId);
+          const title = missed.title || (categoryOf(rule?.categoryId ?? '')?.name ?? '');
+          const line = t('recurring.missedLine', {count: missed.missed});
+          return (
+            <DueCard
+              key={missed.ruleId}
+              rowKey={`missed:${missed.ruleId}`}
+              {...tileOf(rule?.target ?? 'expense', rule?.categoryId ?? '')}
+              title={title}
+              subtitle={line}
+              tag={needsYouTag}
+              // Two ways out and neither is the obvious one: a tap opens the menu of both.
+              primary={{
+                label: t('recurring.missedAdd'),
+                icon: 'check',
+                run: () => logRejection(addMissed(missed.ruleId)),
+              }}
+              secondary={{
+                label: t('recurring.missedSkip'),
+                icon: 'x',
+                run: () => logRejection(skipMissed(missed.ruleId)),
+              }}
+              accessibilityLabel={[title, t('debtsTab.needsYouTag'), line].filter(Boolean).join(', ')}
+            />
+          );
+        })}
 
-        <ListSection
-          title={t('recurring.before', {date: before})}
-          trailing={rows.length > 0 ? formatAmount(still.total) : undefined}
-          style={styles.section}>
-          {rows.map(row => {
-            const amount = amountOf(row);
-            const detail = detailOf(row);
-            const line = (
-              <ListRow
-                tile={<DayTile day={row.due.day} />}
-                title={row.due.title}
-                subtitle={detail}
-                value={amount}
-                onPress={() => navigate('RuleFormScreen', {ruleId: row.due.ruleId})}
-                chevron={false}
-                accessibilityLabel={t('recurring.dueA11y', {title: row.due.title, when: detail, amount})}
-              />
-            );
-            return row.actionable ? (
-              <SwipeableRow
-                key={`${row.due.ruleId}:${row.due.index}`}
-                rowKey={`${row.due.ruleId}:${row.due.index}`}
-                onEdit={() => logRejection(paid(row))}
-                onDelete={() => logRejection(skip(row))}
-                editLabel={t('recurring.paid')}
-                deleteLabel={t('recurring.skip')}
-                editIcon="check"
-                deleteIcon="x"
-                menuTitle={row.due.title}
-                accessibilityLabel={t('recurring.dueA11y', {title: row.due.title, when: detail, amount})}
-                colors={colors}>
-                {line}
-              </SwipeableRow>
-            ) : (
-              <View key={`${row.due.ruleId}:${row.due.index}`}>{line}</View>
-            );
-          })}
-        </ListSection>
+        {/* The sum is the figure above: the heading does not say it again (B5 new #3). B3 (F137): it folds. */}
+        {rows.length > 0 ? (
+          <SectionHeader
+            title={t('recurring.before', {date: before})}
+            onPress={() => setShowBefore(shown => !shown)}
+            expanded={showBefore}
+          />
+        ) : null}
+        {showBefore
+          ? rows.map(row => {
+              const amount = amountOf(row);
+              const key = `${row.due.ruleId}:${row.due.index}`;
+              const label = t('recurring.dueA11y', {title: row.title, when: spokenOf(row), amount});
+              const tile = tileOf(row.due.target, row.category?.id ?? '');
+              const figure = row.due.amount === null ? {value: amount} : {amount};
+              const open = () => navigate('RuleFormScreen', {ruleId: row.due.ruleId});
+              return row.actionable ? (
+                <DueCard
+                  key={key}
+                  rowKey={key}
+                  {...tile}
+                  title={row.title}
+                  subtitle={lineOf(row)}
+                  {...figure}
+                  onPress={open}
+                  // CU4: each names the day it acts on, the first of a folded row's run. H13: a full swipe pays.
+                  primary={{
+                    label: t('recurring.paidOn', {date: formatDisplayDate(row.due.day, 'dayMonth')}),
+                    icon: 'check',
+                    run: () => logRejection(paid(row)),
+                  }}
+                  secondary={{
+                    label: t('recurring.skipOn', {date: formatDisplayDate(row.due.day, 'dayMonth')}),
+                    icon: 'x',
+                    run: () => logRejection(skip(row)),
+                  }}
+                  primaryOnSwipe
+                  accessibilityLabel={label}
+                />
+              ) : (
+                <Row
+                  key={key}
+                  container="card"
+                  appearance="planned"
+                  {...tile}
+                  title={row.title}
+                  subtitle={lineOf(row)}
+                  {...figure}
+                  amountColor={colors.primaryText}
+                  onPress={open}
+                  chevron={false}
+                  accessibilityLabel={label}
+                />
+              );
+            })
+          : null}
 
         {rules.length > 0 ? (
-          <View>
-            <TouchableOpacity
-              onPress={() => setShowRules(shown => !shown)}
-              accessibilityRole="button"
-              accessibilityState={{expanded: showRules}}
-              style={[gs.rowBetweenCenter, styles.toggle]}>
-              <PrimaryText size={14} weight="medium">
-                {t('recurring.allRulesCount', {total: rules.length})}
-              </PrimaryText>
-              <Icon name={showRules ? 'chevron-down' : 'chevron-right'} size={16} color={colors.primaryText} />
-            </TouchableOpacity>
-            {showRules
-              ? GROUPS.map(({target, label}) => (
-                  <ListSection key={target} title={t(label)} style={styles.section}>
-                    {(byTarget.get(target) ?? []).map(rule => (
-                      <RuleRow
-                        key={rule.id}
-                        rule={rule}
-                        category={target === 'transfer' ? '' : (categoryOf(rule.categoryId)?.name ?? '')}
-                        toAccount={target === 'transfer' ? accountName(rule.toAccountId) : ''}
-                        onPress={() => navigate('RuleFormScreen', {ruleId: rule.id})}
-                      />
-                    ))}
-                  </ListSection>
-                ))
-              : null}
-          </View>
+          <SectionHeader
+            title={t('recurring.allRulesCount', {total: rules.length})}
+            onPress={() => setShowRules(shown => !shown)}
+            expanded={showRules}
+          />
         ) : null}
+        {rules.length > 0 && showRules
+          ? GROUPS.map(({target, label}) => {
+              const group = byTarget.get(target) ?? [];
+              return group.length === 0 ? null : (
+                <View key={target}>
+                  <SectionHeader title={t(label)} />
+                  {group.map(rule => (
+                    <RuleRow
+                      key={rule.id}
+                      rule={rule}
+                      category={target === 'transfer' ? undefined : categoryOf(rule.categoryId)}
+                      toAccount={target === 'transfer' ? accountName(rule.toAccountId) : ''}
+                      paysBill={target === 'transfer' && isOwedAccount(rule.toAccountId)}
+                      onPress={() => navigate('RuleFormScreen', {ruleId: rule.id})}
+                    />
+                  ))}
+                </View>
+              );
+            })
+          : null}
       </ScrollView>
+      <AddFab
+        kind="rule"
+        onPress={addRule}
+        label={t('recurring.add')}
+        colors={colors}
+        scrolledAway={fabScroll.fabAway}
+        aboveSafeArea
+      />
     </PrimaryView>
   );
 };
-
-const styles = StyleSheet.create({
-  small: {lineHeight: 15},
-  big: {lineHeight: 32},
-  section: {marginTop: 20},
-  pills: {paddingBottom: 12},
-  pill: {height: 36},
-  toggle: {minHeight: 48, marginTop: 12},
-});

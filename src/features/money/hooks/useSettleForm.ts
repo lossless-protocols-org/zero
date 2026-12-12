@@ -13,12 +13,13 @@ import {SETTLEMENT_DESCRIPTION} from '../../../i18n/displayNames';
 import {getISODateTime, todayIsoDay} from '../../../domain/dates';
 import {fromMoneyUnits, toMoneyUnits} from '../../../domain/money';
 import {sideOfType, type AccountSide} from '../../../domain/accounts';
-import {goBack} from '../../../platform/navigationUtils';
+import {leaveSaved} from '../../../ui/hooks/useDiscardGuard';
 import {appendErrorLog} from '../../../platform/errorLog';
 import {useDialog} from '../../../ui/context/DialogContext';
 import {useProFeature} from '../../../ui/hooks/useProFeature';
 import {useIncomeCategories} from '../../../ui/hooks/useIncomeCategories';
 import {useFormatAmount} from '../../../ui/hooks/useFormatAmount';
+import {accountPickerGroups} from '../../../ui/accountPickerGroups';
 
 /** The account the money went through, with today's balance (Pro). */
 export interface SettleAccount {
@@ -64,7 +65,7 @@ export const useSettleForm = ({debtorId}: SettleTarget) => {
   const [accounts, setAccounts] = useState<readonly AccountSummary[]>([]);
   const [balances, setBalances] = useState<ReadonlyMap<string, SettleAccount>>(new Map());
   const [accountId, setAccountId] = useState<string | null>(null);
-  const [way, setWay] = useState<SettleWay>('paidBack');
+  const [way, setWayState] = useState<SettleWay>('paidBack');
   const [amount, setAmount] = useState('');
   const [pickerDate, setPickerDate] = useState(getISODateTime());
   const [categoryId, setCategoryId] = useState<string | null>(null);
@@ -92,7 +93,8 @@ export const useSettleForm = ({debtorId}: SettleTarget) => {
         if (me) {
           setAmount(String(Math.abs(me.balance)));
         }
-        const active = found.filter(account => account.active);
+        // A2 (F163): settled money lands in cash or a bank; a card or a loan is paid with a Move.
+        const active = found.filter(account => account.active && sideOfType(account.type) === 'held');
         setAccounts(active);
         setBalances(
           new Map(
@@ -118,7 +120,19 @@ export const useSettleForm = ({debtorId}: SettleTarget) => {
   const theyOwe = (person?.balance ?? 0) > 0;
   const stands = Math.abs(person?.balance ?? 0);
   const categories = theyOwe ? expenseCategories : incomeCategories;
-  const category = categories.find(c => c.id === categoryId) ?? categories[0];
+  // SE1: none until the user picks one (it used to be the first, booked without a word).
+  const category = categories.find(c => c.id === categoryId);
+
+  // F130: the category belongs to a debt let go; changing the way drops it, so a later let go asks again.
+  const setWay = useCallback(
+    (next: SettleWay) => {
+      if (next !== way) {
+        setWayState(next);
+        setCategoryId(null);
+      }
+    },
+    [way],
+  );
 
   const amountSchema = useMemo(() => createAmountSchema(currencyCode), [currencyCode]);
   const value = Number(amount);
@@ -141,9 +155,16 @@ export const useSettleForm = ({debtorId}: SettleTarget) => {
 
   const pickAccount = useCallback(() => {
     void SheetManager.show('account-picker-sheet', {
-      payload: {accounts: [...accounts], selectedId: accountId ?? undefined, onSelect: setAccountId},
+      payload: {
+        accounts: [...accounts],
+        selectedId: accountId ?? undefined,
+        onSelect: setAccountId,
+        groups: accountPickerGroups(accounts, t),
+        // Until this form's own read lands the sheet reads today's balances itself (CU3).
+        balances: balances.size > 0 ? new Map([...balances].map(([id, row]) => [id, row.balance])) : undefined,
+      },
     });
-  }, [accounts, accountId]);
+  }, [accounts, accountId, balances, t]);
 
   // M7 (audit 2026-11-29): `saving` is render state, so two taps in one frame both read it as
   // false and settle twice. The ref holds at once; released only on a failure (a saved form leaves).
@@ -178,7 +199,7 @@ export const useSettleForm = ({debtorId}: SettleTarget) => {
       await showAlert({type: 'error', message: t('debts.actionFailed')});
       return;
     }
-    goBack();
+    leaveSaved();
   }, [valid, person, way, category, userId, debtorId, value, pickerDate, pro, accountId, showAlert, t]);
 
   return {

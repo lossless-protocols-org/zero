@@ -5,11 +5,11 @@ import {
   ACCOUNT_TYPES,
   accountKindKey,
   accountNameKey,
-  builtInKindOf,
   canPayFrom,
   checkpointKindFor,
   classOf,
   cleanAccountKind,
+  isListed,
   cleanAccountName,
   headingPresetOf,
   isOwedType,
@@ -100,10 +100,6 @@ describe('held and owed (approved model A2)', () => {
     expect(isValidAccountKind('')).toBe(true);
     expect(isValidAccountKind('x'.repeat(ACCOUNT_KIND_MAX))).toBe(true);
     expect(isValidAccountKind('x'.repeat(ACCOUNT_KIND_MAX + 1))).toBe(false);
-    expect(builtInKindOf('card')).toBe('credit');
-    expect(builtInKindOf('wallet')).toBe('wallet');
-    expect(builtInKindOf('loan')).toBeNull();
-    expect(builtInKindOf('investment')).toBeNull();
   });
 });
 
@@ -147,5 +143,14 @@ describe('a person is an account (design §2.1 PersonBalance)', () => {
 
   it('a period is both ends and the moves between them, and later rows are left out', () => {
     expect(personPeriodOf(rows, '2026-10-31', '2026-11-21')).toEqual({start: 20_000, end: 13_200, moves: -6_800});
+  });
+});
+
+describe('which accounts are listed (X23: moved here from the deleted AccountSections)', () => {
+  it('lists every open account, and a closed one only while it still holds or owes money', () => {
+    expect(isListed({active: true, balance: 0})).toBe(true);
+    expect(isListed({active: false, balance: 120})).toBe(true);
+    expect(isListed({active: false, balance: -40})).toBe(true);
+    expect(isListed({active: false, balance: 0})).toBe(false);
   });
 });

@@ -37,7 +37,8 @@ export const budgetScopeOptions = (
     categoryId: '',
     name: overallName,
     currentAmount: overall?.amount,
-    isRecurring: overall?.monthKey.kind === 'recurring',
+    // F54 (owner ruling C15): a scope with no budget yet starts with "Apply every month" on.
+    isRecurring: overall ? overall.monthKey.kind === 'recurring' : true,
   },
   ...categories.map(category => {
     const budget = budgetsByCategory[category.id];
@@ -47,7 +48,7 @@ export const budgetScopeOptions = (
       icon: category.icon || undefined,
       color: category.color || undefined,
       currentAmount: budget?.amount,
-      isRecurring: budget?.monthKey.kind === 'recurring',
+      isRecurring: budget ? budget.monthKey.kind === 'recurring' : true,
     };
   }),
 ];

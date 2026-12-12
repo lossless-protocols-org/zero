@@ -1,4 +1,5 @@
 import {useCallback, useEffect, useMemo, useState} from 'react';
+import {useTranslation} from 'react-i18next';
 import {SheetManager} from 'react-native-actions-sheet';
 import {useAppSelector} from '../../store/hooks';
 import {selectUserId} from '../../store/slices/userIdSlice';
@@ -6,6 +7,7 @@ import {getAccounts, type AccountSummary} from '../../data/services/accountServi
 import {appendErrorLog} from '../../platform/errorLog';
 import {canPayFrom} from '../../domain/accounts';
 import {useProFeature} from './useProFeature';
+import {accountPickerGroups} from '../accountPickerGroups';
 
 /**
  * The account row of the debt form (3.0, Pro): which account the money moved
@@ -17,6 +19,7 @@ import {useProFeature} from './useProFeature';
  * `chosen`: undefined until the user picks.
  */
 export const useDebtAccount = (current: string | null | undefined) => {
+  const {t} = useTranslation();
   const pro = useProFeature('accounts');
   const userId = useAppSelector(selectUserId);
   const [accounts, setAccounts] = useState<AccountSummary[]>([]);
@@ -48,9 +51,10 @@ export const useDebtAccount = (current: string | null | undefined) => {
         accounts: active,
         selectedId: selectedId ?? '',
         onSelect: (id: string) => setChosen(id),
+        groups: accountPickerGroups(active, t),
       },
     });
-  }, [active, selectedId]);
+  }, [active, selectedId, t]);
 
   return {
     shown: pro && active.length > 0,

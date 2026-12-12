@@ -41,7 +41,18 @@ export interface WidgetSnapshot {
   budget: {progress: number; over: boolean; text: string} | null;
   /** "Received ₹50,000 · Kept ₹4,971" once the month has money in. */
   incomeLine: string | null;
-  labels: {today: string; addExpense: string; addIncome: string; summary: string};
+  labels: {
+    today: string;
+    addExpense: string;
+    addIncome: string;
+    /** What a screen reader says for the figures; with amounts hidden it says so, never the mask (C7). */
+    summary: string;
+    /**
+     * With amounts hidden, the spoken summary with %@ for the month ("%@ spending hidden"), so the
+     * native side can say it for a new month after a rollover; "" while amounts show.
+     */
+    hiddenSummary: string;
+  };
   /**
    * Category chips for a one-tap quick add, most used first (at most
    * QUICK_CHIPS). Names only, never amounts, so they show with amounts hidden.
@@ -100,6 +111,8 @@ interface WidgetAgain {
   amount: number;
   /** The amount as the app writes it ("₹20"). */
   amountText: string;
+  /** The account the repeated entry was paid from, so the copy lands there too (F34); null when unknown. */
+  accountId: string | null;
 }
 
 /** How many category chips the widget can show at most. */
@@ -146,6 +159,8 @@ interface WidgetText {
   addExpense: string;
   addIncome: string;
   hidden: string;
+  /** The spoken summary with amounts hidden, %@ for the month ("%@ spending hidden"). */
+  hiddenSummary: string;
   left: (amount: string) => string;
   over: (amount: string) => string;
   incomeLine: (received: string, kept: number, keptText: string) => string;
@@ -153,6 +168,9 @@ interface WidgetText {
   /** The same sentences with %@ / %1$@ in place of every figure, for the iOS side. */
   templates: WidgetLive['templates'];
 }
+
+/** Puts the month into a "%@" template, as the native side does after a rollover. */
+const fill = (template: string, month: string): string => template.split('%@').join(month);
 
 /** The snapshot for a device with no user yet: the widget shows "Open zero to start". */
 export const setupSnapshot = (locale: string, now: number): WidgetSnapshot => ({
@@ -168,7 +186,7 @@ export const setupSnapshot = (locale: string, now: number): WidgetSnapshot => ({
   zero: '',
   budget: null,
   incomeLine: null,
-  labels: {today: '', addExpense: '', addIncome: '', summary: ''},
+  labels: {today: '', addExpense: '', addIncome: '', summary: '', hiddenSummary: ''},
   quick: [],
   categories: [],
   incomeCategoryId: null,
@@ -182,12 +200,15 @@ export const setupSnapshot = (locale: string, now: number): WidgetSnapshot => ({
 
 export const buildWidgetSnapshot = (f: WidgetFigures, text: WidgetText): WidgetSnapshot => {
   const show = (value: string): string => (f.hideAmounts ? text.hidden : value);
-  const spentMonth = show(text.spend(f.spentMonth));
-  const spentToday = show(text.spend(f.spentToday));
+  // Below zero only once rounded to the currency (F89): −0.004 is "₹0", never "₹0 back" or "₹0 over".
+  const belowZero = (amount: number): boolean => amount < 0 && text.money(-amount) !== text.money(0);
+  const signed = (amount: number): number => (belowZero(amount) ? amount : Math.abs(amount));
+  const spentMonth = show(text.spend(signed(f.spentMonth)));
+  const spentToday = show(text.spend(signed(f.spentToday)));
 
   let budget: WidgetSnapshot['budget'] = null;
   if (f.budget !== null && f.budget > 0 && !f.hideAmounts) {
-    const left = keptOf(f.budget, f.spentMonth);
+    const left = signed(keptOf(f.budget, f.spentMonth));
     budget = {
       progress: Math.max(0, Math.min(1, f.spentMonth / f.budget)),
       over: left < 0,
@@ -208,12 +229,13 @@ export const buildWidgetSnapshot = (f: WidgetFigures, text: WidgetText): WidgetS
       categoryName,
       amount: entry.amount,
       amountText: text.money(entry.amount),
+      accountId: entry.accountId ?? null,
     };
   };
   const again = f.hideAmounts ? [] : f.again.flatMap(entry => offer(entry) ?? []);
   const last = f.hideAmounts || !f.last ? null : offer(f.last);
 
-  const kept = keptOf(f.received, f.spentMonth);
+  const kept = signed(keptOf(f.received, f.spentMonth));
   const incomeLine =
     f.received > 0 ? text.incomeLine(show(text.money(f.received)), kept, show(text.money(Math.abs(kept)))) : null;
 
@@ -234,7 +256,11 @@ export const buildWidgetSnapshot = (f: WidgetFigures, text: WidgetText): WidgetS
       today: text.today,
       addExpense: text.addExpense,
       addIncome: text.addIncome,
-      summary: text.summary(f.monthLabel, spentMonth, spentToday),
+      // Amounts hidden: say so, never "••••" (C7, F35).
+      summary: f.hideAmounts
+        ? fill(text.hiddenSummary, f.monthLabel)
+        : text.summary(f.monthLabel, spentMonth, spentToday),
+      hiddenSummary: f.hideAmounts ? text.hiddenSummary : '',
     },
     quick: f.quick.slice(0, QUICK_CHIPS).map(({id, name}) => ({id, name})),
     categories: f.quick.map(({id, name}) => ({id, name})),

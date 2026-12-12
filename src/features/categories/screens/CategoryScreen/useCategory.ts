@@ -12,14 +12,12 @@ import {navigate} from '../../../../platform/navigationUtils';
 import {
   CategoryRuleError,
   countCategoryUses,
+  deleteUnusedCategoryById,
   mergeCategories,
   reorderCategories,
-  softDeleteCategoryById,
   unarchiveCategory,
-  getArchivedCategoriesInUse,
-  CATEGORY_USERS,
+  softDeleteCategoryById,
 } from '../../../../data/services/categoryService';
-import {observeTables} from '../../../../data/services/tableChanges';
 import {SheetManager} from 'react-native-actions-sheet';
 import {displayCategoryName} from '../../../../i18n/displayNames';
 import {moveInOrder, placeActiveOrder, type OrderMove} from '../../../../domain/categoryOrder';
@@ -28,9 +26,6 @@ import {useDialog} from '../../../../ui/context/DialogContext';
 import {useTranslation} from 'react-i18next';
 import {appendErrorLog, logRejection} from '../../../../platform/errorLog';
 import {useIncomeCategories} from '../../../../ui/hooks/useIncomeCategories';
-
-/** What decides the Archived list: the categories, and every table whose rows name one. */
-const ARCHIVE_TABLES = ['categories', ...CATEGORY_USERS] as const;
 
 export const useCategory = () => {
   const colors = useThemeColors();
@@ -46,39 +41,12 @@ export const useCategory = () => {
   const allIncome = useAppSelector(selectIncomeCategories);
   const userId = useAppSelector(selectUserId);
   const [refreshing, setRefreshing] = useState(false);
-  // M14b: archived categories that an entry or plan still names, listed to be brought back (owner:
-  // an unused one stays archived in storage, unlisted). Read on mount and after any write to
-  // categories or to what names them, so one whose last entry goes drops off. Income ones only with
-  // Pro: Free has one income category, and one brought back would be a second (src/pro/projection.ts).
-  const [archivedCategories, setArchivedCategories] = useState<CategoryData[]>([]);
-  const [archivedIncomeAll, setArchivedIncomeAll] = useState<CategoryData[]>([]);
-  const readArchived = useCallback(() => {
-    if (!userId) {
-      return;
-    }
-    Promise.all([getArchivedCategoriesInUse(userId, 'expense'), getArchivedCategoriesInUse(userId, 'income')])
-      .then(([expense, income]) => {
-        setArchivedCategories(expense);
-        setArchivedIncomeAll(income);
-      })
-      .catch((error: unknown) => appendErrorLog(error, false));
-  }, [userId]);
-  useEffect(() => {
-    // Emits once at once (the first read), then after each write batch; writes in one tick read once.
-    let pending: ReturnType<typeof setTimeout> | null = null;
-    const subscription = observeTables(ARCHIVE_TABLES).subscribe(() => {
-      pending ??= setTimeout(() => {
-        pending = null;
-        readArchived();
-      }, 0);
-    });
-    return () => {
-      subscription.unsubscribe();
-      if (pending !== null) {
-        clearTimeout(pending);
-      }
-    };
-  }, [readArchived]);
+  // M14b + C20 (owner, 2026-12-08): every archived category is listed to be brought back, used or
+  // not, as the archive dialog promises; Delete on an unused one removes it for good, so it is not
+  // here. The store holds archived rows too and follows every category write (store/followSession).
+  // Income ones only with Pro: Free has one income category, and one brought back would be a second.
+  const archivedCategories = useMemo(() => allExpense.filter(category => !category.categoryStatus), [allExpense]);
+  const archivedIncomeAll = useMemo(() => allIncome.filter(category => !category.categoryStatus), [allIncome]);
   const archivedIncomeCategories = useMemo(
     () => (incomeView.complete ? archivedIncomeAll : []),
     [archivedIncomeAll, incomeView.complete],
@@ -175,10 +143,22 @@ export const useCategory = () => {
     [categories, incomeCategories],
   );
 
+  /**
+   * The only income category the user has: it cannot go, and the reason is said before anything
+   * is asked (B2). Without Pro the listed one is the only one there is to the user, whatever a
+   * restored backup holds unlisted; with Pro, the last active one.
+   */
+  const isOnlyIncome = useCallback(
+    (categoryId: string) =>
+      incomeView.listed.some(category => category.id === categoryId) &&
+      (!incomeView.complete || incomeView.listed.length <= 1),
+    [incomeView],
+  );
+
   /** "Archive" from a row's actions. Without Pro the one income category stays, as with Delete. */
   const handleArchive = useCallback(
     async (categoryId: string) => {
-      if (!incomeView.complete && incomeView.listed.some(category => category.id === categoryId)) {
+      if (isOnlyIncome(categoryId)) {
         await showAlert({type: 'info', message: t('categories.lastIncomeCategory')});
         return;
       }
@@ -187,7 +167,7 @@ export const useCategory = () => {
         await archive(listed.category);
       }
     },
-    [incomeView, listedCategory, archive, showAlert, t],
+    [isOnlyIncome, listedCategory, archive, showAlert, t],
   );
 
   /** Brings an archived category back, once the user agrees. Refused while an active one has its name. */
@@ -224,9 +204,7 @@ export const useCategory = () => {
 
   const handleDelete = useCallback(
     async (categoryId: string) => {
-      // Without Pro the listed income category is the only one there is to the user, whatever a
-      // restored backup holds unlisted: it cannot go, exactly as the last one cannot.
-      if (!incomeView.complete && incomeView.listed.some(category => category.id === categoryId)) {
+      if (isOnlyIncome(categoryId)) {
         await showAlert({type: 'info', message: t('categories.lastIncomeCategory')});
         return;
       }
@@ -235,37 +213,57 @@ export const useCategory = () => {
         return;
       }
       const {category, kindList} = listed;
-      try {
-        // Thesis P7: a name may go only when nothing names it. One that entries or plans use
-        // asks where they should go, and is merged into that category (thesis section 4).
-        const uses = await countCategoryUses(categoryId);
-        if (uses > 0) {
-          const others = kindList.filter(c => c.id !== categoryId);
-          if (others.length === 0) {
-            // Nothing to merge into: archiving keeps it all (M14b), never a dead end.
-            await archive(category, t('categories.archiveNoOther', {name: displayCategoryName(category.name, t)}));
-            return;
-          }
-          void SheetManager.show('category-merge-sheet', {
-            payload: {
-              name: displayCategoryName(category.name, t),
-              uses,
-              categories: others,
-              onSelect: (intoId: string) => logRejection(mergeInto(category, intoId, uses, others)),
-              // M14b: archiving instead keeps its entries where they are, and can be undone.
-              onArchive: () => logRejection(archive(category)),
-            },
-          });
+      // Thesis P7: a name may go only when nothing names it. One that entries or plans use
+      // asks where they should go, and is merged into that category (thesis section 4).
+      const askWhereUsesGo = async (uses: number) => {
+        const others = kindList.filter(c => c.id !== categoryId);
+        if (others.length === 0) {
+          // Nothing to merge into: archiving keeps it all (M14b), never a dead end.
+          await archive(category, t('categories.archiveNoOther', {name: displayCategoryName(category.name, t)}));
           return;
         }
-        const confirmed = await showDialog({type: 'warning', message: t('category.deleteUnusedConfirm')});
+        void SheetManager.show('category-merge-sheet', {
+          payload: {
+            name: displayCategoryName(category.name, t),
+            uses,
+            categories: others,
+            onSelect: (intoId: string) => logRejection(mergeInto(category, intoId, uses, others)),
+            // M14b: archiving instead keeps its entries where they are, and can be undone.
+            onArchive: () => logRejection(archive(category)),
+          },
+        });
+      };
+      try {
+        const uses = await countCategoryUses(categoryId);
+        if (uses > 0) {
+          await askWhereUsesGo(uses);
+          return;
+        }
+        const confirmed = await showDialog({
+          type: 'warning',
+          tone: 'danger',
+          message: t('category.deleteUnusedConfirm'),
+          okLabel: t('category.deleteOk'),
+        });
         if (!confirmed) {
           return;
         }
-        await softDeleteCategoryById(categoryId);
+        // For good, not archived: a deleted category is never offered back under Archived (C20).
+        await deleteUnusedCategoryById(categoryId);
       } catch (error) {
         if (error instanceof CategoryRuleError && error.rule === 'lastIncomeCategory') {
           await showAlert({type: 'info', message: t('categories.lastIncomeCategory')});
+          return;
+        }
+        if (error instanceof CategoryRuleError && error.rule === 'inUse') {
+          // An entry or plan named it while Delete was asked (a widget entry saved, say): nothing
+          // was written, so ask where its entries go, as for any used category.
+          try {
+            await askWhereUsesGo(await countCategoryUses(categoryId));
+          } catch (again) {
+            appendErrorLog(again, false);
+            await showAlert({type: 'error', message: t('category.saveFailed')});
+          }
           return;
         }
         appendErrorLog(error, false);
@@ -273,7 +271,7 @@ export const useCategory = () => {
       }
       // A success shows through the session's category follower (store/followSession).
     },
-    [incomeView, listedCategory, mergeInto, archive, showAlert, showDialog, t],
+    [isOnlyIncome, listedCategory, mergeInto, archive, showAlert, showDialog, t],
   );
 
   /** Move up, down or to the top among the visible (active) categories of its kind. */

@@ -1,13 +1,13 @@
-import {TouchableOpacity, View} from 'react-native';
+import {TouchableOpacity} from 'react-native';
 import React from 'react';
 import {useTranslation} from 'react-i18next';
 import {PrimaryButton} from '../../../../ui/atoms/PrimaryButton';
 import {usePersonalize} from './usePersonalize';
-import {PrimaryView} from '../../../../ui/atoms/PrimaryView';
-import {FormScroll} from '../../../../ui/atoms/FormScroll';
 import {PrimaryText} from '../../../../ui/atoms/PrimaryText';
 import {CustomInput} from '../../../../ui/atoms/CustomInput';
+import {OnboardingStep} from '../../components/OnboardingStep';
 import {gs} from '../../../../ui/globalStyles';
+import {goBack} from '../../../../platform/navigationUtils';
 import {logRejection} from '../../../../platform/errorLog';
 
 export const PersonalizeScreen = () => {
@@ -16,49 +16,47 @@ export const PersonalizeScreen = () => {
   const isValid = nameSchema.isValid(name);
 
   return (
-    <PrimaryView colors={colors}>
-      <FormScroll contentStyle={gs.justifyBetween}>
-        <View>
-          <TouchableOpacity
-            style={[gs.selfEnd, gs.mt5p, gs.minTouch, gs.px10]}
-            onPress={handleSkip}
-            accessibilityRole="button">
-            <PrimaryText size={13} weight="medium" color={colors.secondaryText}>
-              {t('common.skip')}
-            </PrimaryText>
-          </TouchableOpacity>
-
-          <View style={gs.pt15p}>
-            <PrimaryText size={28} weight="bold">
-              {t('personalize.title')}
-            </PrimaryText>
-            <PrimaryText size={28} weight="bold">
-              {t('personalize.titleSuffix')}
-            </PrimaryText>
-          </View>
-
-          <PrimaryText size={14} color={colors.secondaryText} style={gs.mt6}>
-            {t('personalize.subtitle')}
+    <OnboardingStep
+      title={t('personalize.heading')}
+      // O8 + D-E: the name is shown only in Settings (no greeting anywhere).
+      subtitle={t('personalize.nameNote')}
+      onBack={() => goBack()}
+      topEnd={
+        <TouchableOpacity
+          style={[gs.minTouch, gs.justifyCenter, gs.px10]}
+          onPress={() => logRejection(handleSkip())}
+          accessibilityRole="button">
+          <PrimaryText token="meta" weight="medium" color={colors.secondaryText}>
+            {t('common.skip')}
           </PrimaryText>
-
-          <View style={gs.mt30}>
-            <CustomInput
-              input={name}
-              label={t('personalize.nameLabel')}
-              colors={colors}
-              placeholder={t('personalize.namePlaceholder')}
-              setInput={setName}
-              schema={nameSchema}
-            />
-          </View>
-        </View>
+        </TouchableOpacity>
+      }
+      // O5: pinned above the keyboard, so it is never under it.
+      footer={
         <PrimaryButton
           onPress={() => logRejection(handleSubmit())}
           colors={colors}
           buttonTitle={t('common.continue')}
           disabled={!isValid}
         />
-      </FormScroll>
-    </PrimaryView>
+      }>
+      <CustomInput
+        input={name}
+        label={t('personalize.nameLabel')}
+        colors={colors}
+        placeholder={t('personalize.namePlaceholder')}
+        setInput={setName}
+        schema={nameSchema}
+        // The step is only this field: the keyboard is up when it opens (F04).
+        autoFocus
+        // O5: return submits, as Continue does.
+        returnKeyType="done"
+        onSubmitEditing={() => {
+          if (isValid) {
+            logRejection(handleSubmit());
+          }
+        }}
+      />
+    </OnboardingStep>
   );
 };

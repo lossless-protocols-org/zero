@@ -27,13 +27,13 @@ export const WhatsNewScreen = () => {
   return (
     <PrimaryView colors={colors}>
       <View style={[gs.flex1, gs.justifyCenter, gs.gap12]}>
-        <Icon name="sparkles" size={32} color={colors.accentGreen} />
-        <PrimaryText size={24} weight="semibold" accessibilityRole="header">
+        <Icon name="sparkles" size={32} color={colors.positive} />
+        <PrimaryText token="screenTitle" weight="semibold" accessibilityRole="header">
           {t('pro.whatsNewTitle')}
         </PrimaryText>
-        <PrimaryText size={15}>{t('pro.whatsNewFree')}</PrimaryText>
-        <PrimaryText size={15}>{t('pro.whatsNewPro')}</PrimaryText>
-        <PrimaryText size={13} color={colors.secondaryText}>
+        <PrimaryText token="body">{t('pro.whatsNewFree')}</PrimaryText>
+        <PrimaryText token="body">{t('pro.whatsNewPro')}</PrimaryText>
+        <PrimaryText token="meta" color={colors.secondaryText}>
           {t('pro.whatsNewWhere')}
         </PrimaryText>
       </View>

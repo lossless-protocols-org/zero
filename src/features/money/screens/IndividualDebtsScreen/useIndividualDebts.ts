@@ -1,35 +1,34 @@
 import {useAppDispatch, useAppSelector} from '../../../../store/hooks';
-import {useThemeColors} from '../../../../ui/hooks/useThemeColors';
-import {useCallback, useEffect, useMemo, useState} from 'react';
+import {useCallback} from 'react';
 import {fetchDebtsByDebtor, selectDebtsOf} from '../../../../store/slices/debtDataSlice';
 import {goBack, navigate} from '../../../../platform/navigationUtils';
-import {deleteDebtById} from '../../../../data/services/debtService';
 import {DebtorInUseError, deleteDebtorById} from '../../../../data/services/debtorService';
 import {RouteProp, useFocusEffect} from '@react-navigation/native';
 import {useFreshWhileFocused} from '../../../../ui/hooks/useFreshWhileFocused';
 import type {HomeStackParamList} from '../../../../navigation/types';
-import {isBorrowType, netDebt} from '../../../../domain/debtType';
-import {sumAmounts} from '../../../../domain/money';
 import {appendErrorLog} from '../../../../platform/errorLog';
 import {selectDebtorData} from '../../../../store/slices/debtorDataSlice';
-import {sortByDateDesc} from '../../../../domain/dates';
-import {DebtData as DebtDocType} from '../../../../domain/types';
 import {
   clearIndividualDebtor,
   fetchIndividualDebtor,
   selectIndividualDebtorData,
 } from '../../../../store/slices/individualDebtorDataSlice';
 import {useDialog} from '../../../../ui/context/DialogContext';
+import {useDebtDelete} from '../../../../ui/hooks/useDebtDelete';
 import {useTranslation} from 'react-i18next';
 
 export type IndividualDebtsScreenRouteProp = RouteProp<HomeStackParamList, 'IndividualDebtsScreen'>;
 
+/**
+ * What the person screen does beyond reading the person (usePersonDetail,
+ * D7): the person's name at once, deleting a row or the person, Settle up
+ * and editing the person.
+ */
 export const useIndividualDebts = (route: IndividualDebtsScreenRouteProp) => {
-  const colors = useThemeColors();
   const dispatch = useAppDispatch();
   const {showDialog, showAlert} = useDialog();
+  const deleteDebt = useDebtDelete();
   const {t} = useTranslation();
-  const [refreshing, setRefreshing] = useState(false);
   const {debtorId} = route.params;
   // Only this person's debts: another person's, still loaded, read as none (audit §3.11).
   const individualDebts = useAppSelector(state => selectDebtsOf(state, debtorId));
@@ -39,51 +38,16 @@ export const useIndividualDebts = (route: IndividualDebtsScreenRouteProp) => {
   const listedDebtor = useAppSelector(state => selectDebtorData(state).find(debtor => debtor.id === debtorId));
   const debtorName = individualDebtor?.title ?? listedDebtor?.title ?? '';
 
-  const {sortedBorrowings, sortedLendings, totalBorrowings, totalLendings, debtorTotal} = useMemo(() => {
-    const sorted = sortByDateDesc(individualDebts);
-    // One rule shared with the Debts tab and totals: Borrow, or else Lend.
-    // Filtering on exact strings here left imported rows with other spellings
-    // counted in the totals but shown in neither tab (B7).
-    const borrowings = sorted.filter((debt: DebtDocType) => isBorrowType(debt.type));
-    const lendings = sorted.filter((debt: DebtDocType) => !isBorrowType(debt.type));
-
-    // Exact money units (netDebt/sumAmounts): a float sum left 3.5e-15 for a settled person.
-    return {
-      sortedBorrowings: borrowings,
-      sortedLendings: lendings,
-      totalBorrowings: sumAmounts(borrowings),
-      totalLendings: sumAmounts(lendings),
-      debtorTotal: netDebt(sorted),
-    };
-  }, [individualDebts]);
-
-  const onRefresh = useCallback(() => {
-    setRefreshing(true);
-  }, []);
-
-  const handleEditDebt = useCallback((debtId: string) => {
-    navigate('UpdateDebtScreen', {debtId});
-  }, []);
-
+  /**
+   * Deletes one row after asking (a debt has no undo window). A let-go row names the expense or money in
+   * it deletes too (D-M); a settlement's question says it is not edited, only deleted (D6).
+   */
   const handleDeleteDebt = useCallback(
-    async (debtId: string) => {
-      // Unlike transactions, a deleted debt has no undo window — confirm first.
-      const confirmed = await showDialog({
-        type: 'warning',
-        message: t('debt.deleteConfirm'),
-      });
-      if (!confirmed) {
-        return;
-      }
-      try {
-        await deleteDebtById(debtId);
-      } catch (error) {
-        appendErrorLog(error, false);
-        await showAlert({type: 'error', message: t('debts.actionFailed')});
-      }
-      // A success shows through useFreshWhileFocused below.
+    async (debtId: string, settlement = false, amount = 0): Promise<void> => {
+      await deleteDebt({id: debtId, amount, settlement});
+      // A success shows through the person screen's own read (usePersonDetail).
     },
-    [showAlert, showDialog, t],
+    [deleteDebt],
   );
 
   /**
@@ -96,7 +60,12 @@ export const useIndividualDebts = (route: IndividualDebtsScreenRouteProp) => {
       await refuse();
       return;
     }
-    const confirmed = await showDialog({type: 'warning', message: t('debtor.deleteConfirm', {name: debtorName})});
+    const confirmed = await showDialog({
+      type: 'warning',
+      tone: 'danger',
+      message: t('debtor.deleteConfirm', {name: debtorName}),
+      okLabel: t('debtor.deleteOk'),
+    });
     if (!confirmed) {
       return;
     }
@@ -115,20 +84,16 @@ export const useIndividualDebts = (route: IndividualDebtsScreenRouteProp) => {
     goBack(); // Money reads its debtors and debts again on focus
   }, [debtorId, debtorName, individualDebts.length, showAlert, showDialog, t]);
 
-  /** Settle up (board a-settle): paid back, or let go; never a row that names nothing in Pro (§19 G3). */
-  const handleSettle = useCallback(async () => {
-    if (debtorTotal === 0) {
-      await showAlert({type: 'info', message: t('debts.alreadySettled', {name: debtorName})});
-      return;
-    }
+  /** Settle up (board a-settle): paid back, or let go. The screen offers it only while something stands. */
+  const handleSettle = useCallback(() => {
     navigate('SettleScreen', {debtorId});
-  }, [debtorId, debtorName, debtorTotal, showAlert, t]);
+  }, [debtorId]);
 
   const handleUpdateDebtor = useCallback(() => {
     navigate('UpdateDebtorScreen', {debtorId});
   }, [debtorId]);
 
-  // Another person's header must never show under this one's name: cleared on focus, before the read.
+  // Another person's name must never show under this one's: cleared on focus, before the read.
   useFocusEffect(
     useCallback(() => {
       dispatch(clearIndividualDebtor());
@@ -142,36 +107,5 @@ export const useIndividualDebts = (route: IndividualDebtsScreenRouteProp) => {
     ['debts', 'debtors'],
   );
 
-  useEffect(() => {
-    if (!refreshing) return;
-
-    let cancelled = false;
-    void Promise.all([dispatch(fetchDebtsByDebtor(debtorId)), dispatch(fetchIndividualDebtor(debtorId))]).finally(
-      () => {
-        if (!cancelled) setRefreshing(false);
-      },
-    );
-
-    return () => {
-      cancelled = true;
-    };
-  }, [dispatch, debtorId, refreshing]);
-
-  return {
-    colors,
-    refreshing,
-    debtorName,
-    debtorId,
-    debtorTotal,
-    onRefresh,
-    handleEditDebt,
-    handleDeleteDebt,
-    handleDeleteDebtor,
-    handleSettle,
-    handleUpdateDebtor,
-    sortedBorrowings,
-    sortedLendings,
-    totalBorrowings,
-    totalLendings,
-  };
+  return {debtorName, debtorId, handleDeleteDebt, handleDeleteDebtor, handleSettle, handleUpdateDebtor};
 };

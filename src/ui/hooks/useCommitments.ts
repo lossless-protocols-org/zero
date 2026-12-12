@@ -3,7 +3,7 @@ import {useAppSelector} from '../../store/hooks';
 import {selectUserId} from '../../store/slices/userIdSlice';
 import {getDueThrough, type Upcoming} from '../../data/services/recurringService';
 import type {WatchedTable} from '../../data/services/tableChanges';
-import {billsInBudget, stillToPay} from '../../domain/commitments';
+import {commitmentParts} from '../../domain/commitments';
 import {todayIsoDay} from '../../domain/dates';
 import {lastDayOf} from '../../domain/period';
 import {appendErrorLog} from '../../platform/errorLog';
@@ -18,8 +18,9 @@ const NONE: readonly Upcoming[] = [];
  * What recurring entries still hold for the rest of the user's month (Pro;
  * UX revamp v2): every occurrence from today to the day before the next
  * month starts, what leaves the money to spend, and the part of it that is
- * spending (a budget's bills). `enabled` false reads nothing and answers
- * with nothing due, so a free user's screens are exactly as they were.
+ * spending (a budget's bills), with the parts commitmentParts names.
+ * `enabled` false reads nothing and answers with nothing due, so a free
+ * user's screens are exactly as they were.
  */
 export const useCommitments = (enabled: boolean) => {
   const userId = useAppSelector(selectUserId);
@@ -44,8 +45,9 @@ export const useCommitments = (enabled: boolean) => {
   useFreshWhileFocused(read, TABLES);
 
   const shown = enabled ? due : NONE;
+  // Every figure from the one read, through commitmentParts: no screen sums a set by hand (H3).
   return useMemo(
-    () => ({due: shown, still: stillToPay(shown), bills: billsInBudget(shown), lastDay, nextStart: period.next}),
+    () => ({due: shown, ...commitmentParts(shown), lastDay, nextStart: period.next}),
     [shown, lastDay, period.next],
   );
 };

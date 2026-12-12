@@ -3,6 +3,9 @@ import {I18nManager} from 'react-native';
 import {useTranslation} from 'react-i18next';
 import {formatDisplayDate} from '../../../platform/dateFormat';
 import {formatPercent} from '../../../platform/numberFormat';
+import {getCurrencyDecimals} from '../../../platform/currencyLocale';
+import {useAppSelector} from '../../../store/hooks';
+import {selectCurrencyCode} from '../../../store/slices/currencyDataSlice';
 import {useFormatAmount} from '../../../ui/hooks/useFormatAmount';
 import type {ReportWords} from '../reportDocs';
 
@@ -14,6 +17,7 @@ import type {ReportWords} from '../reportDocs';
 export const useReportWords = () => {
   const {t} = useTranslation();
   const money = useFormatAmount();
+  const currencyCode = useAppSelector(selectCurrencyCode);
   return useMemo(() => {
     const words: ReportWords = {
       footer: t('reports.pdfFooter', {date: formatDisplayDate(new Date(), 'date')}),
@@ -46,7 +50,12 @@ export const useReportWords = () => {
     };
     return {
       words,
-      format: {money, day: (date: string) => formatDisplayDate(date, 'dayMonth'), percent: formatPercent},
+      format: {
+        money,
+        day: (date: string) => formatDisplayDate(date, 'dayMonth'),
+        percent: formatPercent,
+        decimals: getCurrencyDecimals(currencyCode),
+      },
     };
-  }, [t, money]);
+  }, [t, money, currencyCode]);
 };

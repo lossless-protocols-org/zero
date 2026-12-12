@@ -1,7 +1,7 @@
 import React from 'react';
 import {useTranslation} from 'react-i18next';
 import {ListSection} from '../../../ui/molecules/ListSection';
-import {ListRow} from '../../../ui/molecules/ListRow';
+import {Row} from '../../../ui/molecules/Row';
 import {CLASS_ICON} from '../../../ui/accountWords';
 import {logRejection} from '../../../platform/errorLog';
 import {useMoveTally} from '../hooks/useMoveTally';
@@ -20,7 +20,7 @@ export const MoveTally: React.FC<{debtorId: string}> = ({debtorId}) => {
   }
   return (
     <ListSection title={t('debts.moveTitle')} style={gs.mt15}>
-      <ListRow
+      <Row
         dynamicIcon={CLASS_ICON.card}
         title={t('debts.moveToCard')}
         subtitle={t('accounts.meansCard')}
@@ -28,7 +28,7 @@ export const MoveTally: React.FC<{debtorId: string}> = ({debtorId}) => {
         dimmed={busy}
         chevron
       />
-      <ListRow
+      <Row
         dynamicIcon={CLASS_ICON.loan}
         title={t('debts.moveToLoan')}
         subtitle={t('accounts.meansLoan')}

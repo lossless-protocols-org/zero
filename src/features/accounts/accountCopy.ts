@@ -1,5 +1,5 @@
 import type {ParseKeys} from 'i18next';
-import type {AccountClass, AccountType} from '../../domain/accounts';
+import type {AccountClass, AccountSide, AccountType} from '../../domain/accounts';
 
 /** The icon a new account of each stored type starts with (all in the icon registry). */
 export const ACCOUNT_TYPE_ICON: Record<AccountType, string> = {
@@ -33,10 +33,33 @@ export const parseSignedAmount = (text: string): number => {
   return /^-?\d+(\.\d+)?$/.test(clean) ? Number(clean) : Number.NaN;
 };
 
-/** An amount with its direction shown: "+₹2,400", "−₹300", "₹0". `format` formats a non-negative amount. */
-export const signedAmount = (format: (amount: number) => string, amount: number): string => {
-  if (amount > 0) {
-    return `+${format(amount)}`;
+/** What the Move form knows of one end, enough to choose its rule line. */
+interface MoveEndKind {
+  kind: 'account' | 'person';
+  side: AccountSide;
+  /** An owed account that is not a card. */
+  loan: boolean;
+}
+
+/**
+ * The Move form's one rule line, chosen by the kinds of its two ends (F26,
+ * owner §5 #18; P5-F4). A person at either end is lending or borrowing; a
+ * loan at either end is a repayment (it used to get the lending words); a
+ * card in To is a bill. Two own accounts get none: the after line already
+ * says the totals do not change (P5-T6). Null until both ends are picked.
+ */
+export const moveRuleKey = (
+  from: MoveEndKind | undefined,
+  to: MoveEndKind | undefined,
+): 'accounts.moveLinePerson' | 'accounts.moveLineLoan' | 'accounts.moveFootCard' | null => {
+  if (!from || !to) {
+    return null;
   }
-  return amount < 0 ? `−${format(-amount)}` : format(0);
+  if (from.kind === 'person' || to.kind === 'person') {
+    return 'accounts.moveLinePerson';
+  }
+  if (from.loan || to.loan) {
+    return 'accounts.moveLineLoan';
+  }
+  return to.side === 'owed' ? 'accounts.moveFootCard' : null;
 };

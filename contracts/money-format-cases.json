@@ -198,6 +198,60 @@
     "text": "₹9,87,65,432"
   },
   {
+    "currency": "INR",
+    "locale": "en-IN",
+    "spec": {
+      "prefix": "₹",
+      "suffix": "",
+      "group": ",",
+      "decimal": ".",
+      "grouping": [
+        3,
+        2
+      ],
+      "maxDecimals": 2,
+      "digits": "0123456789"
+    },
+    "amount": 499.9997,
+    "text": "₹500"
+  },
+  {
+    "currency": "INR",
+    "locale": "en-IN",
+    "spec": {
+      "prefix": "₹",
+      "suffix": "",
+      "group": ",",
+      "decimal": ".",
+      "grouping": [
+        3,
+        2
+      ],
+      "maxDecimals": 2,
+      "digits": "0123456789"
+    },
+    "amount": 0.999,
+    "text": "₹1"
+  },
+  {
+    "currency": "INR",
+    "locale": "en-IN",
+    "spec": {
+      "prefix": "₹",
+      "suffix": "",
+      "group": ",",
+      "decimal": ".",
+      "grouping": [
+        3,
+        2
+      ],
+      "maxDecimals": 2,
+      "digits": "0123456789"
+    },
+    "amount": 0.004,
+    "text": "₹0"
+  },
+  {
     "currency": "USD",
     "locale": "en-US",
     "spec": {
@@ -383,6 +437,57 @@
     },
     "amount": 98765432,
     "text": "$98,765,432"
+  },
+  {
+    "currency": "USD",
+    "locale": "en-US",
+    "spec": {
+      "prefix": "$",
+      "suffix": "",
+      "group": ",",
+      "decimal": ".",
+      "grouping": [
+        3
+      ],
+      "maxDecimals": 2,
+      "digits": "0123456789"
+    },
+    "amount": 499.9997,
+    "text": "$500"
+  },
+  {
+    "currency": "USD",
+    "locale": "en-US",
+    "spec": {
+      "prefix": "$",
+      "suffix": "",
+      "group": ",",
+      "decimal": ".",
+      "grouping": [
+        3
+      ],
+      "maxDecimals": 2,
+      "digits": "0123456789"
+    },
+    "amount": 0.999,
+    "text": "$1"
+  },
+  {
+    "currency": "USD",
+    "locale": "en-US",
+    "spec": {
+      "prefix": "$",
+      "suffix": "",
+      "group": ",",
+      "decimal": ".",
+      "grouping": [
+        3
+      ],
+      "maxDecimals": 2,
+      "digits": "0123456789"
+    },
+    "amount": 0.004,
+    "text": "$0"
   },
   {
     "currency": "EUR",
@@ -573,6 +678,57 @@
   },
   {
     "currency": "EUR",
+    "locale": "de-DE",
+    "spec": {
+      "prefix": "",
+      "suffix": " €",
+      "group": ".",
+      "decimal": ",",
+      "grouping": [
+        3
+      ],
+      "maxDecimals": 2,
+      "digits": "0123456789"
+    },
+    "amount": 499.9997,
+    "text": "500 €"
+  },
+  {
+    "currency": "EUR",
+    "locale": "de-DE",
+    "spec": {
+      "prefix": "",
+      "suffix": " €",
+      "group": ".",
+      "decimal": ",",
+      "grouping": [
+        3
+      ],
+      "maxDecimals": 2,
+      "digits": "0123456789"
+    },
+    "amount": 0.999,
+    "text": "1 €"
+  },
+  {
+    "currency": "EUR",
+    "locale": "de-DE",
+    "spec": {
+      "prefix": "",
+      "suffix": " €",
+      "group": ".",
+      "decimal": ",",
+      "grouping": [
+        3
+      ],
+      "maxDecimals": 2,
+      "digits": "0123456789"
+    },
+    "amount": 0.004,
+    "text": "0 €"
+  },
+  {
+    "currency": "EUR",
     "locale": "fr-FR",
     "spec": {
       "prefix": "",
@@ -757,6 +913,57 @@
     },
     "amount": 98765432,
     "text": "98 765 432 €"
+  },
+  {
+    "currency": "EUR",
+    "locale": "fr-FR",
+    "spec": {
+      "prefix": "",
+      "suffix": " €",
+      "group": " ",
+      "decimal": ",",
+      "grouping": [
+        3
+      ],
+      "maxDecimals": 2,
+      "digits": "0123456789"
+    },
+    "amount": 499.9997,
+    "text": "500 €"
+  },
+  {
+    "currency": "EUR",
+    "locale": "fr-FR",
+    "spec": {
+      "prefix": "",
+      "suffix": " €",
+      "group": " ",
+      "decimal": ",",
+      "grouping": [
+        3
+      ],
+      "maxDecimals": 2,
+      "digits": "0123456789"
+    },
+    "amount": 0.999,
+    "text": "1 €"
+  },
+  {
+    "currency": "EUR",
+    "locale": "fr-FR",
+    "spec": {
+      "prefix": "",
+      "suffix": " €",
+      "group": " ",
+      "decimal": ",",
+      "grouping": [
+        3
+      ],
+      "maxDecimals": 2,
+      "digits": "0123456789"
+    },
+    "amount": 0.004,
+    "text": "0 €"
   },
   {
     "currency": "GBP",
@@ -946,6 +1153,57 @@
     "text": "£98,765,432"
   },
   {
+    "currency": "GBP",
+    "locale": "en-GB",
+    "spec": {
+      "prefix": "£",
+      "suffix": "",
+      "group": ",",
+      "decimal": ".",
+      "grouping": [
+        3
+      ],
+      "maxDecimals": 2,
+      "digits": "0123456789"
+    },
+    "amount": 499.9997,
+    "text": "£500"
+  },
+  {
+    "currency": "GBP",
+    "locale": "en-GB",
+    "spec": {
+      "prefix": "£",
+      "suffix": "",
+      "group": ",",
+      "decimal": ".",
+      "grouping": [
+        3
+      ],
+      "maxDecimals": 2,
+      "digits": "0123456789"
+    },
+    "amount": 0.999,
+    "text": "£1"
+  },
+  {
+    "currency": "GBP",
+    "locale": "en-GB",
+    "spec": {
+      "prefix": "£",
+      "suffix": "",
+      "group": ",",
+      "decimal": ".",
+      "grouping": [
+        3
+      ],
+      "maxDecimals": 2,
+      "digits": "0123456789"
+    },
+    "amount": 0.004,
+    "text": "£0"
+  },
+  {
     "currency": "JPY",
     "locale": "ja-JP",
     "spec": {
@@ -1131,6 +1389,57 @@
     },
     "amount": 98765432,
     "text": "￥98,765,432"
+  },
+  {
+    "currency": "JPY",
+    "locale": "ja-JP",
+    "spec": {
+      "prefix": "￥",
+      "suffix": "",
+      "group": ",",
+      "decimal": ".",
+      "grouping": [
+        3
+      ],
+      "maxDecimals": 0,
+      "digits": "0123456789"
+    },
+    "amount": 499.9997,
+    "text": "￥500"
+  },
+  {
+    "currency": "JPY",
+    "locale": "ja-JP",
+    "spec": {
+      "prefix": "￥",
+      "suffix": "",
+      "group": ",",
+      "decimal": ".",
+      "grouping": [
+        3
+      ],
+      "maxDecimals": 0,
+      "digits": "0123456789"
+    },
+    "amount": 0.999,
+    "text": "￥1"
+  },
+  {
+    "currency": "JPY",
+    "locale": "ja-JP",
+    "spec": {
+      "prefix": "￥",
+      "suffix": "",
+      "group": ",",
+      "decimal": ".",
+      "grouping": [
+        3
+      ],
+      "maxDecimals": 0,
+      "digits": "0123456789"
+    },
+    "amount": 0.004,
+    "text": "￥0"
   },
   {
     "currency": "KWD",
@@ -1320,6 +1629,57 @@
     "text": "‏٩٨٬٧٦٥٬٤٣٢٫٠٠٠ د.ك.‏"
   },
   {
+    "currency": "KWD",
+    "locale": "ar-KW",
+    "spec": {
+      "prefix": "‏",
+      "suffix": " د.ك.‏",
+      "group": "٬",
+      "decimal": "٫",
+      "grouping": [
+        3
+      ],
+      "maxDecimals": 3,
+      "digits": "٠١٢٣٤٥٦٧٨٩"
+    },
+    "amount": 499.9997,
+    "text": "‏٥٠٠٫٠٠٠ د.ك.‏"
+  },
+  {
+    "currency": "KWD",
+    "locale": "ar-KW",
+    "spec": {
+      "prefix": "‏",
+      "suffix": " د.ك.‏",
+      "group": "٬",
+      "decimal": "٫",
+      "grouping": [
+        3
+      ],
+      "maxDecimals": 3,
+      "digits": "٠١٢٣٤٥٦٧٨٩"
+    },
+    "amount": 0.999,
+    "text": "‏٠٫٩٩٩ د.ك.‏"
+  },
+  {
+    "currency": "KWD",
+    "locale": "ar-KW",
+    "spec": {
+      "prefix": "‏",
+      "suffix": " د.ك.‏",
+      "group": "٬",
+      "decimal": "٫",
+      "grouping": [
+        3
+      ],
+      "maxDecimals": 3,
+      "digits": "٠١٢٣٤٥٦٧٨٩"
+    },
+    "amount": 0.004,
+    "text": "‏٠٫٠٠٤ د.ك.‏"
+  },
+  {
     "currency": "SEK",
     "locale": "sv-SE",
     "spec": {
@@ -1505,6 +1865,57 @@
     },
     "amount": 98765432,
     "text": "98 765 432 kr"
+  },
+  {
+    "currency": "SEK",
+    "locale": "sv-SE",
+    "spec": {
+      "prefix": "",
+      "suffix": " kr",
+      "group": " ",
+      "decimal": ",",
+      "grouping": [
+        3
+      ],
+      "maxDecimals": 2,
+      "digits": "0123456789"
+    },
+    "amount": 499.9997,
+    "text": "500 kr"
+  },
+  {
+    "currency": "SEK",
+    "locale": "sv-SE",
+    "spec": {
+      "prefix": "",
+      "suffix": " kr",
+      "group": " ",
+      "decimal": ",",
+      "grouping": [
+        3
+      ],
+      "maxDecimals": 2,
+      "digits": "0123456789"
+    },
+    "amount": 0.999,
+    "text": "1 kr"
+  },
+  {
+    "currency": "SEK",
+    "locale": "sv-SE",
+    "spec": {
+      "prefix": "",
+      "suffix": " kr",
+      "group": " ",
+      "decimal": ",",
+      "grouping": [
+        3
+      ],
+      "maxDecimals": 2,
+      "digits": "0123456789"
+    },
+    "amount": 0.004,
+    "text": "0 kr"
   },
   {
     "currency": "BRL",
@@ -1694,6 +2105,57 @@
     "text": "R$ 98.765.432"
   },
   {
+    "currency": "BRL",
+    "locale": "pt-BR",
+    "spec": {
+      "prefix": "R$ ",
+      "suffix": "",
+      "group": ".",
+      "decimal": ",",
+      "grouping": [
+        3
+      ],
+      "maxDecimals": 2,
+      "digits": "0123456789"
+    },
+    "amount": 499.9997,
+    "text": "R$ 500"
+  },
+  {
+    "currency": "BRL",
+    "locale": "pt-BR",
+    "spec": {
+      "prefix": "R$ ",
+      "suffix": "",
+      "group": ".",
+      "decimal": ",",
+      "grouping": [
+        3
+      ],
+      "maxDecimals": 2,
+      "digits": "0123456789"
+    },
+    "amount": 0.999,
+    "text": "R$ 1"
+  },
+  {
+    "currency": "BRL",
+    "locale": "pt-BR",
+    "spec": {
+      "prefix": "R$ ",
+      "suffix": "",
+      "group": ".",
+      "decimal": ",",
+      "grouping": [
+        3
+      ],
+      "maxDecimals": 2,
+      "digits": "0123456789"
+    },
+    "amount": 0.004,
+    "text": "R$ 0"
+  },
+  {
     "currency": "CHF",
     "locale": "de-CH",
     "spec": {
@@ -1879,5 +2341,56 @@
     },
     "amount": 98765432,
     "text": "CHF 98'765'432"
+  },
+  {
+    "currency": "CHF",
+    "locale": "de-CH",
+    "spec": {
+      "prefix": "CHF ",
+      "suffix": "",
+      "group": "'",
+      "decimal": ".",
+      "grouping": [
+        3
+      ],
+      "maxDecimals": 2,
+      "digits": "0123456789"
+    },
+    "amount": 499.9997,
+    "text": "CHF 500"
+  },
+  {
+    "currency": "CHF",
+    "locale": "de-CH",
+    "spec": {
+      "prefix": "CHF ",
+      "suffix": "",
+      "group": "'",
+      "decimal": ".",
+      "grouping": [
+        3
+      ],
+      "maxDecimals": 2,
+      "digits": "0123456789"
+    },
+    "amount": 0.999,
+    "text": "CHF 1"
+  },
+  {
+    "currency": "CHF",
+    "locale": "de-CH",
+    "spec": {
+      "prefix": "CHF ",
+      "suffix": "",
+      "group": "'",
+      "decimal": ".",
+      "grouping": [
+        3
+      ],
+      "maxDecimals": 2,
+      "digits": "0123456789"
+    },
+    "amount": 0.004,
+    "text": "CHF 0"
   }
 ]

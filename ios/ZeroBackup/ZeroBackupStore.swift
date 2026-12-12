@@ -30,6 +30,12 @@ public final class ZeroBackupStore: NSObject {
     return support.appendingPathComponent("zero-backup-folder.bookmark")
   }
 
+  private static var tagURL: URL {
+    let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+    return support.appendingPathComponent("zero-backup-install-tag")
+  }
+
+
   private static func json(_ object: [String: Any]) -> String {
     // Only strings, numbers and booleans are passed here.
     let data = (try? JSONSerialization.data(withJSONObject: object, options: [.sortedKeys])) ?? Data("{}".utf8)
@@ -51,7 +57,8 @@ public final class ZeroBackupStore: NSObject {
   private static func topViewController() -> UIViewController? {
     let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
     var top = scenes.flatMap(\.windows).first(where: \.isKeyWindow)?.rootViewController
-    while let presented = top?.presentedViewController { top = presented }
+    // A sheet still closing (RN Modal dismissing) cannot present: walk past it, as ZeroReportPdfStore (I-452).
+    while let presented = top?.presentedViewController, !presented.isBeingDismissed { top = presented }
     return top
   }
 
@@ -198,7 +205,16 @@ public final class ZeroBackupStore: NSObject {
         completion(nil, "noKey", "no key is kept")
         return
       }
-      guard let name = BackupFiles.fileName(day: day) else {
+      // This install's tag, in every file name it writes (F15, owner ruling A5): made once and kept,
+      // also when the folder is forgotten, so a write never prunes or replaces another install's files.
+      let tag: String
+      do {
+        tag = try BackupFiles.installTag(at: tagURL)
+      } catch {
+        completion(nil, "failed", "the install tag could not be read or kept: \(error)")
+        return
+      }
+      guard let name = BackupFiles.fileName(day: day, tag: tag) else {
         completion(nil, "failed", "the day is not YYYY-MM-DD")
         return
       }
@@ -237,7 +253,7 @@ public final class ZeroBackupStore: NSObject {
         completion(nil, lost ? "folderLost" : "failed", "the write failed: \(failure)")
         return
       }
-      for old in BackupFiles.toDelete(names(in: folder) ?? [], keep: keep) {
+      for old in BackupFiles.toDelete(names(in: folder) ?? [], keep: keep, tag: tag) {
         var error: NSError?
         NSFileCoordinator().coordinate(
           writingItemAt: folder.appendingPathComponent(old), options: .forDeleting, error: &error

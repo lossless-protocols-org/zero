@@ -1,3 +1,4 @@
+import {appendErrorLog} from '../../../platform/errorLog';
 import {isEncryptedBackupBase64} from '../vault';
 
 /**
@@ -60,17 +61,27 @@ export const loadBackupFile = async (
     // Not the provider's text: on iOS it quotes the file's display name (M8).
     return {ok: false, reason: 'unreadable', cause: new Error('picker: the provider reported an error for this file')};
   }
-  let contents: string;
+  let base64: string;
   try {
-    const base64 = await readFile(path, 'base64');
-    if (isEncryptedBackupBase64(base64)) {
-      return {ok: true, kind: 'encrypted', base64};
-    }
-    contents = await readFile(path, 'utf8');
+    base64 = await readFile(path, 'base64');
   } catch (cause) {
     // Permission, a virtual (cloud-only) document, a revoked grant: nothing
     // was synced, so this must not read as a failed sync.
     return {ok: false, reason: 'unreadable', cause};
+  }
+  if (isEncryptedBackupBase64(base64)) {
+    return {ok: true, kind: 'encrypted', base64};
+  }
+  let contents: string;
+  try {
+    contents = await readFile(path, 'utf8');
+  } catch (cause) {
+    // Its bytes were just read, so the file can be reached: most likely it is not text (a photo
+    // picked by mistake, F21), and not a backup either. Saying it cannot be read sent people moving
+    // it. This is a second read, though, so it can also fail for another reason (a cloud copy
+    // evicted between the reads): the cause goes to Diagnostics rather than being thrown away.
+    appendErrorLog(cause, false);
+    return {ok: false, reason: 'invalidJson'};
   }
   try {
     return {ok: true, kind: 'json', json: JSON.parse(contents)};

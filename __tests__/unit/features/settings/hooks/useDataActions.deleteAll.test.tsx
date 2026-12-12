@@ -42,6 +42,14 @@ const deleteEverything = async () => {
   await act(() => result.current.deleteAllData());
 };
 
+it('a dismiss of the backup question is not Skip: nothing is deleted and no confirm follows (X1)', async () => {
+  const {result} = await renderHookInApp(() => useDataActions());
+  answerNextDialog('dismissed');
+  await act(() => result.current.deleteAllData());
+  expect(dialogsSaid()).toEqual(['info: settings.deleteBackupPrompt']);
+  expect(deleteAllData).not.toHaveBeenCalled();
+});
+
 it('SET-1 the session has ended before the producers run', async () => {
   await deleteEverything();
   expect(flagWhenProducersRan).toEqual([false]);

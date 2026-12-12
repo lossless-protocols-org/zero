@@ -3,7 +3,8 @@ import {database} from '../database/database';
 import {Transfer} from '../database/models/Transfer';
 import {assertUserId} from './assertUserId';
 import {isUsersAccount, isUsersActiveAccount} from './accountService';
-import {isCalendarDay} from '../../domain/dates';
+import {isCalendarDay, todayIsoDay} from '../../domain/dates';
+import {prepareReopenPaid} from './recurringService';
 import {MAX_AMOUNT, MAX_TEXT} from '../../domain/limits';
 import {toMoneyUnits} from '../../domain/money';
 import type {IsoDay} from '../../domain/types';
@@ -147,7 +148,8 @@ export const updateTransfer = async (
 export const deleteTransfer = async (transferId: string): Promise<void> => {
   await database.write(async () => {
     const transfer = await database.get<Transfer>('transfers').find(transferId);
-    await transfer.destroyPermanently();
+    // Ruling A11: the entry a Paid made takes the Paid back with it.
+    await database.batch(transfer.prepareDestroyPermanently(), ...(await prepareReopenPaid(transfer, todayIsoDay())));
   });
 };
 

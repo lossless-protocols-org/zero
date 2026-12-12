@@ -28,6 +28,7 @@ class BackupFolder(private val context: Context) {
     const val ON_DEVICE = "com.android.externalstorage.documents"
     private const val PREFS = "zero_backup"
     private const val FOLDER = "folder_uri"
+    private const val TAG = "install_tag"
 
     /** Where the picker opens: the phone's Documents folder (API 26+ reads it; earlier ignore it). */
     val INITIAL: Uri = DocumentsContract.buildDocumentUri(ON_DEVICE, "primary:Documents")
@@ -37,6 +38,13 @@ class BackupFolder(private val context: Context) {
   private val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 
   private fun saved(): Uri? = prefs.getString(FOLDER, null)?.let(Uri::parse)
+
+  /**
+   * This install's tag, in every file name it writes (F15, owner ruling A5): made once and kept,
+   * also when the folder is forgotten, so a write never prunes or replaces another install's files.
+   */
+  private fun installTag(): String =
+      BackupFiles.installTag(prefs.getString(TAG, null)) { prefs.edit().putString(TAG, it).commit() }
 
   /** Keeps `tree` if it is on the phone, releasing the folder chosen before; false when it is not on the phone. */
   fun choose(tree: Uri): Boolean {
@@ -118,22 +126,23 @@ class BackupFolder(private val context: Context) {
    */
   fun write(day: String, bytes: ByteArray, keep: Int): String {
     val tree = saved() ?: throw FolderLostException("no backup folder")
-    val finalName = BackupFiles.fileName(day)
+    val tag = installTag()
+    val finalName = BackupFiles.fileName(day, tag)
     var before = children(tree)
     // A write cut short between setting the old file aside and naming the new one: the old one
     // gets its name back before anything else, so it is never the copy that is lost.
-    val setAside = before[BackupFiles.replacedName(day)]
+    val setAside = before[BackupFiles.replacedName(day, tag)]
     if (setAside != null && before[finalName] == null) {
       DocumentsContract.renameDocument(resolver, setAside, finalName)
       before = children(tree)
     }
     // What is left now is never the only copy: an unnamed partial, or an old file whose day file exists.
-    for (stale in listOf(BackupFiles.partialName(day), BackupFiles.replacedName(day))) {
+    for (stale in listOf(BackupFiles.partialName(day, tag), BackupFiles.replacedName(day, tag))) {
       before[stale]?.let { DocumentsContract.deleteDocument(resolver, it) }
     }
     val parent = DocumentsContract.buildDocumentUriUsingTree(tree, DocumentsContract.getTreeDocumentId(tree))
     val partial =
-        DocumentsContract.createDocument(resolver, parent, "application/octet-stream", BackupFiles.partialName(day))
+        DocumentsContract.createDocument(resolver, parent, "application/octet-stream", BackupFiles.partialName(day, tag))
             ?: throw FolderLostException("the backup folder refused a new file")
     val descriptor = resolver.openFileDescriptor(partial, "w") ?: throw IOException("could not open the new file")
     descriptor.use {
@@ -145,7 +154,7 @@ class BackupFolder(private val context: Context) {
     }
     val aside =
         before[finalName]?.let {
-          DocumentsContract.renameDocument(resolver, it, BackupFiles.replacedName(day))
+          DocumentsContract.renameDocument(resolver, it, BackupFiles.replacedName(day, tag))
               ?: throw IOException("the old backup could not be set aside")
         }
     val renamed =
@@ -160,7 +169,7 @@ class BackupFolder(private val context: Context) {
     }
     aside?.let { DocumentsContract.deleteDocument(resolver, it) }
     val after = children(tree)
-    for (name in BackupFiles.toDelete(after.keys, keep)) {
+    for (name in BackupFiles.toDelete(after.keys, keep, tag)) {
       after[name]?.let {
         try {
           DocumentsContract.deleteDocument(resolver, it)

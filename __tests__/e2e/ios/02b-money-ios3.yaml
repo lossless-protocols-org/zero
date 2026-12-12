@@ -1,6 +1,7 @@
 # iOS, Pro forced. Finding IOS-3, written as the right behaviour, so it fails while the bug exists:
-# a lend made through Move with no note cannot be edited. Edit Debt keeps Update dim until a
+# a lend made through Move with no note cannot be edited. Edit debt keeps Update dim until a
 # description is typed, and says nothing. Starts from the small fixture.
+# Design audit 2026-12 D6: with Pro the row now opens Move money ('Edit move'), not Edit debt.
 appId: com.anotherwhy.zero
 ---
 - runFlow: common/restore-small.yaml
@@ -10,18 +11,22 @@ appId: com.anotherwhy.zero
 - tapOn: 'Wallet, .*'
 - tapOn: 'Move'
 - tapOn: 'To, .*'
-- tapOn: 'Asha'
-- tapOn: '0'
+- tapOn: 'Asha, .*' # CU3: picker rows read "name, balance"
+- tapOn: # the amount field (2026-12: no "0" hint; not its "Amount" label above it)
+    text: 'Amount'
+    below:
+      text: 'Amount'
 - inputText: '300'
 - runFlow: common/close-pad.yaml
 - tapOn:
     text: 'Move'
-    below: 'A move is between .*'
+    below: 'After this: .*'
 - tapOn: 'Go back'
 - tapOn: 'Debts'
 - tapOn: 'Asha, .*'
-- tapOn: 'From Wallet, Move, .*300'
-- assertVisible: 'Edit Debt'
+# D6: a person's row reads 'You lent ₹X · from <account>' and opens Move money to edit it ('Edit move')
+- tapOn: 'You lent ₹300 · from Wallet.*'
+- assertVisible: 'Edit move'
 # change nothing and save: the form must save (or say what it needs), not sit there
 - tapOn: 'Update'
-- assertNotVisible: 'Edit Debt'
+- assertNotVisible: 'Edit move'

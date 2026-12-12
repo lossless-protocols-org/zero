@@ -1,9 +1,7 @@
 import React from 'react';
 import {View} from 'react-native';
-import {PrimaryText} from '../atoms/PrimaryText';
-import {Amount} from '../atoms/Amount';
 import {useThemeColors} from '../hooks/useThemeColors';
-import {gs} from '../globalStyles';
+import {SectionHeader} from './SectionHeader';
 import {AccountListRow, type AccountListRowProps} from './AccountListRow';
 
 /** One heading of the owner's ("Bank", "Friends") with its subtotal and its rows. */
@@ -16,31 +14,19 @@ export interface AccountHeading {
   rows: ReadonlyArray<AccountListRowProps & {key: string}>;
 }
 
-/** A heading over a flat list: small, quiet, with its figure at the end (boards a-money, a-debts). */
-export const AccountHeadingTitle: React.FC<{label: string; figure?: string; figureColor?: string}> = ({
+/**
+ * A heading over a flat list, with its figure at the end (boards a-money,
+ * a-debts): a SectionHeader (X14). `note` is words in the figure's place (A9).
+ */
+export const AccountHeadingTitle: React.FC<{label: string; figure?: string; figureColor?: string; note?: string}> = ({
   label,
   figure,
   figureColor,
+  note,
 }) => {
   const colors = useThemeColors();
   return (
-    // At the largest text sizes the figure goes under the heading rather than cutting it to
-    // "Frien…" (iOS walk 2026-11-29, IOS-7); each wraps in its turn when longer than the row.
-    <View style={[gs.rowBetweenCenter, gs.wrap, gs.mt15, gs.mb8, gs.gap8]}>
-      <PrimaryText
-        size={12}
-        weight="semibold"
-        color={colors.secondaryText}
-        accessibilityRole="header"
-        style={gs.flexShrink}>
-        {label}
-      </PrimaryText>
-      {figure ? (
-        <Amount size={12} weight="semibold" color={figureColor ?? colors.primaryText} style={gs.flexShrink}>
-          {figure}
-        </Amount>
-      ) : null}
-    </View>
+    <SectionHeader title={label} trailing={figure} trailingColor={figureColor ?? colors.primaryText} note={note} />
   );
 };
 
@@ -57,6 +43,7 @@ export const AccountHeadingList: React.FC<{headings: readonly AccountHeading[]}>
         <View key={heading.key} testID={`heading-${heading.key}`}>
           <AccountHeadingTitle label={heading.label} figure={heading.subtotal} figureColor={heading.subtotalColor} />
           {heading.rows.map(({key, ...row}) => (
+            // Every card in the list is one height: its line is one line below 1.3× (owner walk 2026-12-12).
             <AccountListRow key={key} {...row} />
           ))}
         </View>

@@ -1,22 +1,23 @@
 # Recurring (Pro): M13 "N missed" adds exactly N; M2 a yearly rule every 8 years.
-# Dates: written for a run on 2026-11-29 (date wheel steps count back from today).
+# Dates: written for a run on 2026-12-05 (date wheel steps count back from today; re-dated
+# from 2026-11-29 on the 2026-12 device pass).
 #
 # Hand figures (qa-b-missed.json = small fixture + "QA Paper" ₹100 Wallet Other,
-# monthly from Jul 15 2026, never run):
-#   missed = Jul 15, Aug 15, Sep 15, Oct 15, Nov 15 = 5
-#   after "Add them": Wallet 1,450 - 500 = 950; November Spent 4,000 + 100 = 4,100;
-#   Held 66,500 - 500 = 66,000.
-# M2: "QA Passport" ₹1,500 yearly, every 8 years, first on Nov 1 2026 (before today).
-#   createRule starts at the first occurrence on/after today, so next run = Nov 1 2034.
+# monthly from Aug 15 2026 (push-fixtures: the 15th four months back), never run):
+#   missed = Aug 15, Sep 15, Oct 15, Nov 15 = 4 (Dec 15 is after today)
+#   after "Add them": Wallet 1,450 - 400 = 1,050; December Spent stays 4,000 (all four are in
+#   earlier months); Held 66,500 - 400 = 66,100.
+# M2: "QA Passport" ₹1,500 yearly, every 8 years, first on Dec 1 2026 (before today, in the run month).
+#   createRule starts at the first occurrence on/after today, so next run = Dec 1 2034.
 #   The UI shows only the day ("1"); the year is checked in the DB after the flow:
 #   sqlite3 watermelon.db "select next_run from recurring_rules where title='QA Passport'"
-#   -> 2034-11-01 (seen 2026-11-29).
+#   -> 2034-11-01 (seen 2026-11-29, first on Nov 1); 2034-12-01 expected on the 2026-12-05 run.
 appId: com.anotherwhy.zero
 ---
 - runFlow: common/restore-missed.yaml
 - assertVisible: '.*Some recurring entries came due while zero was not open.*'
 - tapOn: 'See them'
-- assertVisible: 'QA Paper, 5 missed while zero was not open'
+- assertVisible: 'QA Paper, 4 missed while zero was not open'
 - tapOn: 'Add them'
 - waitForAnimationToEnd
 - assertNotVisible: '.*missed while zero was not open'
@@ -24,53 +25,77 @@ appId: com.anotherwhy.zero
 - tapOn:
     text: 'Got it'
     optional: true
-- assertVisible: 'November 2026, ₹4,100, .*'
+- assertVisible: 'Spent, ₹4,000, .*'
 - tapOn: 'Money'
-- assertVisible: 'Held · today, Nov 29, ₹66,000.*'
-- assertVisible: 'Wallet, .*, ₹950'
+- assertVisible: 'Held · today, Dec 5, ₹66,100.*'
+- assertVisible: 'Wallet, .*, ₹1,050'
 - tapOn: 'Wallet.*'
-- assertVisible: 'QA Paper.*'
+- assertVisible: 'On Nov 30, ₹1,100' # 1,500 − 400 of QA Paper before this month
+# the four missed rows are dated in earlier months
+- scrollUntilVisible:
+    element: 'Earlier entries'
+- tapOn: 'Earlier entries'
+- scrollUntilVisible:
+    element: 'QA Paper.*'
 - tapOn: 'Go back'
 - tapOn: 'Home'
 # relaunch: nothing is asked again and nothing is added twice
 - stopApp
 - launchApp
 - assertNotVisible: '.*Some recurring entries came due.*'
-- assertVisible: 'November 2026, ₹4,100, .*'
+- assertVisible: 'Spent, ₹4,000, .*'
+# the four missed rows sit in earlier months, so Wallet is the check that nothing was added twice
+- tapOn: 'Money'
+- assertVisible: 'Wallet, .*, ₹1,050'
+- tapOn: 'Home'
 
 # M2
-- tapOn: 'Coming up.*'
-- tapOn: 'Add recurring entry'
-- tapOn: 'Expense'
-- tapOn: 'Rent, salary, SIP…'
-- inputText: 'QA Passport'
 - tapOn:
-    point: '200,327' # the amount field (hint 0)
+    id: 'home-coming-up' # 2026-12: Home's heading reads 'Spending bills still to come, ₹X'
+- tapOn: 'Add recurring entry'
+- tapOn: 'Spent' # CU2: the kinds are Spent / Money in / Move
+- tapOn: 'Rent, salary, savings plan…'
+- inputText: 'QA Passport'
+- tapOn: # the amount field, not its "Amount" label above it (2026-12: a point tap hit 'Amount varies')
+    text: 'Amount'
+    below:
+      text: 'Amount'
 - inputText: '1500'
 - runFlow: common/close-pad.yaml
 - tapOn: 'Yearly'
 - repeat:
     times: 7
     commands:
+      # CU1: the interval is a Stepper, one adjustable element to VoiceOver, so its "More years"
+      # button is not in the tree Maestro reads. Re-measured 2026-12-05 (iPhone 17): the Stepper is
+      # 128 wide (48 Fewer, 4, 24 count, 4, 48 More), so More's centre is at 81% of it. The Stepper is
+      # the "Every …" element right of the same-named label.
       - tapOn:
-          point: '379,573' # "+" on the interval stepper
+          text: 'Every (year|[0-9]+ years)'
+          rightOf:
+            text: 'Every (year|[0-9]+ years)'
+          point: '81%,50%'
 - assertVisible: 'Every 8 years'
 - tapOn: 'First on, .*'
-- repeat:
-    times: 9
-    commands:
-      - runFlow: common/day-back-3.yaml
-- runFlow: common/day-back-1.yaml
+- runFlow: common/day-back-3.yaml # Dec 5 → Dec 2
+- waitForAnimationToEnd # a tap while the wheel still spins moves it further (seen: Dec 31)
+- runFlow: common/day-back-1.yaml # → Dec 1 (in the run month, so a wrongly made row would move Spent)
 - tapOn: 'Done'
-- assertVisible: 'First on, Nov 1, 2026'
+- assertVisible: 'First on, Dec 1, 2026'
 - swipe:
     start: '200,700'
     end: '200,250'
+# CU8: the categories are the five most used, then More.
+- runFlow:
+    when:
+      notVisible: 'Other'
+    commands:
+      - tapOn: 'More'
 - tapOn: 'Other'
 - tapOn: 'Add recurring entry'
 - assertVisible: 'QA Passport, ₹1,500, Spent · Other · every 8 years'
 - assertNotVisible: '.*[0-9]{5}.*' # no five-digit year anywhere
 - stopApp
 - launchApp
-# the past Nov 1 2026 occurrence is not made (rule starts on/after today): Spent unchanged
-- assertVisible: 'November 2026, ₹4,100, .*'
+# the past Dec 1 2026 occurrence is not made (rule starts on/after today): Spent unchanged
+- assertVisible: 'Spent, ₹4,000, .*'

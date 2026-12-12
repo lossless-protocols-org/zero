@@ -1,4 +1,6 @@
-# iOS, Pro forced: Share as PDF, close the sheet, Share as PDF again (IOS-6). Before the fix
+# iOS, Pro forced: Share as PDF, close the sheet, Share as PDF again (IOS-6).
+# PD2 (design audit 2026-12): each tap first opens "Share this PDF?", which says what the
+# file holds; its Share opens the system sheet only after it has closed. Before the fix
 # the native side said "could not be shown" under an open sheet, the error alert could not
 # show over it, and the button stayed busy until a relaunch. Starts from the small fixture.
 appId: com.anotherwhy.zero
@@ -6,6 +8,10 @@ appId: com.anotherwhy.zero
 - runFlow: common/restore-small.yaml
 - tapOn: 'Reports'
 - tapOn: 'Share as PDF'
+- extendedWaitUntil:
+    visible: 'Share this PDF\?'
+    timeout: 5000
+- tapOn: 'Share'
 - extendedWaitUntil:
     visible: 'Copy'
     timeout: 15000
@@ -19,6 +25,10 @@ appId: com.anotherwhy.zero
 # again: the sheet must open, and no error is said
 - tapOn: 'Share as PDF'
 - extendedWaitUntil:
+    visible: 'Share this PDF\?'
+    timeout: 5000
+- tapOn: 'Share'
+- extendedWaitUntil:
     visible: 'Copy'
     timeout: 15000
 - assertNotVisible: 'The PDF could not be made.*'
@@ -26,6 +36,10 @@ appId: com.anotherwhy.zero
 - tapOn: 'Copy'
 - waitForAnimationToEnd
 - tapOn: 'Share as PDF'
+- extendedWaitUntil:
+    visible: 'Share this PDF\?'
+    timeout: 5000
+- tapOn: 'Share'
 - extendedWaitUntil:
     visible: 'Copy'
     timeout: 15000

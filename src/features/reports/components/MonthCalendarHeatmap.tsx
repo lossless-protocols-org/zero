@@ -2,13 +2,12 @@ import React, {useMemo} from 'react';
 import {StyleSheet, TouchableOpacity, View} from 'react-native';
 import {useTranslation} from 'react-i18next';
 import {PrimaryText} from '../../../ui/atoms/PrimaryText';
-import {useThemeColors} from '../../../ui/hooks/useThemeColors';
+import {useThemeColors, type ThemeColors} from '../../../ui/hooks/useThemeColors';
 import {isIsoDay, parseDate, toDayKey} from '../../../domain/dates';
 import {daysOf, type Period} from '../../../domain/period';
 import {formatDisplayDate} from '../../../platform/dateFormat';
 import {fromMoneyUnits, toMoneyUnits} from '../../../domain/money';
 import {useFormatSpend} from '../../../ui/hooks/useFormatSpend';
-import {hexToRgba} from '../../../ui/colorUtils';
 import {leadingBlanks, type WeekStartDay} from '../../../platform/weekStart';
 import {navigate} from '../../../platform/navigationUtils';
 import {gs} from '../../../ui/globalStyles';
@@ -23,7 +22,15 @@ interface MonthCalendarHeatmapProps {
   weekStart: WeekStartDay;
 }
 
-const LEGEND_OPACITIES = [0.1, 0.3, 0.5, 0.75, 1];
+/** A day's level, 1 (least) to 4 (most), from its share of the busiest day. */
+type HeatLevel = 1 | 2 | 3 | 4;
+const levelOf = (ratio: number): HeatLevel => (ratio >= 0.75 ? 4 : ratio >= 0.5 ? 3 : ratio >= 0.25 ? 2 : 1);
+/** The legend: an empty day, then the four levels the days use (NEW-11: it drew a fifth no day had). */
+const LEGEND_LEVELS = [0, 1, 2, 3, 4] as const;
+const heatOf = (colors: ThemeColors, level: 0 | HeatLevel): string =>
+  level === 0
+    ? colors.secondaryAccent
+    : ([colors.heat1, colors.heat2, colors.heat3, colors.heat4][level - 1] ?? colors.heat4);
 
 /** The month (or range) as a grid shaded by each day's spend; a day opens its transactions. */
 export const MonthCalendarHeatmap: React.FC<MonthCalendarHeatmapProps> = ({
@@ -53,10 +60,7 @@ export const MonthCalendarHeatmap: React.FC<MonthCalendarHeatmapProps> = ({
   // language: they were computed for every cell on every render, a dayjs
   // format and a colour parse each (audit 2026-11-08 §8.3).
   const days = useMemo(() => {
-    const opacityOf = (amount: number): number => {
-      const ratio = maxDayAmount > 0 ? amount / maxDayAmount : 0;
-      return ratio >= 0.75 ? 1 : ratio >= 0.5 ? 0.75 : ratio >= 0.25 ? 0.5 : 0.3;
-    };
+    const levelOfDay = (amount: number): HeatLevel => levelOf(maxDayAmount > 0 ? amount / maxDayAmount : 0);
     return daysOf(period).map(dateKey => {
       const total = totalsByDay.get(dateKey);
       const hasTransactions = total !== undefined;
@@ -69,13 +73,13 @@ export const MonthCalendarHeatmap: React.FC<MonthCalendarHeatmapProps> = ({
         number: Number(dateKey.slice(8, 10)),
         hasTransactions,
         shaded,
-        // The day's number is light only on the two darkest shades: on the pale ones white was
-        // unreadable (most of a month), so those keep the page's ink (UX revamp v2).
-        lightInk: shaded && opacityOf(total) >= 0.75,
+        // RP4: the day's number is onPositiveFill on the two deep steps and the page's ink on the two
+        // pale ones, 4.5:1 or more on each (scripts/contrast-check.mjs).
+        lightInk: shaded && levelOfDay(total) >= 3,
         // VoiceOver read a bare "5" with no role (2.7.1 iOS pass): the date, and the day's spend when there is one.
         label: hasTransactions ? t('common.fieldValue', {field: date, value: formatSpend(total).text}) : date,
-        background: shaded ? hexToRgba(colors.accentGreen, opacityOf(total)) : colors.secondaryAccent,
-        border: hasTransactions ? colors.accentGreen : colors.secondaryContainerColor,
+        background: heatOf(colors, shaded ? levelOfDay(total) : 0),
+        border: hasTransactions ? colors.positive : colors.secondaryContainerColor,
       };
     });
     // `t` is also the language signal for formatDisplayDate's month names.
@@ -98,7 +102,7 @@ export const MonthCalendarHeatmap: React.FC<MonthCalendarHeatmapProps> = ({
           {dayNames.map((day, index) => (
             <View key={`${day}-${index}`} style={[gs.center, styles.cell, styles.header]}>
               {/* Capped: at the largest text the names ran together ("SunMonTue"). */}
-              <PrimaryText size={13} numberOfLines={1} adjustsFontSizeToFit maxFontSizeMultiplier={1.3}>
+              <PrimaryText token="meta" numberOfLines={1} adjustsFontSizeToFit maxFontSizeMultiplier={GRID_FONT_CAP}>
                 {day}
               </PrimaryText>
             </View>
@@ -141,9 +145,14 @@ export const MonthCalendarHeatmap: React.FC<MonthCalendarHeatmapProps> = ({
                     }
                   }}>
                   <PrimaryText
-                    size={12}
+                    token="meta"
                     weight={cell.hasTransactions ? 'semibold' : 'regular'}
-                    color={cell.lightInk ? colors.buttonText : colors.primaryText}
+                    color={cell.lightInk ? colors.onPositiveFill : colors.primaryText}
+                    // I-453 (REP-049): at the largest text a full-size "10" spilt out of its seventh of
+                    // the row and a "5" lost its foot. It grows as the weekday names do; the day's date
+                    // and spend are spoken in full and its list is a tap away at any size.
+                    numberOfLines={1}
+                    maxFontSizeMultiplier={GRID_FONT_CAP}
                     variant="number">
                     {cell.number}
                   </PrimaryText>
@@ -155,21 +164,22 @@ export const MonthCalendarHeatmap: React.FC<MonthCalendarHeatmapProps> = ({
       </View>
 
       <View style={[gs.rowCenter, gs.justifyCenter, gs.mt10, gs.mb10, gs.gap4]}>
-        <PrimaryText size={11} color={colors.secondaryText}>
+        <PrimaryText token="micro" color={colors.secondaryText}>
           {t('reports.less')}
         </PrimaryText>
-        {LEGEND_OPACITIES.map(opacity => (
+        {LEGEND_LEVELS.map(level => (
           <View
-            key={`legend-${opacity}`}
+            key={`legend-${level}`}
+            testID="heat-legend-step"
             style={[
               gs.size16,
               gs.rounded3,
               gs.border1,
-              {backgroundColor: hexToRgba(colors.accentGreen, opacity), borderColor: colors.secondaryContainerColor},
+              {backgroundColor: heatOf(colors, level), borderColor: colors.secondaryContainerColor},
             ]}
           />
         ))}
-        <PrimaryText size={11} color={colors.secondaryText}>
+        <PrimaryText token="micro" color={colors.secondaryText}>
           {t('reports.more')}
         </PrimaryText>
       </View>
@@ -178,6 +188,8 @@ export const MonthCalendarHeatmap: React.FC<MonthCalendarHeatmapProps> = ({
 };
 
 const CELL_GAP = 4;
+/** How far the grid's words grow with the system text: a seventh of a phone's row holds "30" or "Sun" no larger. */
+const GRID_FONT_CAP = 1.3;
 // Days are drawn 36 pt tall (a 44 pt grid made the month tall); the slop keeps
 // a 44 pt target (M30) and stays inside the 4 pt gap to the next week.
 const DAY_HEIGHT = 36;

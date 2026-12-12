@@ -1,10 +1,10 @@
 import {categoryShare, shareBase} from '../../domain/categoryShare';
 import {toDayKey} from '../../domain/dates';
-import {fromMoneyUnits, toMoneyUnits} from '../../domain/money';
+import {amountPerDay, fromMoneyUnits, toMoneyUnits} from '../../domain/money';
 import {keptOf, spendingOf} from '../../domain/periodMath';
-import type {TrendPoint} from '../../domain/trends';
+import {rangeTotal, type TrendPoint} from '../../domain/trends';
 import type {ReportBlock, ReportDoc} from '../../pro/reportPdf';
-import {amountOrMinus} from './signedAmount';
+import {formatBalancePlain} from '../../ui/accountWords';
 
 /**
  * What a PDF report says (3.0, plan P12; Pro key `reports`). Pure: the
@@ -26,12 +26,14 @@ import {amountOrMinus} from './signedAmount';
 export const MAX_LISTED_ENTRIES = 500;
 
 interface Formatters {
-  /** A non-negative amount; a negative one is written here with the minus sign (amountOrMinus). */
+  /** A non-negative amount; a negative one is written here with the minus sign (formatBalancePlain). */
   money: (amount: number) => string;
   /** A stored date as a short day, e.g. "7 Nov". */
   day: (date: string) => string;
   /** A whole percent, as the screen writes one (42 → "42%"). */
   percent: (percent: number) => string;
+  /** The currency's decimals, which the average a day is rounded to as the screen rounds it (F90). */
+  decimals: number;
 }
 
 export interface ReportWords {
@@ -123,22 +125,32 @@ const byCategory = (
 };
 
 /** A month's (or a picked range's) spending as a document: the figures, by category, and every entry. */
+/**
+ * How many entries `doc` names by title (PD2): the rows of the table under its `entriesHeading`;
+ * 0 when it has no such table (no entries, too many to list, or a trends report).
+ */
+export const entriesListedIn = (doc: ReportDoc, entriesHeading: string): number => {
+  const at = doc.blocks.findIndex(block => block.type === 'heading' && block.text === entriesHeading);
+  const next = at === -1 ? undefined : doc.blocks[at + 1];
+  return next?.type === 'table' ? next.rows.length : 0;
+};
+
 export const spendingReportDoc = (input: SpendingReportInput, words: ReportWords, format: Formatters): ReportDoc => {
   const {expenses, refunds, received} = input;
   const spending = spendingOf(expenses, refunds);
   const nameOf = (row: SpendRow): string =>
     row.category ? input.categoryName(row.category.name) : words.uncategorised;
   // Any amount that can be below zero is written with the minus sign, as the screens write it.
-  const signed = (amount: number): string => amountOrMinus(format.money, amount);
+  const signed = (amount: number): string => formatBalancePlain(format.money, amount);
   const blocks: ReportBlock[] = [];
 
   const stats = [
     {label: words.spent, value: signed(spending.spent)},
-    {label: words.avgPerDay, value: signed(input.days > 0 ? spending.spent / input.days : 0)},
+    {label: words.avgPerDay, value: signed(amountPerDay(spending.spent, input.days, format.decimals))},
   ];
   if (received > 0) {
     stats.push({label: words.received, value: format.money(received)});
-    stats.push({label: words.kept, value: amountOrMinus(format.money, keptOf(received, spending.spent))});
+    stats.push({label: words.kept, value: formatBalancePlain(format.money, keptOf(received, spending.spent))});
   }
   blocks.push({type: 'stats', items: stats});
   if (spending.refunded > 0) {
@@ -244,14 +256,14 @@ export const trendsReportDoc = (input: TrendsReportInput, words: ReportWords, fo
     fromMoneyUnits(points.reduce((total, point) => total + toMoneyUnits(pick(point)), 0));
   const spent = sum(point => point.spent);
   const received = sum(point => point.received);
-  const signed = (amount: number): string => amountOrMinus(format.money, amount);
+  const signed = (amount: number): string => formatBalancePlain(format.money, amount);
   const blocks: ReportBlock[] = [
     {
       type: 'stats',
       items: [
         {label: words.spent, value: signed(spent)},
         {label: words.received, value: format.money(received)},
-        {label: words.kept, value: amountOrMinus(format.money, keptOf(received, spent))},
+        {label: words.kept, value: formatBalancePlain(format.money, keptOf(received, spent))},
       ],
     },
   ];
@@ -294,7 +306,8 @@ export const trendsReportDoc = (input: TrendsReportInput, words: ReportWords, fo
   const totals = new Map<string, number>();
   for (const id of new Set(points.flatMap(point => Object.keys(point.byCategory)))) {
     const name = names.get(id) ?? words.uncategorised;
-    totals.set(name, (totals.get(name) ?? 0) + toMoneyUnits(sum(point => point.byCategory[id] ?? 0)));
+    // T1: the same range sum the screen's category rows show.
+    totals.set(name, (totals.get(name) ?? 0) + toMoneyUnits(rangeTotal(points, id)));
   }
   const rows = [...totals]
     .map(([name, units]) => ({name, total: fromMoneyUnits(units)}))

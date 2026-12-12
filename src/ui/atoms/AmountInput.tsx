@@ -1,4 +1,4 @@
-import React, {forwardRef, useCallback, useId, useState} from 'react';
+import React, {forwardRef, useCallback, useId, useRef, useState} from 'react';
 import {
   InputAccessoryView,
   Keyboard,
@@ -13,14 +13,17 @@ import {
 import {useTranslation} from 'react-i18next';
 import {PrimaryText} from './PrimaryText';
 import {AMOUNT_FONT_CAP} from './Amount';
+import {FieldFrame, fieldA11y} from './FieldFrame';
 import {useThemeColors} from '../hooks/useThemeColors';
 import {useCurrency} from '../hooks/useCurrency';
 import {useFormatAmount} from '../hooks/useFormatAmount';
 import {usePreference} from '../hooks/usePreference';
 import {formatNumber, isCurrencySymbolSuffix} from '../../platform/numberFormat';
-import {getCurrencyDecimals} from '../../platform/currencyLocale';
+import {typeStyle} from '../typeScale';
+import {getCurrencyDecimals, getEffectiveLocaleForCurrency} from '../../platform/currencyLocale';
 import type {AmountOperator} from '../../domain/amountExpression';
 import {useAmountCalculator} from '../hooks/useAmountCalculator';
+import {isOneEditFrom, withoutGrouping} from '../../domain/amountInput';
 import {AmountOperatorKeys} from './AmountOperatorKeys';
 import {calculatorPreference} from '../../platform/calculatorPreference';
 import {gs} from '../globalStyles';
@@ -36,7 +39,49 @@ interface AmountInputProps {
   accessibilityLabel?: string;
   /** Focus (and raise the keyboard) on mount. */
   autoFocus?: boolean;
+  /** Select the whole amount on focus, so typing replaces a prefilled one (a refund's remainder, F3). */
+  selectTextOnFocus?: boolean;
+  /** Shown above the field (meta) and its spoken name unless `accessibilityLabel` is given. */
+  label?: string;
+  /** What is wrong with the amount (over the limit): the border turns, it shows below and is the hint (X9). */
+  error?: string;
+  /** One leading minus is kept, for a balance below zero (X11). The calculator is off in such a field. */
+  allowNegative?: boolean;
+  /** The field; its box is `${testID}-box`. */
+  testID?: string;
 }
+
+/** U+2212, the minus every figure is shown with. A keystroke on the display maps it back to "-". */
+const TRUE_MINUS = '\u2212';
+
+/** A complete amount ("20000", "-12.50"): only these are grouped, so "" and "12." stay as typed. */
+const COMPLETE_AMOUNT = /^-?\d+(\.\d+)?$/;
+
+/**
+ * The amount with its digits grouped, for a field that is not focused (X11).
+ * Display only: the form keeps the raw text, since `normalizeAmountInput`
+ * reads every comma as a decimal point. The typed decimals are kept ("12.50").
+ * `locale` is the currency's (getEffectiveLocaleForCurrency), so the field groups
+ * like the button and the lists: "1,25,000" for rupees in India (F96).
+ */
+const groupedForDisplay = (text: string, locale: string): string => {
+  if (!COMPLETE_AMOUNT.test(text)) {
+    return text;
+  }
+  const decimals = text.split('.')[1]?.length ?? 0;
+  const grouped = formatNumber(Number(text), {
+    locale,
+    useGrouping: true,
+    minimumFractionDigits: decimals,
+    maximumFractionDigits: decimals,
+  });
+  // F120b: Intl writes an ASCII hyphen; every other figure in zero shows a true minus.
+  return grouped.replace(/^-/, TRUE_MINUS);
+};
+
+/** The grouping separator of `locale` ("," in en, "." in de, a narrow space in fr). */
+const groupSeparator = (locale: string): string =>
+  formatNumber(1111, {locale, useGrouping: true}).replace(/\p{Nd}/gu, '');
 
 /**
  * Amount input with the currency symbol on the side the user's locale puts it
@@ -67,7 +112,24 @@ const OPERATOR_LABEL = {
 } as const satisfies Record<AmountOperator | '=', string>;
 
 const AmountInputComponent = forwardRef<TextInputHandle, AmountInputProps>(
-  ({value, onChangeText, onBlur, style, returnKeyType, onSubmitEditing, accessibilityLabel, autoFocus}, ref) => {
+  (
+    {
+      value,
+      onChangeText,
+      onBlur,
+      style,
+      returnKeyType,
+      onSubmitEditing,
+      accessibilityLabel,
+      autoFocus,
+      selectTextOnFocus,
+      label,
+      error,
+      allowNegative = false,
+      testID,
+    },
+    ref,
+  ) => {
     const colors = useThemeColors();
     const {t} = useTranslation();
     const formatAmount = useFormatAmount();
@@ -78,7 +140,9 @@ const AmountInputComponent = forwardRef<TextInputHandle, AmountInputProps>(
     // Extra digits are dropped as they are typed so what is shown is storable.
     const decimals = getCurrencyDecimals(currencyCode);
 
-    const calc = useAmountCalculator({value, onChangeText, decimals, enabled: calculator});
+    // A minus is also an operator: a field that takes a sign below zero has no calculator.
+    const sums = calculator && !allowNegative;
+    const calc = useAmountCalculator({value, onChangeText, decimals, enabled: sums, allowNegative});
     const {settle} = calc;
     const handleBlur = useCallback(() => {
       settle();
@@ -87,9 +151,32 @@ const AmountInputComponent = forwardRef<TextInputHandle, AmountInputProps>(
 
     const accessoryId = `amount-${useId()}`;
     const [focused, setFocused] = useState(false);
+    // With selectTextOnFocus, the raw text replaces the grouped one on focus, so the native
+    // select-all may have selected the old text: the raw amount is selected once, then let go.
+    const [selectAll, setSelectAll] = useState(false);
+
+    const locale = getEffectiveLocaleForCurrency(currencyCode);
+    const shown = focused ? calc.text : groupedForDisplay(calc.text, locale);
+    // The last grouped display, while the field shows one. A keystroke can land before the
+    // focus swap has rendered (X11): text that is that display plus one keystroke loses its
+    // grouping first, so a grouping comma never becomes a decimal point.
+    const groupedShown = useRef<string | null>(null);
+    groupedShown.current = shown !== calc.text ? shown : null;
+    const {type} = calc;
+    const handleChangeText = useCallback(
+      (text: string) => {
+        const grouped = groupedShown.current;
+        groupedShown.current = null;
+        setSelectAll(false);
+        // The display's true minus is typed back as the "-" the form reads (F120b).
+        const typed = text.replace(/^\u2212/, '-');
+        type(grouped !== null && isOneEditFrom(text, grouped) ? withoutGrouping(typed, groupSeparator(locale)) : typed);
+      },
+      [type, locale],
+    );
 
     const symbol = (
-      <PrimaryText size={15} variant="number" color={colors.secondaryText} maxFontSizeMultiplier={AMOUNT_FONT_CAP}>
+      <PrimaryText token="body" variant="number" color={colors.secondaryText} maxFontSizeMultiplier={AMOUNT_FONT_CAP}>
         {currencySymbol}
       </PrimaryText>
     );
@@ -112,7 +199,7 @@ const AmountInputComponent = forwardRef<TextInputHandle, AmountInputProps>(
         colors={colors}
         onPress={calc.press}
         label={key => t(OPERATOR_LABEL[key])}
-        operators={calculator}
+        operators={sums}
         onDone={Platform.OS === 'ios' ? done : undefined}
         doneLabel={t('common.done')}
       />
@@ -120,51 +207,71 @@ const AmountInputComponent = forwardRef<TextInputHandle, AmountInputProps>(
 
     return (
       <View style={style}>
-        <View
-          style={[
-            gs.minH48,
-            gs.itemsCenter,
-            gs.rounded12,
-            gs.row,
-            suffix ? gs.pr10 : gs.pl10,
-            gs.border1,
-            {backgroundColor: colors.secondaryAccent, borderColor: colors.inputBorder},
-          ]}>
-          {!suffix && symbol}
+        <FieldFrame
+          label={label}
+          focused={focused}
+          error={error}
+          testID={testID}
+          leading={suffix ? undefined : symbol}
+          trailing={suffix ? symbol : undefined}>
           <TextInput
             ref={ref}
-            style={[gs.px15, gs.minH48, gs.flex1, gs.numMedium, gs.noFontPadding, {color: colors.primaryText}]}
-            value={calc.text}
-            onChangeText={calc.type}
+            style={[gs.flex1, gs.noFontPadding, styles.input, styles.text, {color: colors.primaryText}]}
+            // Grouped digits while not focused, the raw ones while typing (X11).
+            value={shown}
+            onChangeText={handleChangeText}
+            selection={selectAll ? {start: 0, end: calc.text.length} : undefined}
+            // The user moved the cursor: the select-all lets go.
+            onSelectionChange={
+              selectAll
+                ? ({nativeEvent: {selection}}) => {
+                    if (selection.start !== 0 || selection.end !== calc.text.length) {
+                      setSelectAll(false);
+                    }
+                  }
+                : undefined
+            }
             // The amount grows with the OS text size as every amount does, then stops: uncapped, the
             // field and its symbol pushed the Add form apart at the top three iPhone sizes (audit §9).
             maxFontSizeMultiplier={AMOUNT_FONT_CAP}
-            // In the user's digits ("0", "٠", "০"); a literal "0" is Latin everywhere (audit 2026-11-08 §9).
-            placeholder={formatNumber(0, {maximumFractionDigits: 0})}
-            onFocus={() => setFocused(true)}
+            // No placeholder: a "0" read as a value (X10). The symbol beside it is the hint.
+            onFocus={() => {
+              setFocused(true);
+              setSelectAll(selectTextOnFocus === true);
+            }}
             onBlur={() => {
               setFocused(false);
+              setSelectAll(false);
               handleBlur();
             }}
             placeholderTextColor={colors.secondaryText}
-            keyboardType={decimals === 0 ? 'number-pad' : 'decimal-pad'}
+            // K1: a field that takes a minus needs a keyboard with one. Android's decimal pad has none and
+            // numbers-and-punctuation is iOS-only (Android falls back to letters): numeric is signed there.
+            keyboardType={
+              allowNegative
+                ? Platform.OS === 'ios'
+                  ? 'numbers-and-punctuation'
+                  : 'numeric'
+                : decimals === 0
+                  ? 'number-pad'
+                  : 'decimal-pad'
+            }
             returnKeyType={returnKeyType}
             onSubmitEditing={onSubmitEditing}
-            accessibilityLabel={accessibilityLabel}
-            accessibilityHint={resultLine || undefined}
+            {...fieldA11y({label: accessibilityLabel ?? label, error, hint: resultLine})}
             autoFocus={autoFocus}
+            selectTextOnFocus={selectTextOnFocus}
             inputAccessoryViewID={Platform.OS === 'ios' ? accessoryId : undefined}
             // Landscape Android: no full-screen keyboard while the calculator keys are needed;
             // FormScroll keeps the field and its keys above the keyboard instead.
-            disableFullscreenUI={calculator}
+            disableFullscreenUI={sums}
           />
-          {suffix && symbol}
-        </View>
+        </FieldFrame>
         {resultLine ? (
           <PrimaryText
-            size={12}
+            token="meta"
             variant="number"
-            color={result?.kind === 'error' ? colors.accentRed : colors.secondaryText}
+            color={result?.kind === 'error' ? colors.error : colors.secondaryText}
             style={gs.mt5}
             accessibilityLiveRegion="polite">
             {resultLine}
@@ -182,7 +289,7 @@ const AmountInputComponent = forwardRef<TextInputHandle, AmountInputProps>(
             </InputAccessoryView>
           </View>
         ) : null}
-        {calculator && Platform.OS !== 'ios' && focused ? <View style={gs.mt5}>{keys}</View> : null}
+        {sums && Platform.OS !== 'ios' && focused ? <View style={gs.mt5}>{keys}</View> : null}
       </View>
     );
   },
@@ -192,6 +299,9 @@ AmountInputComponent.displayName = 'AmountInput';
 
 const styles = StyleSheet.create({
   accessoryHost: {height: 0, overflow: 'hidden'},
+  // Fills the frame's box (48 with its border) rather than adding its own 48 inside it.
+  input: {alignSelf: 'stretch'},
+  text: typeStyle('body', 'medium'),
 });
 
 export const AmountInput = React.memo(AmountInputComponent);

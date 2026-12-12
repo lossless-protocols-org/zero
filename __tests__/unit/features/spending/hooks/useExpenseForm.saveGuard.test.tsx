@@ -94,3 +94,14 @@ it('a failed save lets the user try again', async () => {
   await act(() => form.current.save());
   expect(await expenseCount()).toBe(1);
 });
+
+// Device pass 2026-12-06 (Moto F9 shots): Add spent opens with the amount focused (D-G); closing the keyboard
+// on the untouched field showed "Amount must be at least 0.01." before anything was typed.
+it('closing the keyboard on an untouched amount shows no error; a typed amount that is too small still does', async () => {
+  const form = (await renderHookInApp(() => useExpenseForm())).result;
+  await act(() => form.current.handleAmountBlur());
+  expect(form.current.expenseAmountError).toEqual([]);
+  await act(() => form.current.setExpenseAmount('0'));
+  await act(() => form.current.handleAmountBlur());
+  expect(form.current.expenseAmountError.length).toBeGreaterThan(0);
+});

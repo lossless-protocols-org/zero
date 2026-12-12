@@ -30,10 +30,12 @@ const item = (day: string, remindDaysBefore: number | null, index = 0): Upcoming
   day: day as Upcoming['day'], // the tests' days are YYYY-MM-DD
   target: 'expense',
   title: 'Rent',
+  categoryName: 'Housing',
   amount: 18000,
   remindDaysBefore,
   leaves: true,
   paysDebt: false,
+  paysCard: false,
 });
 const text = ({title, daysBefore}: {title: string; daysBefore: number}) => ({title, body: `in ${daysBefore}`});
 
@@ -54,6 +56,12 @@ it('plans only reminders still ahead, for rules that have one, soonest first, wo
     {id: 'rent:1', title: 'Rent', body: 'in 2', fireAtMs: fireAtOf('2026-12-01', 2)},
   ]);
   expect(JSON.stringify(plan)).not.toContain('18000');
+});
+
+it('an untitled rule is reminded by its category name (C30, F121)', () => {
+  const untitled = {...item('2026-12-01', 0), title: ''};
+  const [planned] = planReminders([untitled], 0, text);
+  expect(planned?.title).toBe('Housing');
 });
 
 it('never more than iOS keeps', () => {

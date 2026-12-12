@@ -1,17 +1,18 @@
 import React, {useState} from 'react';
-import {TouchableOpacity, View} from 'react-native';
+import {View} from 'react-native';
 import {useTranslation} from 'react-i18next';
 import {useRoute, type RouteProp} from '@react-navigation/native';
 import {PrimaryView} from '../../../../ui/atoms/PrimaryView';
 import {FormScroll} from '../../../../ui/atoms/FormScroll';
-import {AppHeader} from '../../../../ui/atoms/AppHeader';
+import {AppBar} from '../../../../ui/molecules/AppBar';
+import {ItemContext} from '../../../../ui/molecules/ItemContext';
 import {PrimaryText} from '../../../../ui/atoms/PrimaryText';
 import {PrimaryButton} from '../../../../ui/atoms/PrimaryButton';
 import {AmountInput} from '../../../../ui/atoms/AmountInput';
 import {DatePicker} from '../../../../ui/atoms/DatePicker';
-import {Icon} from '../../../../ui/atoms/Icons';
-import {Segments} from '../../../../ui/molecules/Segments';
+import {SegmentedControl} from '../../../../ui/molecules/SegmentedControl';
 import {ChoiceChips} from '../../../../ui/molecules/ChoiceChips';
+import {PickerField} from '../../../../ui/molecules/PickerField';
 import {useThemeColors} from '../../../../ui/hooks/useThemeColors';
 import {useFormatAmount} from '../../../../ui/hooks/useFormatAmount';
 import {standingWords} from '../../../../ui/accountWords';
@@ -22,29 +23,8 @@ import type {HomeStackParamList} from '../../../../navigation/types';
 import type {SettleWay} from '../../../../data/services/settleService';
 import {useSettleForm} from '../../hooks/useSettleForm';
 import {gs} from '../../../../ui/globalStyles';
-
-/** A label, and what is chosen at its end with a chevron (the `line` rows of the boards). */
-const PickLine: React.FC<{label: string; value: string; onPress: () => void}> = ({label, value, onPress}) => {
-  const colors = useThemeColors();
-  return (
-    <TouchableOpacity
-      onPress={onPress}
-      activeOpacity={0.6}
-      accessibilityRole="button"
-      accessibilityLabel={[label, value].join(', ')}
-      style={[gs.rowBetweenCenter, gs.h45, gs.mt10, gs.gap10]}>
-      <PrimaryText size={14} weight="medium">
-        {label}
-      </PrimaryText>
-      <View style={[gs.rowCenter, gs.gap8, gs.flexShrink]}>
-        <PrimaryText size={14} weight="medium" numberOfLines={1} style={gs.flexShrink}>
-          {value}
-        </PrimaryText>
-        <Icon name="chevron-right" size={16} color={colors.secondaryText} />
-      </View>
-    </TouchableOpacity>
-  );
-};
+import {HintDisclosure} from '../../../../ui/molecules/HintDisclosure';
+import {useDiscardGuard} from '../../../../ui/hooks/useDiscardGuard';
 
 /**
  * Settle up (board a-settle), opened from a person's screen: who, what
@@ -59,6 +39,11 @@ export const SettleScreen = () => {
   const colors = useThemeColors();
   const formatAmount = useFormatAmount();
   const form = useSettleForm(target);
+  // F143 (A4): Back asks before dropping a change; ready once the person and accounts are read.
+  useDiscardGuard(
+    [form.amount, form.pickerDate, form.way, form.category?.id, form.account?.id, form.accountName],
+    form.person !== null || form.missing,
+  );
   const [showDatePicker, setShowDatePicker] = useState(false);
   const [categoriesOpen, setCategoriesOpen] = useState(false);
 
@@ -81,6 +66,11 @@ export const SettleScreen = () => {
   const personAfter =
     person && form.personAfter !== null ? standingWords(formatAmount, 'owed', form.personAfter, t) : '';
   const accountName = displayAccountName(form.accountName, t);
+  // F128: the account with its balance today, as Move money's From and To say it; the balance on a
+  // line of its own under the name, whole (A11Y-009).
+  const accountBalance = form.account
+    ? standingWords(formatAmount, form.account.side, form.account.balance, t)
+    : undefined;
   let after = '';
   if (person && form.value !== null) {
     if (form.way === 'paidBack') {
@@ -100,45 +90,60 @@ export const SettleScreen = () => {
         : t(form.pro ? 'debtsTab.afterReceived' : 'debtsTab.afterReceivedFree', words);
     }
   }
-  const note = form.theyOwe
-    ? t(form.pro ? 'debtsTab.letGoNote' : 'debtsTab.letGoNoteFree')
-    : t(form.pro ? 'debtsTab.theyLetGoNote' : 'debtsTab.theyLetGoNoteFree');
+  // SE2: while paying back, a pointer to letting go; letting go, "After this" says what it does, once.
+  const pointerKey = form.theyOwe ? 'debtsTab.letGoPointer' : 'debtsTab.theyLetGoPointer';
 
   return (
     <PrimaryView colors={colors}>
-      <FormScroll>
-        <View style={[gs.mb10, gs.mt20]}>
-          <AppHeader onPress={goBack} colors={colors} text={t('debtsTab.settleUp')} />
-        </View>
-
+      <AppBar variant="form" title={t('debtsTab.settleUp')} leading="back" onLeading={goBack} />
+      <FormScroll
+        footer={
+          <>
+            {form.way === 'letGo' && !form.category ? (
+              <PrimaryText token="meta" color={colors.secondaryText} style={gs.mb8}>
+                {t('debtsTab.pickCategory')}
+              </PrimaryText>
+            ) : null}
+            <PrimaryButton
+              onPress={() => logRejection(form.save())}
+              colors={colors}
+              buttonTitle={t('debtsTab.settle')}
+              disabled={!form.isValid || form.saving}
+            />
+          </>
+        }>
         {form.missing ? (
-          <PrimaryText size={14} color={colors.secondaryText} style={gs.mb15}>
+          <PrimaryText token="body" color={colors.secondaryText} style={gs.mb15}>
             {t('common.recordMissing')}
           </PrimaryText>
         ) : null}
 
+        {/* P4-H8: who is settled, as the form's first row. */}
         {person ? (
-          <View style={[gs.rowCenter, gs.minTouch]} accessible accessibilityLabel={[person.name, owes].join(', ')}>
-            <View style={[gs.size36, gs.center, gs.rounded10, gs.mr10, {backgroundColor: colors.iconContainer}]}>
-              <Icon dynamicName={person.icon || 'user'} size={18} color={person.color || colors.primaryText} />
-            </View>
-            <View style={[gs.flex1, gs.gap2]}>
-              <PrimaryText size={14} weight="medium" numberOfLines={1}>
-                {person.name}
-              </PrimaryText>
-              <PrimaryText size={11} color={colors.secondaryText}>
-                {owes}
-              </PrimaryText>
-            </View>
-          </View>
+          <ItemContext
+            title={person.name}
+            status={owes}
+            dynamicIcon={person.icon || 'user'}
+            tint={person.color || undefined}
+          />
         ) : null}
 
-        <PrimaryText size={12} color={colors.secondaryText} style={[gs.mt15, gs.mb6]}>
+        <PrimaryText token="meta" color={colors.secondaryText} style={[gs.mt15, gs.mb6]}>
           {t('debtsTab.whatHappened')}
         </PrimaryText>
-        <Segments choices={ways} value={form.way} onChange={form.setWay} />
+        <SegmentedControl
+          options={ways}
+          value={form.way}
+          onChange={way => {
+            // SE1: a debt let go asks for its category at once; none is chosen for the user (F130: nor kept).
+            if (way !== form.way) {
+              setCategoriesOpen(way === 'letGo');
+            }
+            form.setWay(way);
+          }}
+        />
 
-        <PrimaryText size={12} color={colors.secondaryText} style={[gs.mt15, gs.mb5]}>
+        <PrimaryText token="meta" color={colors.secondaryText} style={[gs.mt15, gs.mb5]}>
           {t('transaction.amountLabel')}
         </PrimaryText>
         <AmountInput
@@ -150,7 +155,7 @@ export const SettleScreen = () => {
           style={form.amountErrors.length > 0 ? gs.mb5 : gs.mb15}
         />
         {form.amountErrors.map(message => (
-          <PrimaryText key={message} size={12} color={colors.accentRed} style={gs.mb10}>
+          <PrimaryText key={message} token="meta" color={colors.error} style={gs.mb10}>
             {message}
           </PrimaryText>
         ))}
@@ -165,19 +170,25 @@ export const SettleScreen = () => {
         />
 
         {form.way === 'paidBack' && form.pro ? (
-          <PickLine
+          <PickerField
             label={form.theyOwe ? t('debtsTab.into') : t('debtsTab.from')}
             value={accountName}
+            detail={accountBalance}
             onPress={form.pickAccount}
+            style={gs.mt10}
           />
         ) : null}
         {form.way === 'letGo' ? (
           <>
-            <PickLine
-              label={t('debtsTab.category')}
-              value={form.category ? displayCategoryName(form.category.name, t) : ''}
-              onPress={() => setCategoriesOpen(open => !open)}
-            />
+            {/* SE3: the row that opens the chips is hidden while they are open. */}
+            {categoriesOpen ? null : (
+              <PickerField
+                label={t('debtsTab.category')}
+                value={form.category ? displayCategoryName(form.category.name, t) : t('debtsTab.pickCategory')}
+                onPress={() => setCategoriesOpen(true)}
+                style={gs.mt10}
+              />
+            )}
             {categoriesOpen ? (
               <ChoiceChips
                 choices={form.categories.map(c => ({key: c.id, label: displayCategoryName(c.name, t)}))}
@@ -191,22 +202,16 @@ export const SettleScreen = () => {
           </>
         ) : null}
 
-        <View
-          accessibilityLiveRegion="polite"
-          style={[gs.rounded12, gs.px14, gs.py12, gs.mt10, {backgroundColor: colors.containerColor}]}>
-          {after ? <PrimaryText size={11}>{after}</PrimaryText> : null}
-          <PrimaryText size={11} color={colors.secondaryText} style={after ? gs.mt4 : undefined}>
-            {note}
-          </PrimaryText>
-        </View>
-
-        <View style={[gs.mt15, gs.mb20]}>
-          <PrimaryButton
-            onPress={() => logRejection(form.save())}
-            colors={colors}
-            buttonTitle={t('debtsTab.settle')}
-            disabled={!form.isValid || form.saving}
-          />
+        {after ? (
+          <View
+            accessibilityLiveRegion="polite"
+            style={[gs.rounded12, gs.px14, gs.py12, gs.mt10, {backgroundColor: colors.containerColor}]}>
+            <PrimaryText token="meta">{after}</PrimaryText>
+          </View>
+        ) : null}
+        {/* B5 §6, SE2: only while paying back; it teaches, then steps behind an (i). */}
+        <View style={gs.mt10}>
+          <HintDisclosure key={pointerKey} id={pointerKey} text={t(pointerKey)} showFor={form.way === 'paidBack'} />
         </View>
       </FormScroll>
     </PrimaryView>

@@ -26,6 +26,7 @@ const text: Text = {
   addExpense: 'Add expense',
   addIncome: 'Money in',
   hidden: '••••',
+  hiddenSummary: '%@ spending hidden',
   left: amount => `${amount} left`,
   over: amount => `${amount} over budget`,
   incomeLine: (received, kept, keptText) =>
@@ -56,7 +57,8 @@ const figures: Figures = {
     {id: 'cat_grocery', name: 'Grocery'},
   ],
   incomeCategoryId: 'cat_income',
-  again: [{title: 'Chai', amount: 20, categoryId: 'cat_food'}],
+  // F34: an entry repeats on the account it was paid from (`last` here names none: an older writer).
+  again: [{title: 'Chai', amount: 20, categoryId: 'cat_food', accountId: 'acc_bank'}],
   last: {title: 'Chai', amount: 20, categoryId: 'cat_food'},
   money: moneyFormatSpec('INR', 'en-IN'),
   hideAmounts: false,

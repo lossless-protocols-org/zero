@@ -1,4 +1,4 @@
-import React, {useCallback} from 'react';
+import React, {useCallback, useMemo} from 'react';
 import {ActivityIndicator, Linking, Platform, ScrollView, StyleSheet, TouchableOpacity, View} from 'react-native';
 import {useTranslation} from 'react-i18next';
 import {SheetManager, type SheetProps} from 'react-native-actions-sheet';
@@ -8,7 +8,7 @@ import {appendErrorLog, logRejection} from '../../../platform/errorLog';
 import type {EntitlementState, StoreProduct} from '../../../pro/schema';
 import {SHIPPED_PRO_FEATURES, type ProFeature} from '../../../pro/features';
 import {trialEndsAt, type UpgradeOffer} from '../../../pro/upgradeOffer';
-import {CustomBottomSheet} from '../../../ui/atoms/CustomBottomSheet';
+import {CustomBottomSheet} from '../../../ui/molecules/CustomBottomSheet';
 import {Icon} from '../../../ui/atoms/Icons';
 import type {IconName} from '../../../ui/atoms/IconRegistry';
 import {PrimaryButton} from '../../../ui/atoms/PrimaryButton';
@@ -16,6 +16,7 @@ import {PrimaryText} from '../../../ui/atoms/PrimaryText';
 import {gs, hitSlop} from '../../../ui/globalStyles';
 import {useEntitlement} from '../../../ui/hooks/useEntitlement';
 import {useProActions} from '../../../ui/hooks/useProActions';
+import {useProStatus} from '../../../ui/hooks/useProStatus';
 import {useThemeColors} from '../../../ui/hooks/useThemeColors';
 import {PriceCard} from '../components/PriceCard';
 import {useUpgrade} from '../hooks/useUpgrade';
@@ -67,6 +68,11 @@ export const UpgradeSheet: React.FC<SheetProps<'upgrade-sheet'>> = ({sheetId}) =
   const subscribed = SUBSCRIBED.includes(entitlement.state);
   // A payment is clearing: nothing more is sold until the store says how it ended.
   const clearing = entitlement.state === 'pending';
+  // U1: an owner reads what they have first, not the sales lead.
+  const owned = ownsLifetime || subscribed;
+  // The second subscription has its own block further down; here the line says what is owned.
+  const ownedEntitlement = useMemo(() => ({...entitlement, alsoSubscribed: false}), [entitlement]);
+  const status = useProStatus(ownedEntitlement);
   // In the sheet's own order (board a-pro, PRO-1), not the order features were shipped in.
   const highlights = HIGHLIGHT_ORDER.filter(feature => SHIPPED_PRO_FEATURES.includes(feature)).map(
     feature => HIGHLIGHTS[feature],
@@ -126,17 +132,36 @@ export const UpgradeSheet: React.FC<SheetProps<'upgrade-sheet'>> = ({sheetId}) =
       gestureEnabled>
       {/* As drawn (canvas a-pro). */}
       <ScrollView contentContainerStyle={[gs.px16, gs.pt10, gs.pb10]} showsVerticalScrollIndicator={false}>
-        <PrimaryText size={14} style={styles.lead}>
-          {t('pro.lead')}
-        </PrimaryText>
+        {owned ? (
+          <View style={[gs.rounded12, gs.p14, gs.gap8, {backgroundColor: colors.containerColor}]}>
+            <PrimaryText token="barTitle" weight="semibold" accessibilityRole="header">
+              {t('pro.youHave')}
+            </PrimaryText>
+            <PrimaryText token="meta" color={colors.secondaryText}>
+              {status}
+            </PrimaryText>
+            {subscribed && !entitlement.alsoSubscribed ? (
+              <PrimaryButton
+                onPress={() => logRejection(manageSubscription())}
+                colors={colors}
+                buttonTitle={t(android ? 'pro.manageInPlay' : 'pro.manageInAppStore')}
+                variant="outline"
+              />
+            ) : null}
+          </View>
+        ) : (
+          <PrimaryText token="body" style={styles.lead}>
+            {t('pro.leadShort')}
+          </PrimaryText>
+        )}
 
         <View>
           {highlights.length > 0 ? (
-            <PrimaryText size={14} weight="semibold" accessibilityRole="header" style={styles.adds}>
-              {t('pro.adds')}
+            <PrimaryText token="body" weight="semibold" accessibilityRole="header" style={styles.adds}>
+              {t(owned ? 'pro.whatYouHave' : 'pro.adds')}
             </PrimaryText>
           ) : null}
-          {/* Each feature as the row every other list uses, with what it does for the user under its name. */}
+          {/* P5-U1: each feature by its name; what it does is in its spoken label, not a second line. */}
           {highlights.map(({icon, key, more}) => (
             <View
               key={key}
@@ -144,26 +169,23 @@ export const UpgradeSheet: React.FC<SheetProps<'upgrade-sheet'>> = ({sheetId}) =
               accessible
               accessibilityLabel={[t(key), t(more)].join('. ')}>
               <View style={[gs.size36, gs.center, gs.rounded10, {backgroundColor: colors.primaryBackground}]}>
-                <Icon name={icon} size={18} color={colors.accentGreen} />
+                <Icon name={icon} size={18} color={colors.positive} />
               </View>
-              <View style={[gs.flex1, gs.gap2]}>
-                <PrimaryText size={14} weight="medium">
+              <View style={gs.flex1}>
+                <PrimaryText token="body" weight="medium">
                   {t(key)}
-                </PrimaryText>
-                <PrimaryText size={11} color={colors.secondaryText}>
-                  {t(more)}
                 </PrimaryText>
               </View>
             </View>
           ))}
-          <PrimaryText size={11} color={colors.secondaryText} style={styles.small}>
+          <PrimaryText token="meta" color={colors.secondaryText} style={styles.small}>
             {t('pro.staysFree')}
           </PrimaryText>
         </View>
 
         {entitlement.alsoSubscribed ? (
           <View style={[gs.rounded12, gs.p14, gs.gap8, styles.small, {backgroundColor: colors.containerColor}]}>
-            <PrimaryText size={13}>{t('pro.alsoSubscribed')}</PrimaryText>
+            <PrimaryText token="meta">{t('pro.alsoSubscribed')}</PrimaryText>
             <PrimaryButton
               onPress={() => logRejection(manageSubscription())}
               colors={colors}
@@ -179,17 +201,17 @@ export const UpgradeSheet: React.FC<SheetProps<'upgrade-sheet'>> = ({sheetId}) =
             accessible
             accessibilityLabel={t('pro.loading')}
             accessibilityLiveRegion="polite">
-            <ActivityIndicator color={colors.accentGreen} />
+            <ActivityIndicator color={colors.positive} />
           </View>
         ) : null}
         {state.phase === 'unavailable' ? (
-          <PrimaryText size={13} color={colors.secondaryText} style={styles.small}>
+          <PrimaryText token="meta" color={colors.secondaryText} style={styles.small}>
             {t('pro.unavailable')}
           </PrimaryText>
         ) : null}
         {state.phase === 'empty' ? (
           <View style={[gs.gap8, styles.small]}>
-            <PrimaryText size={13} color={colors.secondaryText}>
+            <PrimaryText token="meta" color={colors.secondaryText}>
               {t('pro.noProducts')}
             </PrimaryText>
             <PrimaryButton
@@ -201,7 +223,7 @@ export const UpgradeSheet: React.FC<SheetProps<'upgrade-sheet'>> = ({sheetId}) =
           </View>
         ) : null}
         {clearing ? (
-          <PrimaryText size={13} style={styles.small}>
+          <PrimaryText token="meta" style={styles.small}>
             {t('pro.pending')}
           </PrimaryText>
         ) : null}
@@ -219,28 +241,29 @@ export const UpgradeSheet: React.FC<SheetProps<'upgrade-sheet'>> = ({sheetId}) =
               accessibilityState={{disabled: busy, busy: restoring}}
               style={[gs.center, styles.small]}>
               {restoring ? (
-                <ActivityIndicator color={colors.accentGreen} />
+                <ActivityIndicator color={colors.positive} />
               ) : (
-                <PrimaryText size={11} weight="medium" style={gs.textCenter}>
+                <PrimaryText token="meta" weight="medium" style={gs.textCenter}>
                   {t('pro.restore')}
                 </PrimaryText>
               )}
             </TouchableOpacity>
-            <PrimaryText size={11} color={colors.secondaryText} style={[gs.textCenter, styles.accountNote]}>
+            <PrimaryText token="meta" color={colors.secondaryText} style={[gs.textCenter, styles.accountNote]}>
               {t('pro.accountNote')}
             </PrimaryText>
           </>
         )}
 
         {/* Not on the board: the store's rules want the terms and the privacy policy beside a purchase. */}
+        {/* N189: each link is a 48 box of its own (meta text plus hitSlop came to about 46). */}
         <View style={[gs.rowCenter, gs.gap12, gs.center, styles.small]}>
-          <TouchableOpacity onPress={() => openLink(TERMS_URL)} hitSlop={hitSlop} accessibilityRole="link">
-            <PrimaryText size={12} color={colors.secondaryText}>
+          <TouchableOpacity onPress={() => openLink(TERMS_URL)} accessibilityRole="link" style={styles.link}>
+            <PrimaryText token="meta" color={colors.secondaryText}>
               {t('pro.terms')}
             </PrimaryText>
           </TouchableOpacity>
-          <TouchableOpacity onPress={() => openLink(PRIVACY_POLICY_URL)} hitSlop={hitSlop} accessibilityRole="link">
-            <PrimaryText size={12} color={colors.secondaryText}>
+          <TouchableOpacity onPress={() => openLink(PRIVACY_POLICY_URL)} accessibilityRole="link" style={styles.link}>
+            <PrimaryText token="meta" color={colors.secondaryText}>
               {t('pro.privacy')}
             </PrimaryText>
           </TouchableOpacity>
@@ -256,5 +279,6 @@ const styles = StyleSheet.create({
   adds: {marginTop: 14, marginBottom: 4, lineHeight: 20},
   feature: {minHeight: 48},
   small: {marginTop: 10},
+  link: {minHeight: 48, minWidth: 48, alignItems: 'center', justifyContent: 'center'},
   accountNote: {marginTop: 6, lineHeight: 15},
 });

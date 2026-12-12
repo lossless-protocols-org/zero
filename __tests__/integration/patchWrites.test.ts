@@ -39,7 +39,6 @@ import {createRule, setRulePaused, updateRule} from '../../src/data/services/rec
 import {createCheckpoint, updateCheckpoint} from '../../src/data/services/checkpointService';
 import {
   createAccount,
-  renameAccountKind,
   setAccountArchived,
   setDefaultAccount,
   updateAccount,
@@ -393,12 +392,21 @@ const WRITERS: Writer[] = [
     fn: 'updateDebtById',
     table: 'debts',
     seed: async () => {
-      const {userId} = await seedUser();
+      const {userId, food} = await seedUser();
       const debtorId = await createDebtor('Rohit', userId, 'user', 'Person', '#555555');
       // v6: through an account, so an edit that does not name it must leave it.
       const accountId = await seedAccount(userId, 'Savings');
       const card = await seedAccount(userId, 'Card');
       const id = await createDebt(userId, 1800, 'Movie tickets', debtorId, WHEN, 'Lend', {accountId});
+      // D-M: a let-go settlement's link filled, as settlePerson writes it, so an edit must keep it.
+      const flowId = await createExpense(userId, 'Rohit', 1800, '', food, WHEN, {accountId});
+      await database.write(async () => {
+        const record = await database.get('debts').find(id);
+        await record.update(r => {
+          // A debts row: flow_id is one of its columns (schema v6), which no model setter fills outside settlePerson.
+          (r._raw as unknown as {flow_id: string}).flow_id = flowId;
+        });
+      });
       return {
         id,
         empty: () => updateDebtById(id),
@@ -574,20 +582,6 @@ const WRITERS: Writer[] = [
     },
   },
   {
-    fn: 'renameAccountKind',
-    table: 'accounts',
-    seed: async () => {
-      const {userId} = await seedUser();
-      const id = await seedAccount(userId, 'Savings');
-      return {
-        id,
-        // The word it already has: nothing to write.
-        empty: () => renameAccountKind(userId, 'spend', [id], 'Salary'),
-        patches: {rename: {apply: () => renameAccountKind(userId, 'spend', [id], 'Joint'), columns: ['kind']}},
-      };
-    },
-  },
-  {
     fn: 'renameHeading (an account)',
     table: 'accounts',
     seed: async () => {
@@ -750,25 +744,34 @@ const EDIT_SITES: Record<string, number> = {
   // and deleteRule taking the link off the rows a rule made. Tested by recurringService.test.ts.
   // REC-1: updateRule's made expense, money in and move following the edit (writers above,
   // recurring.qa.test.tsx).
-  'services/recurringService.ts': 8,
+  // Phase 1 R5: undoPaid puts the rule back on the occurrence a Paid took (nextIndex, nextRun;
+  // recurringService.test.ts "undoing a Paid").
+  // manual-2026-12 F138 (ruling A11): prepareReopenPaid does the same when the Paid's entry is
+  // deleted (nextIndex, nextRun; recurringService.test.ts "deleting the entry a Paid made").
+  'services/recurringService.ts': 10,
   // P9: removing Pro data takes the link to a rule off made rows (recurringFold.test.ts).
   'services/recurringFold.ts': 1,
   // P11: removing Pro data clears the month start day (monthStartFold.test.ts).
   'services/monthStartFold.ts': 1,
-  // The relabel inside updateCurrencyById; updateAccount; setAccountArchived; setDefaultAccount; renameAccountKind.
-  'services/accountService.ts': 5,
+  // The relabel inside updateCurrencyById; updateAccount; setAccountArchived; setDefaultAccount
+  // (renameAccountKind went with the dead GroupFormScreen, X23).
+  'services/accountService.ts': 4,
   // update, archive, unarchive (M14b), reorder, ensureIncomeCategory; mergeCategories: the category of the rows and
   // budgets that named the merged one, and the remaining one made active (categoryService.test.ts).
   'services/categoryService.ts': 8,
-  'services/expenseService.ts': 1,
-  'services/incomeService.ts': 1,
+  // D-M: updateExpenseById / updateIncome also move a let-go settlement's debt row (amount, date,
+  // account), and updateDebtById its expense or money in (settleService.pair.test.ts).
+  'services/expenseService.ts': 2,
+  'services/incomeService.ts': 2,
   'services/refundService.ts': 1,
   'services/debtorService.ts': 1,
   // renameHeading: the accounts' kind and the people's type under one heading, one batch (headingService.test.ts).
   'services/headingService.ts': 2,
-  'services/debtService.ts': 1,
+  'services/debtService.ts': 3,
   'services/transferService.ts': 1,
-  'services/checkpointService.ts': 1,
+  // updateCheckpoint; Phase 1 A1: reviseCheckpoint (balance and date, then gap and kind, in one write;
+  // checkpointService.test.ts "revising a check").
+  'services/checkpointService.ts': 3,
   'services/budgetService.ts': 1,
   // Pro data kept (law L9): folding extra income categories in, only on the user's own request.
   // Tested by __tests__/unit/data/services/incomeCategoryFold.test.ts (note and category only).

@@ -333,3 +333,42 @@ describe('isCurrencySymbolSuffix', () => {
     expect(isCurrencySymbolSuffix('')).toBe(false);
   });
 });
+
+// X19 (design audit 2026-12): a value that is zero after rounding to the
+// currency's decimals must never print a minus ("-₹0" on Net worth / Debts).
+describe('X19 — amounts that round to zero print without a sign', () => {
+  it('−0 with INR → "₹0"', () => {
+    expect(formatAmountWithSymbol(-0, 'INR')).toBe('₹0');
+    expect(formatCurrency(-0, 'INR')).toBe('0');
+  });
+
+  it('−0.001 with INR rounds to zero → "₹0"', () => {
+    expect(formatAmountWithSymbol(-0.001, 'INR')).toBe('₹0');
+    expect(formatCurrency(-0.001, 'INR')).toBe('0');
+  });
+
+  it('−0.4 with JPY (0 decimals) → "¥0"', () => {
+    expect(formatAmountWithSymbol(-0.4, 'JPY')).toBe('¥0');
+    expect(formatCurrency(-0.4, 'JPY')).toBe('0');
+  });
+
+  it('−1 stays negative', () => {
+    expect(formatAmountWithSymbol(-1, 'INR')).toMatch(/^-₹1$/);
+    expect(formatCurrency(-1, 'INR')).toBe('-1');
+  });
+});
+
+// B15 part 2 (F89b, I-104): whole or not is decided after rounding to the currency's decimals.
+describe('rounding before choosing decimals', () => {
+  it('drops .00 when an amount rounds to a whole number', () => {
+    expect(formatAmountWithSymbol(499.9997, 'INR')).toBe('₹500');
+    expect(formatCurrency(499.9997, 'INR')).toBe('500');
+    expect(formatAmountWithSymbol(-499.9997, 'INR')).toBe('-₹500');
+  });
+
+  it('keeps two places when the rounded amount has a fraction', () => {
+    expect(formatAmountWithSymbol(499.995, 'INR')).toBe('₹500');
+    expect(formatAmountWithSymbol(499.9, 'INR')).toBe('₹499.90');
+    expect(formatCurrency(0.1 + 0.2, 'INR')).toBe('0.30');
+  });
+});

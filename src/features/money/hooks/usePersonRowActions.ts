@@ -30,7 +30,12 @@ export const usePersonRowActions = () => {
       if (person.entries > 0) {
         return refuse();
       }
-      const confirmed = await showDialog({type: 'warning', message: t('debtor.deleteConfirm', {name: person.name})});
+      const confirmed = await showDialog({
+        type: 'warning',
+        tone: 'danger',
+        message: t('debtor.deleteConfirm', {name: person.name}),
+        okLabel: t('debtor.deleteOk'),
+      });
       if (!confirmed) {
         return false;
       }

@@ -1,0 +1,20 @@
+# zero:// links from outside the app reach it on Android (manual-2026-12 F31,
+# owner ruling A9): the system resolves the link as another app would send it,
+# not by zero's own explicit intent. Run by hand on a build that has finished
+# onboarding (e.g. after first-run.yaml), with ONE zero variant installed (with
+# several, Android asks which app opens the link):
+#
+#   maestro test __tests__/e2e/android/01-links.yaml -e APP_ID=com.anotherwhy.zero.qa
+#
+# Each link only opens a form; nothing is saved, so the flow leaves no data.
+appId: ${APP_ID}
+---
+- launchApp
+- openLink: 'zero://add'
+- assertVisible: 'Add spent'
+- back
+- openLink: 'zero://money/add'
+- assertVisible: 'Add money in'
+- back
+- openLink: 'zero://quick?kind=expense'
+- assertVisible: 'What for\? \(optional\)' # the sheet's field (a regex: ? and ( escaped)

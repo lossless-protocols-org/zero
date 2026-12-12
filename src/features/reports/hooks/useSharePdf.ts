@@ -2,11 +2,15 @@ import {useCallback, useRef, useState} from 'react';
 import {useTranslation} from 'react-i18next';
 import {appendErrorLog} from '../../../platform/errorLog';
 import {shareReportPdf, type ReportDoc} from '../../../pro/reportPdf';
+import {SheetManager} from 'react-native-actions-sheet';
 import {useDialog} from '../../../ui/context/DialogContext';
+import {entriesListedIn} from '../reportDocs';
 
 /**
  * "Share as PDF" (3.0, plan P12; Pro key `reports`): draws the document the
- * screen built and offers it through the system share sheet. One at a time;
+ * screen built and offers it through the system share sheet. First a small
+ * sheet says what the file holds, read from the document itself, and nothing
+ * is shared unless the user taps Share (PD2, design audit 2026-12). One at a time;
  * a failure is logged and said, and nothing is left half-made (the native
  * side replaces the last report in the app's cache).
  */
@@ -26,7 +30,16 @@ export const useSharePdf = () => {
       setSharing(true);
       let failed = false;
       try {
-        await shareReportPdf(build(), name);
+        const doc = build();
+        // Busy while the sheet is open, so a second tap opens no second one. `show` settles from
+        // the sheet's onClose, which the patched actions-sheet holds on iOS until the native Modal
+        // is dismissed, so the system share sheet never opens over it (IOS-6).
+        const go = await SheetManager.show('pdf-share-sheet', {
+          payload: {count: entriesListedIn(doc, t('reports.pdfEntries'))},
+        });
+        if (go === true) {
+          await shareReportPdf(doc, name);
+        }
       } catch (error) {
         appendErrorLog(error, false);
         failed = true;

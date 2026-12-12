@@ -1,16 +1,10 @@
-import React, {useCallback, useMemo, useState} from 'react';
-import {
-  StyleSheet,
-  TouchableOpacity,
-  View,
-  useWindowDimensions,
-  type AccessibilityActionEvent,
-  type LayoutChangeEvent,
-} from 'react-native';
+import React, {useCallback, useMemo} from 'react';
+import {StyleSheet, TouchableOpacity, View, useWindowDimensions, type AccessibilityActionEvent} from 'react-native';
 import {useTranslation} from 'react-i18next';
 import {PrimaryText} from '../atoms/PrimaryText';
 import {Amount} from '../atoms/Amount';
 import {Icon} from '../atoms/Icons';
+import {Hatch} from '../atoms/Hatch';
 import {useThemeColors} from '../hooks/useThemeColors';
 import {useFormatAmount} from '../hooks/useFormatAmount';
 import {gs} from '../globalStyles';
@@ -43,29 +37,6 @@ const LARGE_TEXT_SCALE = 1.3;
 
 const BILLS_HIT_SLOP = {top: 12, bottom: 12, left: 12, right: 12};
 
-const STRIPE_WIDTH = 3;
-const STRIPE_GAP = 5;
-/** How far the slanted stripes run past the part on every side, so its corners stay covered. */
-const STRIPE_BLEED = 30;
-
-/** Diagonal stripes over the bills part: its meaning without colour. Plain views, as many as the part is wide. */
-const Stripes = React.memo(({color}: {color: string}) => {
-  const [width, setWidth] = useState(0);
-  const onLayout = useCallback((event: LayoutChangeEvent) => {
-    setWidth(event.nativeEvent.layout.width);
-  }, []);
-  const count = Math.ceil((width + 2 * STRIPE_BLEED) / (STRIPE_WIDTH + STRIPE_GAP));
-  return (
-    <View style={StyleSheet.absoluteFill} onLayout={onLayout}>
-      <View style={[styles.stripes, gs.opacity50]}>
-        {Array.from({length: count}, (_, index) => (
-          <View key={index} style={[styles.stripe, {backgroundColor: color}]} />
-        ))}
-      </View>
-    </View>
-  );
-});
-
 /**
  * Home's budget card (ZERO_3.0_TO_FIX_APPROVED A5): the card is the budget,
  * divided in proportion from the start edge: spent (pale), free (green, with
@@ -91,9 +62,13 @@ export const BudgetMeter = React.memo(({status, isCurrentMonth, onBillsPress}: B
   const largeText = fontScale >= LARGE_TEXT_SCALE;
   // The card's big figure: what is free, or how far over. Inside its part when that is wide enough.
   const figure = formatAmount(exceeded ? over : free);
-  const figureLabel = t(exceeded ? 'home.meterOver' : 'home.meterFree');
-  const figureInside = !largeText && (exceeded || freeShare >= FREE_LABEL_MIN);
+  // A past month under budget has nothing left to spend: "Under budget", neutral, under the meter (H7).
+  const pastUnder = !isCurrentMonth && !exceeded;
+  const figureLabel = t(exceeded ? 'home.meterOver' : pastUnder ? 'home.meterUnder' : 'home.meterLeft');
+  const figureInside = !largeText && !pastUnder && (exceeded || freeShare >= FREE_LABEL_MIN);
   const spentLabelInside = !largeText && !exceeded && spentShare >= SPENT_LABEL_MIN;
+  // F58: a part too thin for "Spent" (or large text) still says it, under the meter at its edge.
+  const spentLabelBelow = !spentLabelInside && !exceeded && spentShare > 0;
   const labelsInside = figureInside || spentLabelInside;
 
   // Whole units, as the daily line always was; a share that rounds to nothing is used up.
@@ -104,15 +79,16 @@ export const BudgetMeter = React.memo(({status, isCurrentMonth, onBillsPress}: B
     : todayLeft < 0
       ? t('home.amountOverToday', {amount: formatAmount(-todayLeft)})
       : t('home.amountLeftToday', {amount: formatAmount(todayLeft)});
-  const todayText =
-    isCurrentMonth && !todayUsedUp ? t('home.meterTodayLeft', {amount: formatAmount(todayLeft)}) : todaySentence;
+  // F103 (owner ruling C27): one wording, "₹X left today", with money left and used up alike.
+  const todayText = todaySentence;
   const billsText = formatAmount(billsStillDue);
 
   // Separate facts joined for a screen reader, each a whole sentence part of its own.
   const label = [
-    exceeded
-      ? t('home.meterOverOf', {amount: figure, budget: formatAmount(amount)})
-      : t('home.meterFreeOf', {amount: figure, budget: formatAmount(amount)}),
+    t(exceeded ? 'home.meterOverOf' : pastUnder ? 'home.meterUnderOf' : 'home.meterLeftOf', {
+      amount: figure,
+      budget: formatAmount(amount),
+    }),
     todaySentence,
     hasBills ? t('home.meterHeldForBills', {amount: billsText}) : '',
   ]
@@ -130,10 +106,10 @@ export const BudgetMeter = React.memo(({status, isCurrentMonth, onBillsPress}: B
 
   const figureBlock = (color: string) => (
     <View style={[gs.px10, gs.py8, gs.flex1, gs.justifyCenter]}>
-      <PrimaryText size={11} color={color} numberOfLines={1}>
+      <PrimaryText token="micro" color={color} numberOfLines={1}>
         {figureLabel}
       </PrimaryText>
-      <Amount size={20} weight="bold" color={color}>
+      <Amount token="barTitle" weight="bold" color={color}>
         {figure}
       </Amount>
     </View>
@@ -151,11 +127,11 @@ export const BudgetMeter = React.memo(({status, isCurrentMonth, onBillsPress}: B
         {spentShare > 0 ? (
           <View
             testID="budget-meter-spent"
-            style={{flex: spentShare, backgroundColor: exceeded ? colors.accentOrange : colors.secondaryAccent}}>
-            {exceeded && figureInside ? figureBlock(colors.buttonText) : null}
+            style={{flex: spentShare, backgroundColor: exceeded ? colors.attention : colors.secondaryAccent}}>
+            {exceeded && figureInside ? figureBlock(colors.onInk) : null}
             {spentLabelInside ? (
               <View style={[gs.px10, gs.py8, gs.flex1, gs.justifyCenter]}>
-                <PrimaryText size={11} color={colors.secondaryText} numberOfLines={1}>
+                <PrimaryText token="micro" color={colors.secondaryText} numberOfLines={1}>
                   {t('home.meterSpent')}
                 </PrimaryText>
               </View>
@@ -163,26 +139,37 @@ export const BudgetMeter = React.memo(({status, isCurrentMonth, onBillsPress}: B
           </View>
         ) : null}
         {freeShare > 0 ? (
-          <View testID="budget-meter-free" style={{flex: freeShare, backgroundColor: colors.accentGreen}}>
-            {figureInside ? figureBlock(colors.buttonText) : null}
+          <View testID="budget-meter-free" style={{flex: freeShare, backgroundColor: colors.positiveFill}}>
+            {figureInside ? figureBlock(colors.onPositiveFill) : null}
           </View>
         ) : null}
         {billsShare > 0 ? (
           <View
             testID="budget-meter-bills"
             style={[gs.overflowHidden, {flex: billsShare, backgroundColor: colors.secondaryAccent}]}>
-            <Stripes color={colors.accentGreen} />
+            <Hatch color={colors.positive} opacity={0.5} />
           </View>
         ) : null}
       </View>
 
+      {spentLabelBelow ? (
+        <View style={[gs.mt6, gs.px3]}>
+          <PrimaryText token="micro" color={colors.secondaryText}>
+            {t('home.meterSpent')}
+          </PrimaryText>
+        </View>
+      ) : null}
+
       {/* The big figure when its part is too thin for it, or the system text too large. */}
       {figureInside ? null : (
         <View style={[gs.rowBetweenCenter, gs.gap8, gs.mt6, gs.px3]}>
-          <PrimaryText size={12} weight="semibold" color={colors.secondaryText}>
+          <PrimaryText token="meta" weight="semibold" color={colors.secondaryText}>
             {figureLabel}
           </PrimaryText>
-          <Amount size={20} weight="bold" color={exceeded ? colors.accentOrange : colors.accentGreen}>
+          <Amount
+            token="barTitle"
+            weight="bold"
+            color={exceeded ? colors.attention : pastUnder ? colors.secondaryText : colors.positive}>
             {figure}
           </Amount>
         </View>
@@ -200,7 +187,7 @@ export const BudgetMeter = React.memo(({status, isCurrentMonth, onBillsPress}: B
             gs.px3,
           ]}>
           {todayText ? (
-            <Amount size={12} color={todayUsedUp ? colors.accentOrange : colors.primaryText}>
+            <Amount token="meta" color={todayUsedUp ? colors.attention : colors.primaryText}>
               {todayText}
             </Amount>
           ) : null}
@@ -211,8 +198,9 @@ export const BudgetMeter = React.memo(({status, isCurrentMonth, onBillsPress}: B
               hitSlop={BILLS_HIT_SLOP}
               accessibilityRole="button"
               accessibilityHint={t('home.meterOpenBills')}
-              style={[gs.rowCenter, gs.gap2, gs.flexShrink]}>
-              <Amount size={12} weight="medium" color={colors.secondaryText}>
+              // 48 to touch: the row is only as tall as the link, so Android clipped the slop's height.
+              style={[gs.rowCenter, gs.gap2, gs.flexShrink, gs.minH48]}>
+              <Amount token="meta" weight="medium" color={colors.secondaryText}>
                 {t('home.meterBillsDue', {amount: billsText})}
               </Amount>
               <Icon name="chevron-right" size={12} color={colors.secondaryText} />
@@ -229,14 +217,4 @@ const styles = StyleSheet.create({
   meter: {minHeight: 60},
   // No label inside: a plain proportion bar.
   meterBare: {height: 14},
-  stripes: {
-    position: 'absolute',
-    top: -STRIPE_BLEED,
-    bottom: -STRIPE_BLEED,
-    start: -STRIPE_BLEED,
-    flexDirection: 'row',
-    gap: STRIPE_GAP,
-    transform: [{rotate: '20deg'}],
-  },
-  stripe: {width: STRIPE_WIDTH},
 });

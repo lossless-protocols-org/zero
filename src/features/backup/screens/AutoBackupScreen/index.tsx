@@ -1,14 +1,16 @@
 import React, {useState} from 'react';
-import {Platform, ScrollView, TouchableOpacity, View} from 'react-native';
+import {Platform, TouchableOpacity, View} from 'react-native';
 import {useTranslation} from 'react-i18next';
 import type {ParseKeys} from 'i18next';
 import {PrimaryView} from '../../../../ui/atoms/PrimaryView';
-import {AppHeader} from '../../../../ui/atoms/AppHeader';
+import {AppBar} from '../../../../ui/molecules/AppBar';
+import {HintDisclosure} from '../../../../ui/molecules/HintDisclosure';
 import {PrimaryText} from '../../../../ui/atoms/PrimaryText';
 import {PrimaryButton} from '../../../../ui/atoms/PrimaryButton';
+import {FormScroll} from '../../../../ui/atoms/FormScroll';
 import {ChoiceChips} from '../../../../ui/molecules/ChoiceChips';
 import {ListSection} from '../../../../ui/molecules/ListSection';
-import {ListRow} from '../../../../ui/molecules/ListRow';
+import {Row} from '../../../../ui/molecules/Row';
 import {Icon} from '../../../../ui/atoms/Icons';
 import {useThemeColors} from '../../../../ui/hooks/useThemeColors';
 import {formatDisplayDate} from '../../../../platform/dateFormat';
@@ -36,7 +38,7 @@ const PROBLEM: Partial<Record<BackupStatus, ParseKeys>> = {
 
 /**
  * Automatic backup (3.0, plan P10; Pro; UX revamp v2). Off: what it is in
- * three plain facts, then a folder and a passphrase, with the one thing that
+ * one line of plain facts, then a folder and a passphrase, with the one thing that
  * cannot be undone said outright and ticked before it turns on. On: a status
  * that says the good news plainly, or the problem with its fix beside it;
  * then the settings as rows. The files stay in the folder whatever happens here.
@@ -81,14 +83,9 @@ export const AutoBackupScreen = () => {
 
   return (
     <PrimaryView colors={colors}>
-      <ScrollView
-        keyboardShouldPersistTaps="handled"
-        showsVerticalScrollIndicator={false}
-        contentContainerStyle={gs.pb80}>
-        <View style={[gs.mb20, gs.mt20]}>
-          <AppHeader onPress={goBack} colors={colors} text={t('autoBackup.title')} />
-        </View>
-
+      <AppBar variant="pushed" title={t('autoBackup.title')} onBack={goBack} />
+      {/* F24: the keyboard-aware form scroll, so "Passphrase again" is never left under the keyboard. */}
+      <FormScroll contentStyle={gs.pb80}>
         {backup.on ? (
           <>
             <View style={card} accessibilityLiveRegion="polite">
@@ -98,29 +95,29 @@ export const AutoBackupScreen = () => {
                     gs.size36,
                     gs.center,
                     gs.rounded10,
-                    {backgroundColor: problem ? colors.iconContainer : colors.accentGreen},
+                    {backgroundColor: problem ? colors.iconContainer : colors.positiveFill},
                   ]}>
                   <Icon
                     name={problem ? 'alert-circle' : 'check'}
                     size={18}
-                    color={problem ? colors.accentOrange : colors.buttonText}
+                    color={problem ? colors.attention : colors.onPositiveFill}
                   />
                 </View>
                 <View style={gs.flex1}>
-                  <PrimaryText size={15} weight="semibold">
+                  <PrimaryText token="body" weight="semibold">
                     {backup.lastAt > 0
                       ? t('autoBackup.backedUpAt', {when: formatDisplayDate(backup.lastAt, 'dateTime')})
                       : t('autoBackup.never')}
                   </PrimaryText>
                   {backup.folder.state === 'ok' ? (
-                    <PrimaryText size={11} color={colors.secondaryText}>
+                    <PrimaryText token="meta" color={colors.secondaryText}>
                       {t('autoBackup.filesCount', {count: backup.folder.files})}
                     </PrimaryText>
                   ) : null}
                 </View>
               </View>
               {problem ? (
-                <PrimaryText size={13} style={gs.mt10}>
+                <PrimaryText token="meta" style={gs.mt10}>
                   {problemText}
                 </PrimaryText>
               ) : null}
@@ -132,7 +129,6 @@ export const AutoBackupScreen = () => {
                     fix ? fix.title : backup.busy === 'backup' ? t('autoBackup.backingUp') : t('autoBackup.backUpNow')
                   }
                   variant={problem ? 'primary' : 'outline'}
-                  size="sm"
                   loading={backup.busy === 'backup' || backup.busy === 'folder'}
                   disabled={busy}
                 />
@@ -140,14 +136,14 @@ export const AutoBackupScreen = () => {
             </View>
 
             <ListSection title={t('autoBackup.settings')} style={gs.mb10}>
-              <ListRow
+              <Row
                 icon="folder-open"
                 title={t('autoBackup.folderLabel')}
                 subtitle={folderText(backup.folder)}
                 value={t('autoBackup.change')}
                 onPress={busy ? undefined : () => logRejection(backup.chooseFolder())}
               />
-              <ListRow
+              <Row
                 icon="lock"
                 title={t('autoBackup.passphraseRow')}
                 value={t('autoBackup.change')}
@@ -155,7 +151,7 @@ export const AutoBackupScreen = () => {
               />
             </ListSection>
 
-            <PrimaryText size={12} color={colors.secondaryText} style={[gs.mb8, gs.mt10]}>
+            <PrimaryText token="meta" color={colors.secondaryText} style={[gs.mb8, gs.mt10]}>
               {t('autoBackup.keepLabel')}
             </PrimaryText>
             <ChoiceChips
@@ -163,21 +159,24 @@ export const AutoBackupScreen = () => {
               value={backup.keep}
               onChange={backup.setKeep}
             />
-            <PrimaryText size={11} color={colors.secondaryText} style={gs.mb5}>
-              {t('autoBackup.whenHint')}
-            </PrimaryText>
-            <PrimaryText size={11} color={colors.secondaryText} style={gs.mb5}>
-              {t('autoBackup.keepHint')}
-            </PrimaryText>
-            {/* Said once, plainly: a backup on the phone it protects does not survive losing the phone. */}
-            <PrimaryText size={11} color={colors.secondaryText} style={gs.mb20}>
-              {backup.folder.state !== 'none' && backup.folder.volume === 'icloud'
-                ? t('autoBackup.icloudNote')
-                : t('autoBackup.samePhone')}
-            </PrimaryText>
+            {/* P4-H11 (B5 §6): the explainers teach on the first views, then wait behind (i). */}
+            <View style={gs.mb5}>
+              <HintDisclosure id="autoBackup.whenHint" text={t('autoBackup.whenHint')} />
+            </View>
+            <View style={gs.mb5}>
+              <HintDisclosure id="autoBackup.keepHint" text={t('autoBackup.keepHint')} />
+            </View>
+            {/* A backup on the phone it protects does not survive losing the phone. */}
+            <View style={gs.mb20}>
+              {backup.folder.state !== 'none' && backup.folder.volume === 'icloud' ? (
+                <HintDisclosure id="autoBackup.icloudNote" text={t('autoBackup.icloudNote')} />
+              ) : (
+                <HintDisclosure id="autoBackup.samePhone" text={t('autoBackup.samePhone')} />
+              )}
+            </View>
 
             <ListSection>
-              <ListRow
+              <Row
                 icon="alert-circle"
                 title={t('autoBackup.turnOff')}
                 onPress={busy ? undefined : () => logRejection(backup.turnOff())}
@@ -187,28 +186,26 @@ export const AutoBackupScreen = () => {
           </>
         ) : (
           <>
-            <PrimaryText size={20} weight="semibold" style={gs.mb15}>
+            <PrimaryText token="barTitle" weight="semibold" style={gs.mb5}>
               {t('autoBackup.intro')}
             </PrimaryText>
-            <ListSection style={gs.mb20}>
-              <ListRow
-                icon="folder-open"
-                title={t('autoBackup.factFolder')}
-                subtitle={t('autoBackup.factFolderMore')}
-              />
-              <ListRow icon="lock" title={t('autoBackup.factLocked')} subtitle={t('autoBackup.factLockedMore')} />
-              <ListRow icon="calendar" title={t('autoBackup.factKeeps')} subtitle={t('autoBackup.factKeepsMore')} />
-            </ListSection>
+            {/* P5-B2: the three promises are one line, not three rows of title and subtitle. */}
+            <PrimaryText token="meta" color={colors.secondaryText} style={gs.mb20}>
+              {t('autoBackup.facts')}
+            </PrimaryText>
 
-            <PrimaryText size={15} weight="semibold" style={gs.mb5}>
+            <PrimaryText token="barTitle" weight="semibold" style={gs.mb5} accessibilityRole="header">
               {t('autoBackup.stepFolder')}
             </PrimaryText>
-            <PrimaryText size={12} color={colors.secondaryText} style={gs.mb10}>
-              {Platform.OS === 'ios' ? t('autoBackup.folderHintIos') : t('autoBackup.folderHintAndroid')}
-            </PrimaryText>
+            <View style={gs.mb10}>
+              <HintDisclosure
+                id="autoBackup.folderHint"
+                text={Platform.OS === 'ios' ? t('autoBackup.folderHintIos') : t('autoBackup.folderHintAndroid')}
+              />
+            </View>
             <View style={card}>
               {backup.folder.state !== 'none' ? (
-                <PrimaryText size={15} weight="medium" style={gs.mb10}>
+                <PrimaryText token="body" weight="medium" style={gs.mb10}>
                   {folderText(backup.folder)}
                 </PrimaryText>
               ) : null}
@@ -219,27 +216,26 @@ export const AutoBackupScreen = () => {
                   backup.folder.state === 'none' ? t('autoBackup.chooseFolder') : t('autoBackup.changeFolder')
                 }
                 variant={backup.folder.state === 'ok' ? 'outline' : undefined}
-                size="sm"
                 loading={backup.busy === 'folder'}
                 disabled={busy}
               />
             </View>
 
-            <PrimaryText size={15} weight="semibold" style={gs.mb5}>
+            <PrimaryText token="barTitle" weight="semibold" style={gs.mb5} accessibilityRole="header">
               {t('autoBackup.stepPassphrase')}
             </PrimaryText>
-            <PrimaryText size={12} color={colors.secondaryText} style={gs.mb10}>
+            <PrimaryText token="meta" color={colors.secondaryText} style={gs.mb10}>
               {t('autoBackup.passphraseHint')}
             </PrimaryText>
             <PassphraseFields first={first} setFirst={setFirst} second={second} setSecond={setSecond} disabled={busy} />
             <View style={card}>
               <View style={[gs.row, gs.gap10]}>
-                <Icon name="key" size={18} color={colors.accentOrange} />
+                <Icon name="key" size={18} color={colors.attention} />
                 <View style={gs.flex1}>
-                  <PrimaryText size={14} weight="semibold">
+                  <PrimaryText token="body" weight="semibold">
                     {t('autoBackup.onlyThisOpens')}
                   </PrimaryText>
-                  <PrimaryText size={12} color={colors.secondaryText}>
+                  <PrimaryText token="meta" color={colors.secondaryText}>
                     {t('autoBackup.cannotReset')}
                   </PrimaryText>
                 </View>
@@ -260,9 +256,9 @@ export const AutoBackupScreen = () => {
                     {borderColor: colors.primaryText},
                     written && {backgroundColor: colors.primaryText},
                   ]}>
-                  {written ? <Icon name="check" size={16} color={colors.buttonText} /> : null}
+                  {written ? <Icon name="check" size={16} color={colors.onInk} /> : null}
                 </View>
-                <PrimaryText size={14} weight="medium">
+                <PrimaryText token="body" weight="medium">
                   {t('autoBackup.writtenDown')}
                 </PrimaryText>
               </TouchableOpacity>
@@ -275,13 +271,13 @@ export const AutoBackupScreen = () => {
               disabled={backup.folder.state !== 'ok' || passphraseProblem(first, second) !== null || !written || busy}
             />
             {setupBlocked ? (
-              <PrimaryText size={12} color={colors.secondaryText} style={gs.mt8} accessibilityLiveRegion="polite">
+              <PrimaryText token="meta" color={colors.secondaryText} style={gs.mt8} accessibilityLiveRegion="polite">
                 {setupBlocked}
               </PrimaryText>
             ) : null}
           </>
         )}
-      </ScrollView>
+      </FormScroll>
     </PrimaryView>
   );
 };

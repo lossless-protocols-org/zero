@@ -3,8 +3,11 @@
  * and account by name, "tomorrow" or the day, and whether Paid and Skip
  * apply (only to the occurrence the rule waits on next, with a fixed amount).
  */
-import {waitFor} from '@testing-library/react-native';
-import {useComingUp} from '../../../../src/ui/hooks/useComingUp';
+import {act, fireEvent, screen, waitFor} from '@testing-library/react-native';
+import {useComingUp, useComingUpActions} from '../../../../src/ui/hooks/useComingUp';
+import {useUndo} from '../../../../src/ui/context/UndoContext';
+import {getRules} from '../../../../src/data/services/recurringService';
+import {database} from '../../../../src/data/database/database';
 import {shiftIsoDay, todayIsoDay} from '../../../../src/domain/dates';
 import type {Due} from '../../../../src/domain/commitments';
 import {seedAccounts} from '../../../harness/accountsSeed';
@@ -43,4 +46,31 @@ it('reads nothing when it is off', async () => {
   const {result} = await renderHookInApp(() => useComingUp([], false));
   expect(result.current.rules).toEqual([]);
   expect(result.current.rows).toEqual([]);
+});
+
+/** R1, owner ruling D-N: Paid is a write, so its named undo reverses it. */
+it('Paid names what it recorded, and Undo takes the entry back and waits on that occurrence again', async () => {
+  const seed = await seedAccounts();
+  const today = todayIsoDay();
+  const rule = await seedRule(seed, {title: 'Netflix', amount: 199, startDate: today}, today);
+  const due: Due = {ruleId: rule, index: 0, day: today, title: 'Netflix', target: 'expense', amount: 199, leaves: true};
+  const {result} = await renderHookInApp(() => ({
+    list: useComingUp([due], true),
+    actions: useComingUpActions(),
+    undo: useUndo(),
+  }));
+  await waitFor(() => expect(result.current.list.rows[0]?.actionable).toBe(true));
+  const [row] = result.current.list.rows;
+  if (!row) {
+    throw new Error('the coming-up row is missing');
+  }
+  const expenses = () => database.get('expenses').query().fetchCount();
+  await act(() => result.current.actions.paid(row));
+  expect(await expenses()).toBe(1);
+  expect(result.current.undo.showing).toBe(true);
+  expect(screen.getByText('recurring.paidUndo')).toBeTruthy();
+  await fireEvent.press(screen.getByRole('button', {name: 'recurring.undoPaying'}));
+  await waitFor(async () => expect(await expenses()).toBe(0));
+  const [after] = await getRules(seed.userId);
+  expect(after?.nextIndex).toBe(0);
 });

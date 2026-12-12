@@ -77,6 +77,7 @@ export const useRecurring = () => {
       const confirmed = await showDialog({
         type: 'warning',
         message: t('recurring.skipConfirm', {title: ask.title, date: formatDisplayDate(ask.day, 'dayMonth')}),
+        okLabel: t('recurring.skipOk'),
       });
       if (confirmed) {
         await act(() => skipOccurrence(ask.ruleId, ask.index));

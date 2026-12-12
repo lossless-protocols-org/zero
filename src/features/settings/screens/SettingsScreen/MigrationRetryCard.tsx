@@ -33,18 +33,18 @@ export const MigrationRetryCard: React.FC<{onRetry: () => Promise<boolean>}> = (
         gs.rowCenter,
         gs.gap10,
         styles.card,
-        {backgroundColor: colors.containerColor, borderColor: colors.accentOrange},
+        {backgroundColor: colors.containerColor, borderColor: colors.attention},
       ]}>
-      <Icon name="alert-triangle" size={18} color={colors.accentOrange} />
+      <Icon name="alert-triangle" size={18} color={colors.attention} />
       <View style={gs.flex1}>
-        <PrimaryText size={13} weight="semibold" color={colors.accentOrange}>
+        <PrimaryText token="meta" weight="semibold" color={colors.attention}>
           {t('settings.dataWarningTitle')}
         </PrimaryText>
-        <PrimaryText size={11} color={colors.secondaryText} style={gs.mt2}>
+        <PrimaryText token="meta" color={colors.secondaryText} style={gs.mt2}>
           {t('settings.dataWarningMessage')}
         </PrimaryText>
         <TouchableOpacity onPress={handleRetryPress} hitSlop={hitSlop} style={gs.mt6} accessibilityRole="button">
-          <PrimaryText size={12} weight="semibold" color={colors.accentGreen}>
+          <PrimaryText token="meta" weight="semibold" color={colors.positive}>
             {t('settings.dataWarningRetry')}
           </PrimaryText>
         </TouchableOpacity>

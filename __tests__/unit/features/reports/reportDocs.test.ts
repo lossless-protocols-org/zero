@@ -9,6 +9,7 @@
 import fs from 'node:fs';
 import {fromRoot} from '../../../harness/paths';
 import {
+  entriesListedIn,
   MAX_LISTED_ENTRIES,
   spendingReportDoc,
   trendsReportDoc,
@@ -55,6 +56,7 @@ const format = {
   money: (amount: number) => `${amount < 0 ? '-' : ''}₹${Math.abs(amount).toLocaleString('en-IN')}`,
   day: (date: string) => date.slice(5, 10),
   percent: (percent: number) => `${percent}%`,
+  decimals: 2,
 };
 /** The budget line's figures as the screen's meter has them (domain/budgetMath budgetStatus). */
 const budgetOf = (amount: number, spent: number, billsStillDue = 0) => {
@@ -94,6 +96,16 @@ const block = <T extends ReportBlock['type']>(doc: ReportDoc, type: T, nth = 0) 
   return found as Extract<ReportBlock, {type: T}>;
 };
 
+// F90 (I-035, I-105, B16): 2,319.99 over 6 days is 386.665, which a float divide holds as 386.66499….
+it('writes the average a day as the screen does, half up in money units', () => {
+  const doc = spendingReportDoc(
+    {...november, days: 6, refunds: [], expenses: [{title: 'Lunch', amount: 2319.99, date: '2026-12-06T10:00:00'}]},
+    words,
+    format,
+  );
+  expect(block(doc, 'stats').items[1]).toEqual({label: 'Avg/day', value: '₹386.67'});
+});
+
 describe('a spending report', () => {
   const doc = spendingReportDoc(november, words, format);
 
@@ -110,7 +122,8 @@ describe('a spending report', () => {
     // 3000 + 4000 + 0.1 + 0.2 + 60 − 1500, exactly.
     expect(block(doc, 'stats').items).toEqual([
       {label: 'Spent', value: '₹5,560.3'},
-      {label: 'Avg/day', value: format.money(5560.3 / 30)},
+      // F90: divided in money units and rounded half up at the currency's 2 decimals, as the screen does.
+      {label: 'Avg/day', value: '₹185.34'},
       {label: 'Money in', value: '₹50,000'},
       {label: 'Kept', value: '₹44,439.7'},
     ]);
@@ -271,6 +284,29 @@ describe('a spending report', () => {
     expect(many.blocks.filter(b => b.type === 'table')).toHaveLength(1);
   });
 
+  // PD2 (design audit 2026-12): the confirm sheet says how many entries the file names by title,
+  // read from the document itself, so it can never say more or less than the PDF holds.
+  it('counts the entries it lists by title: every one, or none when there are none or too many', () => {
+    expect(entriesListedIn(doc, words.entries)).toBe(november.expenses.length + november.refunds.length);
+    const empty = spendingReportDoc({...november, expenses: [], refunds: []}, words, format);
+    expect(entriesListedIn(empty, words.entries)).toBe(0);
+    const many = spendingReportDoc(
+      {
+        ...november,
+        refunds: [],
+        expenses: Array.from({length: MAX_LISTED_ENTRIES + 1}, (_, i) => ({
+          title: `Entry ${i}`,
+          amount: 1,
+          date: '2026-11-08T10:00:00',
+          category: food,
+        })),
+      },
+      words,
+      format,
+    );
+    expect(entriesListedIn(many, words.entries)).toBe(0);
+  });
+
   it('a right-to-left language mirrors the page', () => {
     expect(spendingReportDoc(november, {...words, direction: 'rtl'}, format).direction).toBe('rtl');
   });
@@ -299,6 +335,10 @@ const trend = {
 
 describe('a trends report', () => {
   const doc = trendsReportDoc(trend, words, format);
+
+  it('lists no entries (PD2)', () => {
+    expect(entriesListedIn(doc, words.entries)).toBe(0);
+  });
 
   it('totals the months exactly and lists each', () => {
     expect(doc).toMatchObject({title: 'Trends', subtitle: 'Sep 2026 – Nov 2026'});

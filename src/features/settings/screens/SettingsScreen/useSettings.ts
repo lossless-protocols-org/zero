@@ -25,11 +25,12 @@ export const useSettings = () => {
   const {userName} = useUserName();
 
   // Settings' budget row edits the month Home and Reports show.
-  const {yearMonth} = useMonthNavigation();
+  const {yearMonth, isCurrentMonth} = useMonthNavigation();
   const currentBudget = useAppSelector(state => selectCurrentBudget(state, yearMonth));
-  // In the locale's own order ("Nov 2026", "2026年11月"), not name-then-year assembled here.
+  // In the locale's own order ("November 2026", "2026年11月"), not name-then-year assembled here. In full, as
+  // Reports names it: the budget sheet both open says one month one way (REP-004).
   const period = useMonthPeriod(yearMonth);
-  const monthLabel = formatMonthLabel(period, 'monthYear');
+  const monthLabel = formatMonthLabel(period);
   // The budget row names the month as drawn (canvas a-settings: "Spending limit for November"):
   // its name alone in this year, the full label otherwise or when months start on another day.
   const monthIndex = monthIndexOfKey(yearMonth);
@@ -57,6 +58,8 @@ export const useSettings = () => {
       current: currentBudget,
       monthLabel,
       rowMonth,
+      // ST1: the row says it follows Home when Home shows another month than this one.
+      isCurrentMonth,
       yearMonth,
       save: handleBudgetSave,
       remove: handleBudgetRemove,

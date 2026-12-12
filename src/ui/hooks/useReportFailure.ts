@@ -3,7 +3,7 @@ import {useTranslation} from 'react-i18next';
 import type {ParseKeys} from 'i18next';
 import {useDialog} from '../context/DialogContext';
 import {appendErrorLog} from '../../platform/errorLog';
-import {goBack} from '../../platform/navigationUtils';
+import {leaveSaved} from './useDiscardGuard';
 import {isRecordNotFound} from '../../data/services/recordNotFound';
 
 /**
@@ -41,7 +41,7 @@ export const useReportSaveFailure = (messageKey: ParseKeys) => {
       }
       appendErrorLog(error, false);
       await showAlert({type: 'error', message: t('common.recordMissing')});
-      goBack();
+      leaveSaved(); // the record is gone: nothing left to keep editing, so no discard question (F143)
     },
     [reportFailure, showAlert, t],
   );

@@ -188,6 +188,7 @@ exports[`ICON_REGISTRY maps every key to the same lucide component as before (di
   "message-square": "MessageSquare",
   "mic": "Mic",
   "milk": "Milk",
+  "minus": "Minus",
   "monitor": "Monitor",
   "moon": "Moon",
   "more-horizontal": "Ellipsis",

@@ -25,7 +25,7 @@
     "start:reset": "react-native start --reset-cache",
     "test": "jest",
     "test:sqlite": "bun test ./__tests__/sqlite",
-    "check": "bun run typecheck && bun run lint && bun run format:check && bun run test:coverage --ci && bun run test:sqlite && bun run check:no-read && bun run check:licence-key && node scripts/contrast-check.mjs",
+    "check": "bun run typecheck && bun run lint && bun run format:check && bun run test:coverage --ci && bun run test:sqlite && bun run check:no-read && bun run check:licence-key && node scripts/contrast-check.mjs && node scripts/check-type-scale.mjs",
     "test:android": "cd android && ./gradlew :app:testPlayDebugUnitTest :app:testFossDebugUnitTest -q",
     "test:ios": "sh scripts/test-ios.sh",
     "test:e2e": "maestro test __tests__/e2e",

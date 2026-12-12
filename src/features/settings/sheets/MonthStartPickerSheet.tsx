@@ -3,12 +3,13 @@ import React, {useCallback, useState} from 'react';
 import {useTranslation} from 'react-i18next';
 import {SheetManager, SheetProps} from 'react-native-actions-sheet';
 import {useThemeColors} from '../../../ui/hooks/useThemeColors';
-import {CustomBottomSheet} from '../../../ui/atoms/CustomBottomSheet';
+import {CustomBottomSheet} from '../../../ui/molecules/CustomBottomSheet';
 import {PrimaryText} from '../../../ui/atoms/PrimaryText';
 import {PrimaryButton} from '../../../ui/atoms/PrimaryButton';
 import {MAX_MONTH_START_DAY, periodFor, periodKeyOf, toMonthStartDay} from '../../../domain/period';
 import {formatMonthLabel} from '../../../platform/dateFormat';
 import {gs} from '../../../ui/globalStyles';
+import {HintDisclosure} from '../../../ui/molecules/HintDisclosure';
 
 const DAYS = Array.from({length: MAX_MONTH_START_DAY}, (_, index) => index + 1);
 const WEEKS = Array.from({length: DAYS.length / 7}, (_, week) => DAYS.slice(week * 7, week * 7 + 7));
@@ -42,17 +43,17 @@ export const MonthStartPickerSheet: React.FC<SheetProps<'month-start-picker-shee
       }}
       gestureEnabled>
       <View style={[gs.px20, gs.pb10, gs.pt5]}>
-        <PrimaryText size={13} color={colors.secondaryText} style={gs.mb10}>
+        <PrimaryText token="meta" color={colors.secondaryText} style={gs.mb10}>
           {t('settings.monthStartHint')}
         </PrimaryText>
         {/* The result first: what the choice makes of this month, before the choice itself. */}
         <View
           accessibilityLiveRegion="polite"
           style={[gs.px14, gs.py12, gs.rounded12, gs.mb15, {backgroundColor: colors.primaryBackground}]}>
-          <PrimaryText size={15} weight="semibold">
+          <PrimaryText token="body" weight="semibold">
             {t('settings.monthStartPreview', {month: preview})}
           </PrimaryText>
-          <PrimaryText size={11} color={colors.secondaryText} style={gs.mt3}>
+          <PrimaryText token="meta" color={colors.secondaryText} style={gs.mt3}>
             {t('settings.monthStartCovers')}
           </PrimaryText>
         </View>
@@ -78,9 +79,9 @@ export const MonthStartPickerSheet: React.FC<SheetProps<'month-start-picker-shee
                       {backgroundColor: picked ? colors.primaryText : colors.primaryBackground},
                     ]}>
                     <PrimaryText
-                      size={14}
+                      token="body"
                       weight={picked ? 'semibold' : 'regular'}
-                      color={picked ? colors.buttonText : colors.primaryText}
+                      color={picked ? colors.onInk : colors.primaryText}
                       variant="number">
                       {day}
                     </PrimaryText>
@@ -90,9 +91,9 @@ export const MonthStartPickerSheet: React.FC<SheetProps<'month-start-picker-shee
             </View>
           ))}
         </View>
-        <PrimaryText size={11} color={colors.secondaryText} style={gs.mt10}>
-          {t('settings.monthStartWhy')}
-        </PrimaryText>
+        <View style={gs.mt10}>
+          <HintDisclosure id="settings.monthStartWhy" text={t('settings.monthStartWhy')} />
+        </View>
         <View style={gs.mt15}>
           <PrimaryButton
             onPress={handleConfirm}

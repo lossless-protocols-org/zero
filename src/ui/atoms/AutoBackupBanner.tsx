@@ -34,14 +34,14 @@ const AutoBackupProblemLine: React.FC<AutoBackupBannerProps> = ({onPress}) => {
         gs.mt10,
         gs.rounded12,
         gs.border1,
-        {backgroundColor: colors.containerColor, borderColor: colors.accentOrange},
+        {backgroundColor: colors.containerColor, borderColor: colors.attention},
       ]}>
-      <Icon name="alert-triangle" size={16} color={colors.accentOrange} />
+      <Icon name="alert-triangle" size={16} color={colors.attention} />
       <View style={gs.flex1}>
-        <PrimaryText size={12} weight="semibold" color={colors.accentOrange}>
+        <PrimaryText token="meta" weight="semibold" color={colors.attention}>
           {t('autoBackup.homeBanner')}
         </PrimaryText>
-        <PrimaryText size={10} color={colors.secondaryText}>
+        <PrimaryText token="meta" color={colors.secondaryText}>
           {t('autoBackup.homeBannerHint')}
         </PrimaryText>
       </View>

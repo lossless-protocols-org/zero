@@ -1,11 +1,10 @@
 import type {ThemeMode} from '../../../../ui/context/ThemeContext';
-import {useTranslation} from 'react-i18next';
 import {SheetManager} from 'react-native-actions-sheet';
 import {i18n, applyLocaleOverride} from '../../../../i18n';
-import {useDialog} from '../../../../ui/context/DialogContext';
 import {useBudgetScopes} from '../../../../ui/hooks/useBudgetScopes';
 import {useRenameSheet} from '../../../../ui/hooks/useUserName';
 import {logRejection} from '../../../../platform/errorLog';
+import {navigate} from '../../../../platform/navigationUtils';
 import type {useSettings} from './useSettings';
 
 type Settings = ReturnType<typeof useSettings>;
@@ -15,8 +14,6 @@ type Settings = ReturnType<typeof useSettings>;
  * tap, so they are plain functions over the current values.
  */
 export const useSettingsSheets = ({preferences, budget}: Pick<Settings, 'preferences' | 'budget'>) => {
-  const {t} = useTranslation();
-  const {showAlert} = useDialog();
   const budgetScopes = useBudgetScopes(budget.yearMonth);
   const {currency, theme, weekStart} = preferences;
 
@@ -37,7 +34,8 @@ export const useSettingsSheets = ({preferences, budget}: Pick<Settings, 'prefere
   const openCurrencySheet = () => {
     void SheetManager.show('currency-picker-sheet', {
       payload: {
-        selectedCurrency: {code: '', name: currency.name, symbol: currency.symbol},
+        // With its code, so the saved currency shows as picked in the grid (it matches by code).
+        selectedCurrency: {code: currency.code, name: currency.name, symbol: currency.symbol},
         onSelect: (picked: {code: string; name: string; symbol: string}) => {
           logRejection(currency.update(picked));
         },
@@ -47,24 +45,8 @@ export const useSettingsSheets = ({preferences, budget}: Pick<Settings, 'prefere
 
   // Protocol R4: disclose the irreducible residue in plain language, in-app,
   // rather than only on the website.
-  const openNoiseFloor = () => {
-    logRejection(
-      showAlert({
-        type: 'info',
-        message: t('settings.whatLeavesDeviceBody'),
-        // Structured rather than "\n• ..." inside the message: the message is
-        // centre-aligned, so bullets written into it wrapped to ragged widths
-        // with no left edge and no spacing. Four points, each one something the
-        // user can actually act on.
-        bullets: [
-          {icon: 'shopping-bag', text: t('settings.whatLeavesDeviceStore')},
-          {icon: 'share-2', text: t('settings.whatLeavesDeviceExports')},
-          {icon: 'hard-drive', text: t('settings.whatLeavesDeviceBackup')},
-          {icon: 'eye-off', text: t('settings.whatLeavesDeviceAccess')},
-        ],
-      }),
-    );
-  };
+  // P5-B1: a page of its own now, not a dialog of 108 words.
+  const openNoiseFloor = () => navigate('WhatLeavesScreen');
 
   const openWeekStartPicker = () => {
     void SheetManager.show('week-start-picker-sheet', {

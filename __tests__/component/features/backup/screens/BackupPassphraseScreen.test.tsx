@@ -2,9 +2,12 @@
  * A new passphrase for the automatic backup (P10): typed twice, then today's
  * backup is written again with it and the screen closes. A failure changes
  * nothing and says so.
+ *
+ * BK7 (design audit 2026-12): the passphrase fields have no placeholder (the
+ * label stays, as the field's name), so they are found by label.
  */
 import React from 'react';
-import {act, fireEvent, screen} from '@testing-library/react-native';
+import {act, fireEvent, screen, within} from '@testing-library/react-native';
 import {BackupPassphraseScreen} from '../../../../../src/features/backup/screens/BackupPassphraseScreen';
 import {goBack} from '../../../../../src/platform/navigationUtils';
 import {backUpNow} from '../../../../../src/pro/autoBackup';
@@ -34,8 +37,8 @@ jest.mock('../../../../../src/native/specs/NativeBackup', () => ({
 
 const settle = () => act(() => new Promise<void>(resolve => setTimeout(resolve, 0)));
 const type = async (first: string, second: string) => {
-  await fireEvent.changeText(screen.getByPlaceholderText('autoBackup.passphraseLabel'), first);
-  await fireEvent.changeText(screen.getByPlaceholderText('autoBackup.passphraseAgainLabel'), second);
+  await fireEvent.changeText(screen.getByLabelText('autoBackup.passphraseLabel'), first);
+  await fireEvent.changeText(screen.getByLabelText('autoBackup.passphraseAgainLabel'), second);
 };
 
 beforeEach(() => {
@@ -68,4 +71,17 @@ it('a passphrase the phone could not keep is said, and the screen stays', async 
   expect(dialogsSaid()).toEqual(['error: autoBackup.failedSetup']);
   expect(backUpNow).not.toHaveBeenCalled();
   expect(goBack).not.toHaveBeenCalled();
+});
+
+// F24 (I-057): on iOS the focused "Passphrase again" field and Save sat under the keyboard in a
+// plain ScrollView. The form scroll makes room for the keyboard and keeps Save pinned above it.
+// With Save pinned, the form's KeyboardAvoidingView lifts the whole frame, so the scroll must not
+// add iOS's own keyboard inset as well (F95a: the keyboard was counted twice).
+it('lays its fields out in the keyboard-aware form scroll, with Save pinned above the keyboard', async () => {
+  await renderInApp(<BackupPassphraseScreen />);
+  await settle();
+  const [page] = screen.container.queryAll(node => node.type === 'RCTScrollView');
+  expect(page?.props['automaticallyAdjustKeyboardInsets']).toBe(false);
+  expect(within(page ?? screen.container).getByLabelText('autoBackup.passphraseAgainLabel')).toBeTruthy();
+  expect(within(screen.getByTestId('form-footer')).getByRole('button', {name: 'autoBackup.save'})).toBeTruthy();
 });

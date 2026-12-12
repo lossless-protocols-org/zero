@@ -96,7 +96,7 @@ export const createCategory = async (
 };
 
 /** The rule a category write broke. */
-type CategoryRule = 'lastIncomeCategory' | 'duplicateName' | 'notMergeable';
+type CategoryRule = 'lastIncomeCategory' | 'duplicateName' | 'notMergeable' | 'inUse';
 
 export class CategoryRuleError extends Error {
   readonly rule: CategoryRule;
@@ -155,6 +155,7 @@ export const unarchiveCategory = async (categoryId: string): Promise<void> => {
  * The tables whose rows name a category: entries (expenses, money in) and
  * plans (repeating rules, budgets). Every `category_id` column in the schema;
  * a test holds this list to it. Refunds name their expense, so they follow it.
+ * @internal test
  */
 export const CATEGORY_USERS = ['expenses', 'incomes', 'recurring_rules', 'budgets'] as const;
 
@@ -171,23 +172,31 @@ export const countCategoryUses = async (categoryId: string): Promise<number> => 
 };
 
 /**
- * The user's archived categories of one kind that an entry or plan still
- * names, in the order the user sees them: what the Categories tab lists under
- * Archived (owner, M14b). One that nothing names stays archived in storage and
- * is not listed; one whose last entry goes drops off.
+ * Deletes a category for good, only when nothing names it (thesis P7; owner
+ * C20, 2026-12-08): Delete on an unused category removes it, so Archived,
+ * which lists every archived category, never shows one the user deleted.
+ * Refused, with nothing written, when an entry or plan names it ('inUse':
+ * merge or archive it instead) or when it is the last active income category.
+ * A widget entry still queued for it lands in the first category still there
+ * (features/widgets/pendingEntries, "a category deleted since the entry was made").
  */
-export const getArchivedCategoriesInUse = async (userId: string, kind: CategoryKind): Promise<CategoryData[]> => {
-  const archived = await database
-    .get<Category>('categories')
-    .query(
-      Q.where('user_id', userId),
-      Q.where('kind', kind),
-      Q.where('category_status', false),
-      Q.sortBy('sort_order', Q.asc),
-    )
-    .fetch();
-  const uses = await Promise.all(archived.map(category => countCategoryUses(category.id)));
-  return archived.filter((_category, index) => (uses[index] ?? 0) > 0).map(toCategoryData);
+export const deleteUnusedCategoryById = async (categoryId: string): Promise<void> => {
+  await database.write(async () => {
+    const category = await database.get<Category>('categories').find(categoryId);
+    if (toCategoryKind(category.kind) === 'income' && category.categoryStatus) {
+      const activeIncome = await database
+        .get<Category>('categories')
+        .query(Q.where('user_id', category.userId), Q.where('kind', 'income'), Q.where('category_status', true))
+        .fetchCount();
+      if (activeIncome <= 1) {
+        throw new CategoryRuleError('lastIncomeCategory');
+      }
+    }
+    if ((await countCategoryUses(categoryId)) > 0) {
+      throw new CategoryRuleError('inUse');
+    }
+    await category.destroyPermanently();
+  });
 };
 
 /**

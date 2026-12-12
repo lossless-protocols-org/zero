@@ -71,3 +71,19 @@ it('a priced account lists since the start, so there is nothing older to ask for
   await waitFor(() => expect(result.current.view).not.toBeNull());
   expect(result.current.canShowOlder).toBe(false);
 });
+
+// F129, account half: "Earlier entries" is offered only when a row or a check is dated on or before
+// the day before the period; with only this month's rows there is nothing to ask for.
+it('an account offers no Earlier entries when nothing is dated before the period, and does once something is', async () => {
+  const seed = await seedAccounts();
+  await services.createExpense(seed.userId, 'Tea', 50, '', seed.snacks, `${today}T08:00:00`, {accountId: seed.bank});
+  const {result} = await renderHookInApp(() => useAccountDetail({accountId: seed.bank}));
+  await waitFor(() => expect(result.current.view).not.toBeNull());
+  expect(result.current.canShowOlder).toBe(false);
+  await act(async () => {
+    await services.createExpense(seed.userId, 'Late tea', 30, '', seed.snacks, `${seam}T23:30:00`, {
+      accountId: seed.bank,
+    });
+  });
+  await waitFor(() => expect(result.current.canShowOlder).toBe(true));
+});

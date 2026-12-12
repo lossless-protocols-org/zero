@@ -5,6 +5,8 @@ import {useSafeAreaInsets} from 'react-native-safe-area-context';
 import {PrimaryText} from '../../../ui/atoms/PrimaryText';
 import {PrimaryButton} from '../../../ui/atoms/PrimaryButton';
 import {AmountInput} from '../../../ui/atoms/AmountInput';
+import {CustomInput} from '../../../ui/atoms/CustomInput';
+import {expenseDescriptionSchema} from '../../../i18n/validationSchema';
 import {Icon} from '../../../ui/atoms/Icons';
 import {CategoryContainer} from '../../../ui/molecules/CategoryContainer';
 import {useThemeColors} from '../../../ui/hooks/useThemeColors';
@@ -62,7 +64,7 @@ export const QuickAddSheet: React.FC<QuickAddSheetProps> = ({kind, categoryId, r
       />
       <Animated.View style={[styles.card, cardMotion, placement, {backgroundColor: colors.primaryBackground}]}>
         <View style={[gs.row, gs.itemsCenter, gs.mb15]}>
-          <PrimaryText size={18} weight="semibold" style={gs.flex1} accessibilityRole="header">
+          <PrimaryText token="barTitle" weight="semibold" style={gs.flex1} accessibilityRole="header">
             {kind === 'income' ? t('quickAdd.incomeTitle') : t('quickAdd.expenseTitle')}
           </PrimaryText>
           <Pressable
@@ -135,6 +137,7 @@ const QuickAddForm: React.FC<QuickAddFormProps> = ({
         value={form.amount}
         onChangeText={form.setAmount}
         accessibilityLabel={t('quickAdd.amount')}
+        error={form.amountError}
         // iOS 26+ floats a return key over the number pad's top edge, on top of Save; there the
         // next field is a tap away, so the amount field has none.
         returnKeyType={Platform.OS === 'android' ? 'next' : undefined}
@@ -158,20 +161,18 @@ const QuickAddForm: React.FC<QuickAddFormProps> = ({
           ) : null}
         </View>
       ) : null}
-      <TextInput
+      {/* X9: the app's field (its accessible name is the placeholder, as before). */}
+      <CustomInput
         ref={textRef}
-        value={form.text}
-        onChangeText={form.setText}
+        colors={colors}
+        input={form.text}
+        setInput={form.setText}
         placeholder={kind === 'income' ? t('quickAdd.note') : t('quickAdd.whatFor')}
-        placeholderTextColor={colors.secondaryText}
         returnKeyType="done"
         onSubmitEditing={() => logRejection(form.save())}
         maxLength={kind === 'income' ? undefined : 25}
-        accessibilityLabel={kind === 'income' ? t('quickAdd.note') : t('quickAdd.whatFor')}
-        style={[
-          styles.text,
-          {color: colors.primaryText, backgroundColor: colors.secondaryAccent, borderColor: colors.inputBorder},
-        ]}
+        // A note over 50 says so, under the field ("Note can be up to 50 characters."), not only a dead Save.
+        schema={expenseDescriptionSchema}
       />
       <View style={[gs.row, gs.gap10, gs.mt15]}>
         <View style={gs.flex1}>
@@ -205,5 +206,4 @@ const styles = StyleSheet.create({
   // One chip (48 dp touch target) and its bottom margin, reserved before the chips load.
   chips: {minHeight: 56, marginBottom: 10},
   card: {borderTopLeftRadius: 24, borderTopRightRadius: 24, paddingHorizontal: 20, paddingTop: 16},
-  text: {minHeight: 48, borderRadius: 12, borderWidth: 1, paddingHorizontal: 15, fontSize: 15},
 });

@@ -4,6 +4,7 @@
 import {buildImportPlan} from '../../../../../src/data/backup/import/planner';
 import type {ExportData} from '../../../../../src/data/backup/export/validate';
 import {validateExportEnvelope} from '../../../../../src/data/backup/export/validate';
+import {upgradeExportData} from '../../../../../src/data/backup/export/upgrader';
 
 const emptyData: ExportData = {
   users: [{username: 'Test', email: ''}],
@@ -365,7 +366,8 @@ describe('buildImportPlan — v5: kinds, accounts, refunds, timestamps', () => {
       [50, 'Freelance', 'client'],
       [25, 'Bonus', ''],
     ]);
-    expect(plan.stats).toMatchObject({categories: 5, incomes: 3, autoCreatedCategories: 1});
+    // The archived Old is restored but not counted in the summary (owner ruling C4).
+    expect(plan.stats).toMatchObject({categories: 4, incomes: 3, autoCreatedCategories: 1});
   });
 
   it('when every income category is archived, the first in the file’s order is made active, and only it', () => {
@@ -690,5 +692,51 @@ describe('buildImportPlan — recurring rules (v6, P9)', () => {
     // A made row keeps its rule only when that rule came in too.
     expect(plan.expenses[0]?.recurringRef).toBe('r1');
     expect(plan.incomes[0]?.recurringRef).toBeNull();
+  });
+});
+
+// F20 (owner ruling C4): the restore summary counts the categories the user sees; archived ones
+// are restored too, under Archived, but are not counted.
+describe('buildImportPlan — the restore summary', () => {
+  it('counts only active categories in the restore summary', () => {
+    const plan = buildImportPlan({
+      ...emptyData,
+      categories: [
+        category('Food'),
+        category('Fuel'),
+        category('Old', {categoryStatus: false}),
+        category('Gone', {categoryStatus: false}),
+        category('Salary', {kind: 'income'}),
+      ],
+    });
+    expect(plan.categories).toHaveLength(5);
+    expect(plan.stats.categories).toBe(3);
+  });
+});
+
+// F22: '' is a person's real "no heading" (shown as People), not a damaged value.
+describe('buildImportPlan — a person’s heading', () => {
+  it('keeps a person with no heading under no heading, through validation and the upgrade', () => {
+    const validated = validateExportEnvelope({
+      key: 'k',
+      version: 6,
+      data: {
+        ...emptyData,
+        debtors: [
+          {title: 'Ann', type: ''},
+          {title: 'Ravi', type: 'Friends'},
+          {title: 'Odd', type: 'null'},
+        ],
+      },
+    });
+    if (!validated.data) {
+      throw new Error(`should validate: ${validated.error}`);
+    }
+    const plan = buildImportPlan(upgradeExportData(validated.data));
+    expect(plan.debtors.map(d => [d.title, d.type])).toEqual([
+      ['Ann', ''],
+      ['Ravi', 'Friends'],
+      ['Odd', 'Other'],
+    ]);
   });
 });

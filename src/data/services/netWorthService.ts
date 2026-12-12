@@ -3,7 +3,7 @@ import type {Clause} from '@nozbe/watermelondb/QueryDescription';
 import {database} from '../database/database';
 import {Account} from '../database/models/Account';
 import {dayRangeClauses} from './expenseDateRange';
-import {flowSumsAt} from './positionSums';
+import {afterCheckSumsAt, flowSumsAt} from './positionSums';
 import {getDayRangeSummary} from './periodSummaryService';
 import {isBorrowType} from '../../domain/debtType';
 import {fromMoneyUnits, toMoneyUnits} from '../../domain/money';
@@ -22,13 +22,18 @@ import {
   balanceOn,
   compareCheckpoints,
   effectiveGap,
+  endOfDayUnits,
   gapsOf,
   linesOf,
   movementOf,
   netWorthOf,
   openingAtStart,
   isFormStartingCount,
+  isInsideCount,
+  isLegacyStamp,
+  madeAfterWindow,
   standingOf,
+  startOfLocalDay,
   startingCountId,
   type AccountMovement,
   type CheckpointPoint,
@@ -201,11 +206,40 @@ const checkpointsOf = async (userId: string, account: Account): Promise<Checkpoi
       id: startingCountId(account.id),
       date: account.openingDate,
       balanceUnits: toMoneyUnits(account.openingBalance),
+      // First of its day, but made with the account: A1 reads it as a check made then (F1 follow-up).
       createdAt: Number.MIN_SAFE_INTEGER,
+      madeAt: account.createdAt.getTime(),
       kind: checkpointKindFor(toAccountType(account.type)),
     });
   }
-  return points.sort(compareCheckpoints);
+  return withAfterUnits(userId, account.id, points.sort(compareCheckpoints));
+};
+
+/**
+ * Ruling A1: each standing count made on its own day takes the net money of
+ * the rows of its day made after it (`afterUnits`), so every rule in
+ * domain/positions reads it at the end of its day. One read only when such a
+ * count exists; a count set aside on its day is never an anchor and needs none.
+ */
+const withAfterUnits = async (
+  userId: string,
+  accountId: string,
+  ordered: CheckpointPoint[],
+): Promise<CheckpointPoint[]> => {
+  const windows = standingOf(ordered).flatMap(c => {
+    const window = madeAfterWindow(c);
+    return window ? [{id: c.id, window}] : [];
+  });
+  if (windows.length === 0) {
+    return ordered;
+  }
+  const sums = await afterCheckSumsAt(
+    userId,
+    accountId,
+    windows.map(w => w.window),
+  );
+  const afterOf = new Map(windows.map((w, i) => [w.id, sums[i] ?? 0]));
+  return ordered.map(c => (afterOf.has(c.id) ? {...c, afterUnits: afterOf.get(c.id)} : c));
 };
 
 /**
@@ -224,7 +258,7 @@ const openingOf = async (userId: string, account: Account, ordered: readonly Che
     return {units: count};
   }
   const [upToDay] = await flowSumsAt(userId, account.id, null, [earliest.date]);
-  return {units: openingAtStart(earliest.balanceUnits, upToDay ?? 0)};
+  return {units: openingAtStart(endOfDayUnits(earliest), upToDay ?? 0)};
 };
 
 /** Balance in units and its anchor, reading only the rows after the anchor. */
@@ -267,6 +301,33 @@ export const getAccountBalance = async (userId: string, accountId: string, asOf:
   }
   const {units, anchorDate} = await balanceUnitsOf(userId, account, asOf);
   return toAccountBalance(account, units, anchorDate);
+};
+
+/**
+ * F114 (ruling A1): whether a row dated `date` and made at `createdAt` is in
+ * the account's balance at the end of `asOf`; false when a count holds it.
+ * Throws when the account is not the user's.
+ */
+export const countsInBalance = async (
+  userId: string,
+  accountId: string,
+  row: {date: string; createdAt: number},
+  asOf: string,
+): Promise<boolean> => {
+  const [account] = await database
+    .get<Account>('accounts')
+    .query(Q.where('id', accountId), Q.where('user_id', userId))
+    .fetch();
+  if (!account) {
+    throw new Error(`No account ${accountId} for this user`);
+  }
+  return !isInsideCount(await checkpointsOf(userId, account), row, asOf);
+};
+
+/** When a move (a transfer or a debt row) was made, epoch ms; null when it is gone. */
+export const madeAtOf = async (table: 'transfers' | 'debts', id: string): Promise<number | null> => {
+  const [row] = await rowsOf<{created_at: number}>(table, Q.where('id', id));
+  return row?.created_at ?? null;
 };
 
 /** Each person's net debt in units dated on or before `asOf` (positive: you owe them). */
@@ -518,6 +579,8 @@ export interface AccountEntry {
   category?: EntryCategory;
   /** A transfer's or a debt row's note, '' when none. */
   note?: string;
+  /** A transfer's two accounts as stored, from and to: what the undo strip names it by (owner ruling C12). */
+  moveEnds?: {from: string; to: string};
 }
 
 /** A category as an entry row shows it. */
@@ -529,6 +592,7 @@ interface EntryCategory {
 
 interface RawIdRow extends AmountRow {
   id: string;
+  created_at: number;
 }
 
 /**
@@ -542,6 +606,43 @@ export const getAccountEntries = (
   after: string | null,
   to: string,
 ): Promise<AccountEntry[]> => entriesIn(userId, accountId, dayRangeClauses(after, to), after, to);
+
+/**
+ * An account's rows newest first (F112), in the order ruling A1 reads them:
+ * days newest first; within a day by when each was made, so a check sits
+ * above the rows it holds and below the rows of its day made after it. A
+ * check not made on its own day is the end of the day (top); a row not made
+ * on its own day is inside any check of it (bottom). Then by the row's own
+ * time, then when it was made.
+ */
+const newestFirst = (madeAt: ReadonlyMap<string, number>) => {
+  const keyOf = (entry: AccountEntry): number => {
+    const day = entry.date.slice(0, 10);
+    const at = madeAt.get(entry.id) ?? Number.NaN;
+    const onItsDay =
+      at >= startOfLocalDay(day) && at < startOfLocalDay(shiftIsoDay(day, 1)) && !isLegacyStamp(entry.date, at);
+    if (entry.kind === 'checkpoint') {
+      return onItsDay ? at : Number.POSITIVE_INFINITY;
+    }
+    return onItsDay ? at : Number.NEGATIVE_INFINITY;
+  };
+  return (a: AccountEntry, b: AccountEntry): number => {
+    const byDay = compareDateKeys(a.date.slice(0, 10), b.date.slice(0, 10), -1);
+    if (byDay !== 0) {
+      return byDay;
+    }
+    const ka = keyOf(a);
+    const kb = keyOf(b);
+    if (ka !== kb) {
+      return ka > kb ? -1 : 1;
+    }
+    // Made at the same moment, a row is inside the check: the check is listed above it.
+    if ((a.kind === 'checkpoint') !== (b.kind === 'checkpoint')) {
+      return a.kind === 'checkpoint' ? -1 : 1;
+    }
+    return compareDateKeys(a.date, b.date, -1) || (madeAt.get(b.id) ?? 0) - (madeAt.get(a.id) ?? 0);
+  };
+};
 
 const entriesIn = async (
   userId: string,
@@ -641,6 +742,7 @@ const entriesIn = async (
       amount: -r.amount,
       label: accountName.get(r.to_account_id) ?? '',
       note: r.note ?? '',
+      moveEnds: {from: self?.name ?? '', to: accountName.get(r.to_account_id) ?? ''},
     })),
     ...received.map(r => ({
       kind: 'transferIn' as const,
@@ -649,6 +751,7 @@ const entriesIn = async (
       amount: r.amount,
       label: accountName.get(r.from_account_id) ?? '',
       note: r.note ?? '',
+      moveEnds: {from: accountName.get(r.from_account_id) ?? '', to: self?.name ?? ''},
     })),
     ...debts.map(r =>
       isBorrowType(r.type)
@@ -681,7 +784,17 @@ const entriesIn = async (
         label: '',
       })),
   ];
-  return entries.sort((a, b) => compareDateKeys(a.date, b.date, -1));
+  const madeAt = new Map<string, number>(
+    [...expenses, ...refunds, ...incomes, ...sent, ...received, ...debts, ...checkpoints].map(r => [
+      r.id,
+      r.created_at,
+    ]),
+  );
+  if (self) {
+    // The form's starting count was made with the account (ruling A1, as checkpointsOf reads it).
+    madeAt.set(startingCountId(self.id), self.createdAt.getTime());
+  }
+  return entries.sort(newestFirst(madeAt));
 };
 
 /** One standing count of an account and its gap as the rows stand now (thesis Rule 3). Major units. */
@@ -739,6 +852,44 @@ export const getAccountCounts = async (userId: string, accountId: string): Promi
 };
 
 const ENTRY_TABLES = ['expenses', 'refunds', 'incomes'] as const;
+
+/**
+ * Whether the account has any row or check dated on or before `upTo` (F129):
+ * counts only, so the account screen offers "Earlier entries" just when there
+ * is something earlier, without reading the history. The same rows the list
+ * would show (entriesIn): a debt naming no account is the default account's.
+ */
+export const hasEntriesUpTo = async (userId: string, accountId: string, upTo: string): Promise<boolean> => {
+  const range = dayRangeClauses(null, upTo);
+  const [self] = await database
+    .get<Account>('accounts')
+    .query(Q.where('id', accountId), Q.where('user_id', userId))
+    .fetch();
+  const debtAccount = self?.isDefault
+    ? Q.or(Q.where('account_id', accountId), Q.where('account_id', null), Q.where('account_id', ''))
+    : Q.where('account_id', accountId);
+  const counts = await Promise.all([
+    ...[...ENTRY_TABLES, 'checkpoints' as const].map(table =>
+      database
+        .get(table)
+        .query(Q.where('user_id', userId), Q.where('account_id', accountId), ...range)
+        .fetchCount(),
+    ),
+    database
+      .get('transfers')
+      .query(
+        Q.where('user_id', userId),
+        Q.or(Q.where('from_account_id', accountId), Q.where('to_account_id', accountId)),
+        ...range,
+      )
+      .fetchCount(),
+    database
+      .get('debts')
+      .query(Q.where('user_id', userId), debtAccount, ...range)
+      .fetchCount(),
+  ]);
+  return counts.some(count => count > 0);
+};
 
 /**
  * Whether any entry on the account is dated after `after` and on or before

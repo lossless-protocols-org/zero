@@ -32,13 +32,15 @@ jest.mock('../../../src/features/categories/screens/CategoryScreen', () => ({Cat
 jest.mock('../../../src/features/settings/screens/SettingsScreen', () => ({SettingsScreen: () => null}));
 jest.mock('../../../src/features/settings/screens/DiagnosticsScreen', () => ({DiagnosticsScreen: () => null}));
 jest.mock('../../../src/features/pro/screens/WhatsNewScreen', () => ({WhatsNewScreen: () => null}));
-jest.mock('../../../src/features/spending/screens/AddTransactionsScreen', () => ({AddTransactionsScreen: () => null}));
 jest.mock('../../../src/features/widgets/screens/QuickAddScreen', () => ({QuickAddScreen: () => null}));
 jest.mock('../../../src/features/spending/screens/UpdateTransactionScreen', () => ({
   UpdateTransactionScreen: () => null,
 }));
 jest.mock('../../../src/features/spending/screens/RefundScreen', () => ({RefundScreen: () => null}));
-jest.mock('../../../src/features/money/screens/AddIncomeScreen', () => ({AddIncomeScreen: () => null}));
+jest.mock('../../../src/navigation/AddEntryScreen', () => ({
+  AddTransactionsScreen: () => null,
+  AddIncomeScreen: () => null,
+}));
 jest.mock('../../../src/features/money/screens/UpdateIncomeScreen', () => ({UpdateIncomeScreen: () => null}));
 jest.mock('../../../src/features/categories/screens/AddCategoryScreen', () => ({AddCategoryScreen: () => null}));
 jest.mock('../../../src/features/categories/screens/UpdateCategoryScreen', () => ({UpdateCategoryScreen: () => null}));

@@ -74,5 +74,60 @@ export const positionSumsArgs = (
   return [...ends, ...PARTS.flatMap(() => [userId, accountId, from, to])];
 };
 
+/**
+ * Ruling A1 (fix run F1): a check made on its own day is the balance when it
+ * was made, so the rows of its day made after it count after it. One window
+ * per such check, as domain/positions.madeAfterWindow gives it: the check's
+ * day and the open `created_at` range (made after it, before the next day
+ * began on the device's clock). The bounds are worked out in JS, so the SQL
+ * never reads a time zone and cannot disagree with the oracle.
+ */
+export interface AfterWindow {
+  day: string;
+  from: number;
+  to: number;
+}
+
+/** The most windows one statement takes: 6 parts × 6 arguments each, under SQLite's 999 limit. */
+export const AFTER_WINDOWS_PER_STATEMENT = 25;
+
+/**
+ * A row's legacy stamp, as the v5 upgrade wrote it (v5Backfill FROM_DATE without its fallback) and
+ * domain/isoEpoch computes it: never "made after" a check (ruling A1, positions.isLegacyStamp).
+ */
+const LEGACY_STAMP = "cast(strftime('%s', substr(date, 1, 19)) as integer) * 1000";
+
+const afterPart = (table: string, accountColumn: string, units: string, window: number): string =>
+  `select ${window} as w, ${units} as units from ${table}` +
+  ` where user_id is ? and ${accountColumn} is ? and date >= ? and date < ? and created_at > ? and created_at < ?` +
+  ` and created_at is not ${LEGACY_STAMP}` +
+  " and _status is not 'deleted'";
+
+const AFTER_PARTS: ReadonlyArray<readonly [string, string, string]> = [
+  ['expenses', 'account_id', `-${UNITS}`],
+  ['refunds', 'account_id', UNITS],
+  ['incomes', 'account_id', UNITS],
+  ['transfers', 'from_account_id', `-${UNITS}`],
+  ['transfers', 'to_account_id', UNITS],
+  ['debts', DEBT_ACCOUNT, `case when lower(trim(type)) like 'borrow%' then ${UNITS} else -${UNITS} end`],
+];
+
+/** The statement for `count` windows (column `w<i>`: the net money of window i's rows), each part one index range on one day. */
+export const afterCheckSumsSql = (count: number): string => {
+  const columns = Array.from({length: count}, (_, i) => `total(case when w = ${i} then units end) as w${i}`);
+  const parts = Array.from({length: count}, (_, i) =>
+    AFTER_PARTS.map(([table, column, units]) => afterPart(table, column, units, i)),
+  ).flat();
+  return `select ${columns.join(', ')} from (${parts.join(' union all ')})`;
+};
+
+/** Its arguments: per window, per part, the user, the account, the day's bounds and the created_at bounds. */
+export const afterCheckSumsArgs = (
+  userId: string,
+  accountId: string,
+  windows: readonly AfterWindow[],
+): Array<string | number> =>
+  windows.flatMap(w => AFTER_PARTS.flatMap(() => [userId, accountId, w.day, shiftIsoDay(w.day, 1), w.from, w.to]));
+
 /** The row SQLite returns: `s0`, `s1`, … as numbers. */
 export type PositionSumsRow = Record<string, number | null>;

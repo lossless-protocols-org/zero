@@ -10,6 +10,7 @@ import {TIMESTAMP_COLUMNS, V5_TABLES, type TableDefinition} from './v5Tables';
 import {
   ACCOUNT_KIND_COLUMN,
   DEBTS_ACCOUNT_COLUMN,
+  DEBTS_FLOW_COLUMN,
   MONTH_START_DAY_COLUMN,
   RECURRING_ID_COLUMN,
   V6_TABLES,
@@ -123,6 +124,8 @@ export const schema = appSchema({
         ...TIMESTAMP_COLUMNS,
         // v6, last: an upgraded table gets it appended (addColumns), so a fresh one must match.
         DEBTS_ACCOUNT_COLUMN,
+        // v6 (D-M): a let-go settlement's expense or money in, after account_id as the migration appends it.
+        DEBTS_FLOW_COLUMN,
       ],
     }),
     tableSchema({

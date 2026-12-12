@@ -1,11 +1,12 @@
-import {RefreshControl, ScrollView, TouchableOpacity, View} from 'react-native';
+import {RefreshControl, ScrollView, StyleSheet, TouchableOpacity, View} from 'react-native';
 import {AddFab} from '../../../../ui/atoms/AddFab';
-import {SegmentedTabs} from '../../../../ui/atoms/SegmentedTabs';
+import {SegmentedControl} from '../../../../ui/molecules/SegmentedControl';
+import {HintDisclosure} from '../../../../ui/molecules/HintDisclosure';
 import React, {useCallback, useMemo, useRef, useState} from 'react';
 import {useTranslation} from 'react-i18next';
 import {displayCategoryName} from '../../../../i18n/displayNames';
 import {navigate} from '../../../../platform/navigationUtils';
-import {HeaderContainer} from '../../../../ui/molecules/HeaderContainer';
+import {AppBar} from '../../../../ui/molecules/AppBar';
 import {useCategory} from './useCategory';
 import {useProFeature} from '../../../../ui/hooks/useProFeature';
 import {useSwipeTutorial} from '../../../../ui/hooks/useSwipeTutorial';
@@ -19,7 +20,7 @@ import {EmptyState} from '../../../../ui/atoms/EmptyState';
 import {FlashList, type FlashListRef} from '@shopify/flash-list';
 
 const NO_ANCHOR = {disabled: true};
-import {gs} from '../../../../ui/globalStyles';
+import {gs, TABS_GAP} from '../../../../ui/globalStyles';
 import {DataErrorBanner} from '../../../../ui/atoms/DataErrorBanner';
 import {useDataError} from '../../../../ui/hooks/useDataError';
 import {logRejection} from '../../../../platform/errorLog';
@@ -28,7 +29,7 @@ import {CategoryRow} from '../../components/CategoryRow';
 import {ReorderToolbar} from '../../components/ReorderToolbar';
 
 /** A category with its place in its kind's list. */
-type ListItem = {key: string; category: Category; isFirst: boolean; isLast: boolean; canDelete: boolean};
+type ListItem = {key: string; category: Category; isFirst: boolean; isLast: boolean};
 
 const keyExtractor = (item: ListItem): string => item.key;
 
@@ -80,10 +81,8 @@ export const CategoryScreen = () => {
         category,
         isFirst: i === 0,
         isLast: i === rows.length - 1,
-        // Money in always needs a category: the last income one stays.
-        canDelete: kind === 'expense' || rows.length > 1,
       })),
-    [rows, kind],
+    [rows],
   );
 
   const onDelete = useCallback((id: string) => logRejection(handleDelete(id)), [handleDelete]);
@@ -115,8 +114,9 @@ export const CategoryScreen = () => {
         category={item.category}
         colors={colors}
         onEdit={handleEdit}
-        onDelete={item.canDelete ? onDelete : undefined}
-        onArchive={item.canDelete ? onArchive : undefined}
+        // Every row has its actions: the only income category says why it stays (B2, useCategory).
+        onDelete={onDelete}
+        onArchive={onArchive}
         onMove={onMove}
         isFirst={item.isFirst}
         isLast={item.isLast}
@@ -132,7 +132,7 @@ export const CategoryScreen = () => {
     () =>
       archivedRows.length === 0 ? null : (
         <View style={gs.mt15} testID="archived-categories">
-          <PrimaryText size={12} color={colors.secondaryText} style={gs.mb6}>
+          <PrimaryText token="meta" color={colors.secondaryText} style={gs.mb6}>
             {t('categories.archivedHeading')}
           </PrimaryText>
           {archivedRows.map(category => {
@@ -148,15 +148,16 @@ export const CategoryScreen = () => {
                 style={[
                   gs.rounded12,
                   gs.rowCenter,
+                  gs.minTouch, // F77: a 48 row, not 12 + one line + 12
                   gs.px14,
                   gs.py12,
                   gs.mb5,
                   {backgroundColor: colors.containerColor},
                 ]}>
-                <PrimaryText size={14} color={colors.secondaryText} numberOfLines={1} style={gs.flex1}>
+                <PrimaryText token="body" color={colors.secondaryText} numberOfLines={1} style={gs.flex1}>
                   {name}
                 </PrimaryText>
-                <PrimaryText size={12} color={colors.accentGreen}>
+                <PrimaryText token="meta" color={colors.positive}>
                   {t('categories.unarchiveOk')}
                 </PrimaryText>
               </TouchableOpacity>
@@ -189,31 +190,28 @@ export const CategoryScreen = () => {
   const canAddHere = kind === 'expense' || moreIncome;
   const incomeNote =
     kind === 'income' && !moreIncome ? (
-      <View style={[gs.px14, gs.py12, gs.rounded12, gs.mb10, {backgroundColor: colors.secondaryAccent}]}>
-        <PrimaryText size={12} color={colors.secondaryText}>
-          {t('categories.incomeFreeNote')}
-        </PrimaryText>
+      // B5 §6: teaches for three views, then steps behind an (i).
+      <View style={gs.mb10}>
+        <HintDisclosure id="categories.incomeFreeNote" text={t('categories.incomeFreeNote')} />
       </View>
     ) : null;
 
   return (
     <>
       <PrimaryView colors={colors} useSidePadding={false} useBottomPadding={false}>
-        <View style={[gs.mb15, gs.px16]}>
-          <HeaderContainer headerText={t('categories.title')} />
-        </View>
         <View style={gs.px16}>
+          <AppBar variant="tab" title={t('categories.title')} />
           <DataErrorBanner domains={['category']} />
           {/* The Reorder row sits right under the tabs (canvas a-categories); without it, a gap. */}
-          <View style={canReorder || reordering ? undefined : gs.mb10}>
-            <SegmentedTabs<Tab>
-              tabs={[
+          <View style={canReorder || reordering ? undefined : styles.underTabs}>
+            <SegmentedControl<Tab>
+              semantics="tabs"
+              options={[
                 {key: 'expense', label: t('categories.tabExpense'), count: categories.length},
                 {key: 'income', label: t('categories.tabIncome'), count: incomeCategories.length},
               ]}
               value={kind}
               onChange={switchTab}
-              colors={colors}
             />
           </View>
           {incomeNote}
@@ -260,3 +258,8 @@ export const CategoryScreen = () => {
     </>
   );
 };
+
+const styles = StyleSheet.create({
+  // The one gap under a tab row (owner walk 2026-12-12), as Reports' Month and Trends; it was 10.
+  underTabs: {marginBottom: TABS_GAP},
+});

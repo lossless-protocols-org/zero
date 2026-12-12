@@ -39,6 +39,8 @@ interface RawExpenseRow {
   updated_at: number;
 }
 interface RawDebtRow {
+  /** v6 (D-M): a let-go settlement's expense or money in. */
+  flow_id: string | null;
   amount: number;
   description: string;
   debtor_id: string;
@@ -78,6 +80,7 @@ interface RawRefundRow {
   updated_at: number;
 }
 interface RawIncomeRow {
+  id: string;
   recurring_id: string | null;
   category_id: string;
   account_id: string;
@@ -157,6 +160,8 @@ export const getAllData = async (): Promise<ExportDraft | null> => {
     assertColumns(expenses[0], ['recurring_id'], 'expenses');
     assertColumns(incomes[0], ['recurring_id'], 'incomes');
     assertColumns(transfers[0], ['recurring_id'], 'transfers');
+    assertColumns(debts[0], ['flow_id'], 'debts');
+    assertColumns(incomes[0], ['id'], 'incomes');
     assertColumns(
       transfers[0],
       ['from_account_id', 'to_account_id', 'amount', 'date', 'note', 'created_at'],
@@ -225,6 +230,17 @@ export const getAllData = async (): Promise<ExportDraft | null> => {
     const ruleRef = (recurringId: string | null): string | undefined =>
       recurringId === null ? undefined : refById.get(recurringId);
 
+    // D-M: a let-go settlement's two rows share a handle s1, s2… in debt order, so a backup of a
+    // restore is the same file. A link whose expense or money in is gone is left out.
+    const flowIds = new Set([...expenses.map(e => e.id), ...incomes.map(i => i.id)]);
+    const settlementByFlowId = new Map<string, string>();
+    for (const debt of debts) {
+      if (debt.flow_id && flowIds.has(debt.flow_id) && !settlementByFlowId.has(debt.flow_id)) {
+        settlementByFlowId.set(debt.flow_id, `s${settlementByFlowId.size + 1}`);
+      }
+    }
+    const settlementRef = (flowId: string): string | undefined => settlementByFlowId.get(flowId);
+
     const debtorMap = new Map<string, string>();
     debtors.forEach(d => {
       debtorMap.set(d.id, d.title);
@@ -273,6 +289,7 @@ export const getAllData = async (): Promise<ExportDraft | null> => {
                   account: r.account_id === e.account_id ? undefined : accountName(r.account_id),
                 })),
           recurring: ruleRef(e.recurring_id),
+          settlement: settlementRef(e.id),
         };
       }),
       currencies: currencies.map(c => ({
@@ -296,6 +313,7 @@ export const getAllData = async (): Promise<ExportDraft | null> => {
         createdAt: d.created_at,
         updatedAt: d.updated_at,
         account: d.account_id ? accountName(d.account_id) : undefined,
+        settlement: d.flow_id ? settlementRef(d.flow_id) : undefined,
       })),
       // Per-category budgets carry their category NAME (ids are minted fresh on
       // import). One whose category no longer exists has nothing to attach to
@@ -333,6 +351,7 @@ export const getAllData = async (): Promise<ExportDraft | null> => {
         createdAt: i.created_at,
         updatedAt: i.updated_at,
         recurring: ruleRef(i.recurring_id),
+        settlement: settlementRef(i.id),
       })),
       transfers: transfers.map(t => ({
         fromAccount: accountName(t.from_account_id),

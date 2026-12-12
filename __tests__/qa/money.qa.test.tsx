@@ -5,7 +5,7 @@
  * Value change total. Real LokiJS database, real screens and hooks.
  */
 import React from 'react';
-import {act, screen, waitFor} from '@testing-library/react-native';
+import {act, screen, waitFor, within} from '@testing-library/react-native';
 import en from '../../src/i18n/locales/en.json';
 import {MoneyScreen} from '../../src/features/money/screens/MoneyScreen';
 import {useNetWorthDetail} from '../../src/features/accounts/hooks/useNetWorthDetail';
@@ -65,7 +65,8 @@ const headingIds = () =>
 describe('MON-TAB: the Money tab', () => {
   it('MT-1 every held account under its heading; owed accounts are not on Money', async () => {
     await showMoney();
-    expect(headingIds()).toEqual(['heading-Bank', 'heading-Cash', 'heading-Funds']);
+    // M4: a heading's id is its case-folded key, as on Debts.
+    expect(headingIds()).toEqual(['heading-bank', 'heading-cash', 'heading-funds']);
     expect(screen.queryByText('Amex')).toBeNull();
   });
 
@@ -96,7 +97,8 @@ describe('MON-TAB: the Money tab', () => {
   it('MT-3 S7: a priced account counted today with no entry since says when it was counted', async () => {
     await acceptCheckpoint(seed.userId, {accountId: seed.fund, balance: 9500, date: todayIsoDay(), note: ''});
     await showMoney();
-    const label = String(screen.getByTestId('money-held').props['accessibilityLabel']);
+    // D19: the spoken label is the SummaryFigure's own element, inside the testID frame.
+    const label = String(within(screen.getByTestId('money-held')).getByLabelText(/^Held/).props['accessibilityLabel']);
     expect(label).toContain('Index fund: value as checked');
   });
 });
@@ -117,6 +119,8 @@ describe('NW-DETAIL: the Net worth screen', () => {
     await acceptCheckpoint(seed.userId, {accountId: seed.bank, balance: 4900, date: today, note: ''});
     const riya = await services.createDebtor('Riya', seed.userId, 'user', 'Friends', '#222222');
     await services.createDebt(seed.userId, 300, '', riya, `${today}T08:00:00`, 'Lend');
+    // Made strictly after the bank's count (ruling A1 orders a day's rows and counts by when they were made).
+    await new Promise(resolve => setTimeout(resolve, 5));
     await createTransfer(seed.userId, {
       fromAccountId: seed.bank,
       toAccountId: seed.card,
@@ -127,12 +131,15 @@ describe('NW-DETAIL: the Net worth screen', () => {
     const hook = await renderHookInApp(() => useNetWorthDetail());
     await waitFor(() => expect(hook.result.current.since).not.toBeNull());
     await waitFor(() => expect(hook.result.current.valueParts).toHaveLength(2));
-    const {since, valueParts, people, worth} = hook.result.current;
+    // NEW-17: people come from the store's debts, the one source Debts reads too.
+    await waitFor(() => expect(hook.result.current.peopleUnits).toHaveLength(1));
+    const {since, valueParts, peopleUnits, worth} = hook.result.current;
     expect(valueParts.reduce((s, p) => s + toMoneyUnits(p.amount), 0)).toBe(toMoneyUnits(since?.revaluations ?? NaN));
-    // The bank's count was made before the move of the same day: a count is the END of its day, so its gap is 0.
-    expect(since).toMatchObject({revaluations: 192, adjustments: 0, grossAdjustments: 0, holds: true});
+    // Ruling A1: the bank's count (4,900) was made before the move of the same day, so the move counts after it
+    // (4,800 at the end of the day) and the count's gap is 4,900 − 5,000 = −100.
+    expect(since).toMatchObject({revaluations: 192, adjustments: -100, grossAdjustments: 100, holds: true});
     // Held + owed accounts + people = net worth.
-    const all = [...(worth?.accounts ?? []).map(a => a.balance), ...people.map(p => p.balance)];
-    expect(all.reduce((s, b) => s + toMoneyUnits(b), 0)).toBe(toMoneyUnits(worth?.total ?? NaN));
+    const accountUnits = (worth?.accounts ?? []).map(a => toMoneyUnits(a.balance));
+    expect([...accountUnits, ...peopleUnits].reduce((s, b) => s + b, 0)).toBe(toMoneyUnits(worth?.total ?? NaN));
   });
 });

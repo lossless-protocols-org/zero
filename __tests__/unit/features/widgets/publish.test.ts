@@ -7,6 +7,7 @@
  *
  * Tickets: audit 2026-11-08 §8.1.
  */
+import {AppState} from 'react-native';
 import type {WidgetSnapshot} from '../../../../src/features/widgets/snapshot';
 import * as services from '../../../harness/services';
 import {createRefund} from '../../../../src/data/services/refundService';
@@ -20,6 +21,7 @@ import {formatAmountWithSymbol} from '../../../../src/platform/numberFormat';
 import {periodFor} from '../../../../src/domain/period';
 import {setMonthStartDay} from '../../../../src/data/services/userService';
 import {setEntitlement} from '../../../harness/mocks/entitlement';
+import {createAccount} from '../../../../src/data/services/accountService';
 
 jest.mock('../../../../src/pro/entitlementStore', () =>
   require('../../../harness/mocks/entitlement').entitlementStoreMock(),
@@ -106,7 +108,7 @@ describe('with a user', () => {
     });
     expect(s.incomeLine).toContain(inr(40_000));
     expect(s.incomeLine).toContain(inr(35_500));
-    expect(s.labels).toMatchObject({today: 'Today', addExpense: 'Add expense', addIncome: 'Money in'});
+    expect(s.labels).toMatchObject({today: 'Today', addExpense: 'Add spent', addIncome: 'Money in'}); // Phase 7: the app's noun
     expect(s.quick.map(c => c.name)).toEqual(['Food']);
   });
 
@@ -167,6 +169,36 @@ describe('with a user', () => {
     const s = lastSnapshot();
     expect(s.again.map(a => a.title)).toEqual(['Chai']);
     expect(s.last?.title).toBe('Shoes'); // the latest expense, 6 Nov
+  });
+
+  it('repeats an entry on the account it was paid from (F34)', async () => {
+    const userId = await seed();
+    const [food] = (await services.getAllCategoriesByUserId(userId, 'expense')).filter(c => c.name === 'Food');
+    const foodId = String(food?.id);
+    const bank = await createAccount(userId, {
+      name: 'Bank A',
+      type: 'bank',
+      openingBalance: 0,
+      openingDate: null,
+      icon: '',
+      color: '',
+    });
+    await services.createExpense(userId, 'Milk', 60, '', foodId, '2026-11-05T08:00:00', {accountId: bank});
+    await services.createExpense(userId, 'Milk', 60, '', foodId, '2026-11-06T10:00:00', {accountId: bank});
+    await publishWidgetSnapshot(NOW);
+    const s = lastSnapshot();
+    expect(s.again.map(a => [a.title, a.accountId])).toEqual([['Milk', bank]]);
+    expect([s.last?.title, s.last?.accountId]).toEqual(['Milk', bank]);
+  });
+
+  it('with amounts hidden, says so instead of reading the mask (C7)', async () => {
+    await seed();
+    widgetAmountsPreference.set(false);
+    await publishWidgetSnapshot(NOW);
+    expect(lastSnapshot().labels).toMatchObject({
+      summary: 'November spending hidden',
+      hiddenSummary: '%@ spending hidden',
+    });
   });
 
   it('with amounts hidden, the JSON handed to the widget holds no amount', async () => {
@@ -234,6 +266,40 @@ describe('publishing schedule', () => {
     } finally {
       stop();
       setEntitlement({state: 'none'});
+    }
+  });
+
+  // A-482 (R6): a delete committed as the app went to the background (its undo strip settles then) scheduled
+  // a publish on a timer, and timers do not run in the background: the widget kept counting the entry until
+  // the app came back. Once the app has left the foreground a change is published at once.
+  it('publishes at once once the app has left the foreground, and flushes a publish still waiting', async () => {
+    let appState: ((state: string) => void) | undefined;
+    const spy = jest.spyOn(AppState, 'addEventListener').mockImplementation((_type, listener) => {
+      appState = listener as (state: string) => void; // the publisher's one 'change' listener
+      return {remove: () => undefined} as ReturnType<typeof AppState.addEventListener>; // only remove is used
+    });
+    const userId = await services.createUser('Ravi', '');
+    await services.createCurrency('INR', '₹', 'Indian Rupee', userId);
+    mockWriteSnapshot.mockClear();
+    const stop = startWidgetPublisher();
+    try {
+      markTimeToInteractive();
+      await settle(1000);
+      expect(mockWriteSnapshot).toHaveBeenCalledTimes(1);
+
+      // Written while in the foreground, then Home pressed before the debounce ran out.
+      await services.createCategory('Fuel', userId, 'car', '#222222', 'expense');
+      appState?.('background');
+      await settle(10);
+      expect(mockWriteSnapshot).toHaveBeenCalledTimes(2);
+
+      // Written while in the background (the undo strip's commit): no timer to wait on.
+      await services.createCategory('Gym', userId, 'dumbbell', '#333333', 'expense');
+      await settle(10);
+      expect(mockWriteSnapshot).toHaveBeenCalledTimes(3);
+    } finally {
+      stop();
+      spy.mockRestore();
     }
   });
 });

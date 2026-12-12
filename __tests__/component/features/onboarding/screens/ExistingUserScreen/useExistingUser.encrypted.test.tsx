@@ -86,7 +86,7 @@ it('choosing another file puts this one down', async () => {
   await act(() => result.current.importData());
   await act(async () => result.current.cancelUnlock());
   expect(result.current.needsPassphrase).toBe(false);
-  expect(result.current.uploadMessage).toBe('existingUser.uploadFile');
+  expect(result.current.uploadMessage).toBe('existingUser.chooseFile');
   await act(() => result.current.unlock('correct horse'));
   expect(mockDecrypt).not.toHaveBeenCalled();
 });
@@ -111,6 +111,6 @@ it('when data is already here and the user keeps it, nothing is touched and the 
   await act(() => result.current.importData());
   await act(() => result.current.unlock('correct horse'));
   expect(dialogsSaid()).toEqual(['warning: existingUser.replaceDataWarning']);
-  expect(result.current.uploadMessage).toBe('existingUser.uploadFile');
+  expect(result.current.uploadMessage).toBe('existingUser.chooseFile');
   expect(await expenses()).toBe(before);
 });

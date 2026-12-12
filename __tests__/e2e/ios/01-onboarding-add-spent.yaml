@@ -7,16 +7,18 @@ appId: com.anotherwhy.zero
 ---
 - launchApp:
     clearState: true
-- tapOn: 'Get Started'
-- tapOn: 'Get Started'
-- tapOn: 'eg. Indranil'
+- tapOn: 'Get started' # O1: Welcome is the first screen
+- tapOn: # the field, not its label above it (same text)
+    text: 'Your name'
+    below:
+      text: 'Your name'
 - inputText: 'Asha'
 - hideKeyboard
 - tapOn: 'Continue'
-- assertVisible: 'Select the ones you want to track'
+- assertVisible: 'Pick your categories' # P5-O1: the subtitle is gone
 - tapOn: 'Food'
 - tapOn: 'Continue'
-- assertVisible: 'Select the currency you use daily'
+- assertVisible: 'Choose your currency' # P5-O1: the subtitle is gone
 - tapOn: 'Search currency...'
 - inputText: 'Indian'
 - hideKeyboard
@@ -28,46 +30,65 @@ appId: com.anotherwhy.zero
     commands:
       - tapOn: 'Continue'
 - extendedWaitUntil:
-    visible: 'Hey, Asha'
+    visible: 'Spent, .*' # Home's summary (D-E: no greeting)
     timeout: 20000
 - tapOn:
     text: 'Got it'
     optional: true
 
-# Add Spent: title, description, amount, category, Add
+# Add Spent (D-G): amount first, then title, description, category, Add
 - tapOn: 'Add new transaction'
 - assertVisible: 'Description'
-- tapOn: 'eg. Biryani'
-- inputText: 'QA Chai'
-- tapOn: "eg. From Aroma's"
-- inputText: 'Corner stall'
-- tapOn: '0' # the empty amount field (its "Amount" label would take the tap)
+- tapOn: # the amount field, not its label above it (same text)
+    text: 'Amount'
+    below:
+      text: 'Amount'
 - inputText: '120'
 - runFlow: common/close-pad.yaml # the number pad's Done bar; hideKeyboard cannot close it on iOS
+- tapOn: 'e.g. Lunch'
+- inputText: 'QA Chai'
+- runFlow: common/return-key.yaml # with the keyboard up the pinned Add sits over Description
+- tapOn: 'e.g. With Sam'
+- inputText: 'Corner stall'
+- runFlow: common/return-key.yaml
 - tapOn: 'Food'
-- tapOn: 'Add'
+- tapOn: 'Add ₹.*' # D-G: the pinned button names the amount
 - assertVisible: 'QA Chai, ₹120, Food, .*Corner stall, .*'
 
 # Edit shows the description and saves a change to it
+# The first add shows the swipe hint above the list; close it first so the row does not move under the swipe.
+- tapOn:
+    text: 'Got it'
+    optional: true
+- waitForAnimationToEnd
 - swipe:
     from: 'QA Chai, ₹120, .*'
     direction: RIGHT
+- waitForAnimationToEnd
 - tapOn: 'Edit'
-- assertVisible: 'Edit Transaction'
+- assertVisible: 'Edit spent'
 - assertVisible: 'Corner stall'
 - tapOn: 'Corner stall'
 - eraseText: 15
 - inputText: 'Tea shop'
-# A tap on the heading closes the keyboard. hideKeyboard drags the page, and now that the
-# form scrolls (IOS-1) that drag can land on the Date field and open its wheel.
-- tapOn: 'Edit Transaction'
-- assertNotVisible: 'Dictate'
+# The keyboard's return key closes it. hideKeyboard drags the page, and now that the
+# form scrolls (IOS-1) that drag can land on the Date field and open its wheel. The heading
+# is in the AppBar now (design audit 2026-12), outside the form, so a tap on it no longer closes it.
+- runFlow: common/return-key.yaml
 # IOS-1/2: the edit form can be taller than the screen, so Update is scrolled to
 - scrollUntilVisible:
     element:
       text: 'Update'
     direction: DOWN
+- waitForAnimationToEnd
 - tapOn: 'Update'
+- runFlow:
+    when:
+      visible: 'Edit spent'
+    commands: # a tap while the keyboard slides away lands on the field and reopens it (as in 02-money)
+      - runFlow: common/return-key.yaml
+      - waitForAnimationToEnd
+      - tapOn: 'Update'
 - assertVisible: 'QA Chai, ₹120, Food, .*Tea shop, .*'
 - assertNotVisible: '.*Corner stall.*'
 

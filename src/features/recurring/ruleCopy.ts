@@ -1,10 +1,11 @@
 import type {ParseKeys, TFunction} from 'i18next';
 import type {Cadence, RuleStatus, RuleTarget} from '../../domain/recurrence';
 
-export const TARGET_LABEL: Record<RuleTarget, ParseKeys> = {
-  expense: 'recurring.targetExpense',
-  income: 'recurring.targetIncome',
-  transfer: 'recurring.targetTransfer',
+/** A rule's kind, in the same words on the form, the list and its rows (CU2): "Spent", "Money in", "Move". */
+export const KIND_LABEL: Record<RuleTarget, ParseKeys> = {
+  expense: 'recurring.kindSpent',
+  income: 'recurring.kindIn',
+  transfer: 'recurring.kindMove',
 };
 
 export const CADENCE_LABEL: Record<Cadence, ParseKeys> = {
@@ -12,6 +13,14 @@ export const CADENCE_LABEL: Record<Cadence, ParseKeys> = {
   weekly: 'recurring.cadenceWeekly',
   yearly: 'recurring.cadenceYearly',
   everyNDays: 'recurring.cadenceEveryNDays',
+};
+
+/** The Stepper's buttons for "every N", named with the cadence's unit (CU1). */
+export const STEP_LABELS: Record<Cadence, {fewer: ParseKeys; more: ParseKeys}> = {
+  monthly: {fewer: 'recurring.fewerMonths', more: 'recurring.moreMonths'},
+  weekly: {fewer: 'recurring.fewerWeeks', more: 'recurring.moreWeeks'},
+  yearly: {fewer: 'recurring.fewerYears', more: 'recurring.moreYears'},
+  everyNDays: {fewer: 'recurring.fewerDays', more: 'recurring.moreDays'},
 };
 
 /** "Every month", "Every 2 weeks", "Every 10 days". */
@@ -52,3 +61,10 @@ export const STATUS_LABEL: Partial<Record<RuleStatus, ParseKeys>> = {
 
 /** The reminder choices the form offers: none, the day itself, or this many days before. */
 export const REMIND_CHOICES: ReadonlyArray<number | null> = [null, 0, 1, 2, 3, 7];
+
+/**
+ * A move's own colour, for its tile and a planned move's hatch (device feedback 2026-12-12): the
+ * palette's steel blue, so a move reads apart from spending and money in. It is one of the category
+ * colours, so contrast-check's worst case covers it.
+ */
+export const MOVE_TINT = '#5585A5';

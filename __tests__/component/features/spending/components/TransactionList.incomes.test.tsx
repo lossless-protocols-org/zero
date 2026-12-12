@@ -14,9 +14,15 @@ import {renderInApp} from '../../../../harness/render';
 
 jest.mock('react-i18next', () => require('../../../../harness/mocks/reactI18next'));
 // The swipe gesture is not what this suite is about: an expense row draws its card alone.
-jest.mock('../../../../../src/ui/atoms/SwipeableRow', () => ({
-  SwipeableRow: ({children}: {children: React.ReactNode}) => children,
-}));
+// A tap on a row reaches the swipe row's onPress, as it does on a device (money in swipes too, B6).
+jest.mock('../../../../../src/ui/atoms/SwipeableRow', () => {
+  const {Pressable} = require('react-native');
+  return {
+    SwipeableRow: ({children, onPress}: {children: React.ReactNode; onPress?: () => void}) => (
+      <Pressable onPress={onPress}>{children}</Pressable>
+    ),
+  };
+});
 const mockOpenIncome = jest.fn().mockResolvedValue(undefined);
 jest.mock('../../../../../src/ui/hooks/useOpenEntry', () => ({
   useOpenEntry: () => ({openExpense: jest.fn(), openIncome: mockOpenIncome, showsRepeat: false}),
@@ -56,6 +62,7 @@ beforeEach(() => {
     'money.inAmount': '+{{amount}}',
     'refund.back': '{{amount}} back',
     'home.dayIn': 'in {{amount}}',
+    'home.dayA11y': '{{day}}, spent {{spent}}, money in {{received}}',
   });
 });
 afterEach(() => setMockTranslations({}));
@@ -76,6 +83,19 @@ it('draws money in in its day, green with a plus, and leaves the day’s spent f
   expect(screen.getAllByText('120')).toHaveLength(1); // Lunch's own row
   expect(screen.queryByText('50,120')).toBeNull();
   expect(screen.queryByText('49,880')).toBeNull();
+});
+
+/** H16 (design audit 2026-12): "120 · in 50,000" was read as it is drawn; it is said in words. */
+it('a day with spending and money in is said as "spent …, money in …"', async () => {
+  await renderInApp(
+    <TransactionList
+      allExpenses={[lunch]}
+      incomes={[income('in1', '2026-11-03', 50_000, 'November pay')]}
+      targetMonth="2026-11"
+    />,
+  );
+  const header = screen.getByRole('header', {name: /spent 120, money in 50,000$/});
+  expect(header.props['accessibilityLabel']).toMatch(/^.+, spent 120, money in 50,000$/);
 });
 
 it('a day of money in alone shows what came in as its header', async () => {

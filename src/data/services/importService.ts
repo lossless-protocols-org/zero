@@ -247,6 +247,14 @@ export const importAllData = async (
         keepTimestamps(expense, planned);
       }),
     );
+    // D-M: a let-go settlement's handle → its expense's or money in's new id, for the debt row.
+    const flowIdBySettlement = new Map<string, string>();
+    plan.expenses.forEach((planned, index) => {
+      const made = newExpenses[index];
+      if (planned.settlementRef !== null && made) {
+        flowIdBySettlement.set(planned.settlementRef, made.id);
+      }
+    });
     const newRefunds = plan.expenses.flatMap((planned, index) => {
       // same index: newExpenses was mapped from plan.expenses above
       const parent = newExpenses[index] as Expense;
@@ -277,6 +285,12 @@ export const importAllData = async (
         keepTimestamps(income, planned);
       }),
     );
+    plan.incomes.forEach((planned, index) => {
+      const made = newIncomes[index];
+      if (planned.settlementRef !== null && made) {
+        flowIdBySettlement.set(planned.settlementRef, made.id);
+      }
+    });
 
     await yieldToUi();
     onProgress?.('debts');
@@ -289,6 +303,7 @@ export const importAllData = async (
         debt.date = planned.date;
         debt.type = planned.type;
         debt.accountId = idFor(accountIdByName, planned.accountName, 'account');
+        debt.flowId = planned.settlementRef === null ? null : (flowIdBySettlement.get(planned.settlementRef) ?? null);
         keepTimestamps(debt, planned);
       }),
     );

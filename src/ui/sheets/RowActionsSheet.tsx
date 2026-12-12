@@ -3,7 +3,7 @@ import React, {useCallback} from 'react';
 import {useTranslation} from 'react-i18next';
 import {SheetManager, SheetProps} from 'react-native-actions-sheet';
 import {useThemeColors} from '../hooks/useThemeColors';
-import {CustomBottomSheet} from '../atoms/CustomBottomSheet';
+import {CustomBottomSheet} from '../molecules/CustomBottomSheet';
 import {PrimaryText} from '../atoms/PrimaryText';
 import {Icon} from '../atoms/Icons';
 import type {IconName} from '../atoms/IconRegistry';
@@ -18,7 +18,17 @@ import {gs} from '../globalStyles';
 export const RowActionsSheet: React.FC<SheetProps<'row-actions-sheet'>> = React.memo(props => {
   const {t} = useTranslation();
   const colors = useThemeColors();
-  const {title, onEdit, onDelete, editLabel, deleteLabel, extraActions, note} = props.payload ?? {};
+  const {
+    title,
+    onEdit,
+    onDelete,
+    editLabel,
+    deleteLabel,
+    extraActions,
+    editIcon = 'pencil',
+    deleteIcon = 'trash-2',
+    deleteRemoves = true,
+  } = props.payload ?? {};
 
   const run = useCallback(
     (action?: () => void) => {
@@ -30,11 +40,19 @@ export const RowActionsSheet: React.FC<SheetProps<'row-actions-sheet'>> = React.
   );
 
   // As drawn (canvas a-rowactions, a-cat-actions): Edit, Delete, then the row's own actions;
-  // flat rows, an 18 dp icon where the action has one.
-  const options: Array<{name: string; label: string; icon?: IconName; onPress?: () => void}> = [
-    ...(onEdit ? [{name: 'edit', label: editLabel ?? t('common.edit'), icon: 'pencil' as const, onPress: onEdit}] : []),
+  // flat rows, an 18 dp icon where the action has one. R6: a Delete that removes data is `danger`.
+  const options: Array<{name: string; label: string; icon?: IconName; onPress?: () => void; danger?: boolean}> = [
+    ...(onEdit ? [{name: 'edit', label: editLabel ?? t('common.edit'), icon: editIcon, onPress: onEdit}] : []),
     ...(onDelete
-      ? [{name: 'delete', label: deleteLabel ?? t('common.delete'), icon: 'trash-2' as const, onPress: onDelete}]
+      ? [
+          {
+            name: 'delete',
+            label: deleteLabel ?? t('common.delete'),
+            icon: deleteIcon,
+            onPress: onDelete,
+            danger: deleteRemoves,
+          },
+        ]
       : []),
     ...(extraActions ?? []),
   ];
@@ -59,23 +77,24 @@ export const RowActionsSheet: React.FC<SheetProps<'row-actions-sheet'>> = React.
             accessibilityRole="button"
             accessibilityLabel={option.label}
             style={[gs.rowCenter, gs.gap12, styles.option]}>
-            {option.icon ? <Icon name={option.icon} size={18} color={colors.primaryText} /> : null}
-            <PrimaryText size={14} weight="medium" style={gs.flex1}>
+            {option.icon ? (
+              <Icon name={option.icon} size={18} color={option.danger ? colors.danger : colors.primaryText} />
+            ) : null}
+            <PrimaryText
+              token="body"
+              weight="medium"
+              color={option.danger ? colors.danger : colors.primaryText}
+              style={gs.flex1}>
               {option.label}
             </PrimaryText>
           </TouchableOpacity>
         ))}
-        {note ? (
-          <PrimaryText size={11} color={colors.secondaryText} style={styles.note}>
-            {note}
-          </PrimaryText>
-        ) : null}
       </View>
     </CustomBottomSheet>
   );
 });
 
 const styles = StyleSheet.create({
-  option: {minHeight: 52},
-  note: {marginTop: 6, marginHorizontal: 3, lineHeight: 15},
+  // N82: the shared Row height (Row.regular).
+  option: {minHeight: 56},
 });

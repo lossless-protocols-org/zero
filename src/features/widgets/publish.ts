@@ -145,6 +145,7 @@ const computeSnapshot = async (now: Date): Promise<WidgetSnapshot> => {
       addExpense: t('widget.addExpense'),
       addIncome: t('widget.addIncome'),
       hidden: t('widget.hidden'),
+      hiddenSummary: t('widget.summaryHidden', {month: '%@'}),
       left: amount => t('widget.left', {amount}),
       over: amount => t('widget.over', {amount}),
       incomeLine: (received, kept, keptText) =>
@@ -201,6 +202,16 @@ export const startWidgetPublisher = (): (() => void) => {
   }
   let timer: ReturnType<typeof setTimeout> | null = null;
   let started = false;
+  // Out of the foreground, timers do not run: a publish left on one waits for the app to come back, and the
+  // widget keeps counting a delete the undo strip committed on the way out (A-482). Then it goes at once.
+  let away = false;
+  const publishNow = (): void => {
+    if (timer) {
+      clearTimeout(timer);
+      timer = null;
+    }
+    void publishWidgetSnapshot();
+  };
   // Entries made outside the app (iOS) are saved first; their writes then
   // schedule a publish through the table watch like any other change, and the
   // focused screen reads them like any other write (useFreshWhileFocused).
@@ -210,6 +221,10 @@ export const startWidgetPublisher = (): (() => void) => {
   const schedule = (): void => {
     if (!started) {
       return; // the first publish is the start-up one, below
+    }
+    if (away) {
+      publishNow();
+      return;
     }
     if (timer) {
       clearTimeout(timer);
@@ -235,8 +250,11 @@ export const startWidgetPublisher = (): (() => void) => {
   // A rule paused, skipped or edited changes the bills still due, so the widget's "left" (WID-1).
   const rules = observeTables(['recurring_rules']).subscribe(afterFirst());
   const appState = AppState.addEventListener('change', state => {
+    away = state !== 'active';
     if (state === 'active' && started) {
       catchUp();
+    } else if (away && timer) {
+      publishNow();
     }
   });
   const onLanguage = (): void => schedule();

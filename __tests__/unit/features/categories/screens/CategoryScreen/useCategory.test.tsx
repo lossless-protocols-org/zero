@@ -12,6 +12,7 @@ import {fetchCategories} from '../../../../../../src/store/slices/categoryDataSl
 import {defaultIncomeCategoryId} from '../../../../../../src/data/database/defaultIncomeCategory';
 import {useCategory} from '../../../../../../src/features/categories/screens/CategoryScreen/useCategory';
 import * as services from '../../../../../harness/services';
+import * as categoryService from '../../../../../../src/data/services/categoryService';
 import {seedIncomeCategory} from '../../../../../harness/incomeCategories';
 import {answerNextDialog, dialogsSaid, resetDialogs} from '../../../../../harness/mocks/dialogs';
 import {resetEntitlement, setEntitlement} from '../../../../../harness/mocks/entitlement';
@@ -59,7 +60,21 @@ it('with Pro, lists both, and one of them may go', async () => {
   expect(result.current.incomeCategories.map(c => c.id)).toEqual([primary, 'freelance']);
   answerNextDialog(true);
   await act(() => result.current.handleDelete('freelance'));
-  await waitFor(async () => expect(await active('freelance')).toBe(false));
+  // Unused, so deleted for good (C20), not archived.
+  await waitFor(async () => expect(await services.getCategoryById('freelance')).toBeNull());
+});
+
+it('with Pro, explains why the only income category cannot be removed, before asking anything', async () => {
+  await act(async () => setEntitlement({state: 'lifetime'}));
+  await services.softDeleteCategoryById('freelance');
+  await store.dispatch(fetchCategories());
+  await services.createIncome(userId, {categoryId: primary, amount: 900, date: '2026-11-04', note: ''});
+  const {result} = await renderHookInApp(() => useCategory());
+  expect(result.current.incomeCategories.map(c => c.id)).toEqual([primary]);
+  await act(() => result.current.handleDelete(primary));
+  await act(() => result.current.handleArchive(primary));
+  expect(dialogsSaid()).toEqual(['info: categories.lastIncomeCategory', 'info: categories.lastIncomeCategory']);
+  expect(await active(primary)).toBe(true);
 });
 
 describe('deleting a category that entries use asks where they should go (canvas a-cat-actions)', () => {
@@ -103,13 +118,26 @@ describe('deleting a category that entries use asks where they should go (canvas
     expect(await active(food)).toBe(true);
   });
 
-  it('an unused category is only confirmed and archived: nothing to move', async () => {
+  it('an unused category is only confirmed and deleted for good: nothing to move', async () => {
     const {result} = await renderHookInApp(() => useCategory());
     answerNextDialog(true);
     await act(() => result.current.handleDelete(food));
     expect(mergeSheet()).toBeUndefined();
     expect(dialogsSaid()).toEqual(['warning: category.deleteUnusedConfirm']);
-    await waitFor(async () => expect(await active(food)).toBe(false));
+    await waitFor(async () => expect(await services.getCategoryById(food)).toBeNull());
+  });
+
+  // Phase 4 review: an entry made for it while "Delete?" was up (a widget entry saved, say) made the
+  // delete refuse it ('inUse'), and that read as "couldn't save". It now asks where its entries go.
+  it('a category that gains an entry while Delete is asked offers merge or Archive, not a failure', async () => {
+    const {result} = await renderHookInApp(() => useCategory());
+    jest.spyOn(categoryService, 'countCategoryUses').mockResolvedValueOnce(0); // unused when Delete was asked
+    await services.createExpense(userId, 'Lunch', 120, '', food, '2026-11-02'); // then an entry lands
+    answerNextDialog(true);
+    await act(() => result.current.handleDelete(food));
+    expect(dialogsSaid()).toEqual(['warning: category.deleteUnusedConfirm']);
+    expect(mergeSheet()?.uses).toBe(1);
+    expect(await active(food)).toBe(true);
   });
 });
 
@@ -223,20 +251,30 @@ describe('archive and bring back (M14b)', () => {
   it('owner: an unused category removed with Delete is not listed under Archived', async () => {
     const {result} = await renderHookInApp(() => useCategory());
     answerNextDialog(true);
-    await act(() => result.current.handleDelete(food)); // unused: confirmed and soft-archived
-    await waitFor(async () => expect(await active(food)).toBe(false));
+    await act(() => result.current.handleDelete(food)); // unused: confirmed and deleted for good (C20)
+    await waitFor(async () => expect(await services.getCategoryById(food)).toBeNull());
     await act(() => store.dispatch(fetchCategories()));
     await act(() => new Promise<void>(resolve => setTimeout(resolve, 20)));
     expect(result.current.archivedCategories).toEqual([]);
   });
 
-  it('owner: an archived category drops off the list when its last entry goes', async () => {
+  it('C20: an archived category stays listed when its last entry goes, to be brought back', async () => {
     const lunch = await services.createExpense(userId, 'Lunch', 120, '', food, '2026-11-02');
     await services.softDeleteCategoryById(food);
     await store.dispatch(fetchCategories());
     const {result} = await renderHookInApp(() => useCategory());
     await waitFor(() => expect(ids(result.current.archivedCategories)).toEqual([food]));
     await act(() => services.deleteExpenseById(lunch));
-    await waitFor(() => expect(result.current.archivedCategories).toEqual([]));
+    await act(() => new Promise<void>(resolve => setTimeout(resolve, 20)));
+    expect(ids(result.current.archivedCategories)).toEqual([food]);
+  });
+
+  it('lists an unused archived category under Archived so it can be brought back', async () => {
+    const {result} = await renderHookInApp(() => useCategory());
+    answerNextDialog(true);
+    await act(() => result.current.handleArchive(food)); // nothing names Food
+    await act(() => store.dispatch(fetchCategories())); // what the session follower does
+    await waitFor(() => expect(ids(result.current.archivedCategories)).toEqual([food]));
+    expect(dialogsSaid()).toEqual(['warning: categories.archiveConfirm']);
   });
 });

@@ -1,5 +1,7 @@
 import type {CheckpointKind} from './types';
-import {positionLineOf, type AccountType} from './accounts';
+import {positionLineOf, type AccountSide, type AccountType} from './accounts';
+import {shiftIsoDay} from './dates';
+import {epochFromIsoDate} from './isoEpoch';
 
 /**
  * Positions (ZERO_SYSTEM_DESIGN.md §2.1, R8, R15, R16): what an account
@@ -14,7 +16,11 @@ import {positionLineOf, type AccountType} from './accounts';
  * means from the beginning.
  *
  * The balance rule (ZERO_THESIS.md Rule 3), one sentence each:
- * - A checkpoint is a count: the balance at the END of its day, as the user read it.
+ * - A checkpoint is a count: the balance at the moment it was made, as the user read it.
+ *   A row dated on its day counts after it only when both were made on that
+ *   day (device-local date of `createdAt`) and the row later (ruling A1, fix
+ *   run F1); every other row dated on or before its day is inside the count,
+ *   so a check made on another day (back-dated) is the balance at the END of its day.
  * - The anchor is the last checkpoint on or before the day asked for
  *   (same day: the one made last stands). Without one, the Opening amount.
  * - The Opening amount is dated at the start: in every balance on every day,
@@ -29,8 +35,9 @@ export interface Opening {
 
 /**
  * The Opening amount from a starting count (thesis Rule 3): the counted
- * balance less what the account's entries had already done by the end of
- * the count's day. With no day the count is at the start and is the amount.
+ * balance at the end of its day (`endOfDayUnits`) less what the account's
+ * entries had already done by the end of the count's day. With no day the
+ * count is at the start and is the amount.
  */
 export const openingAtStart = (countUnits: number, entriesUpToCountDay: number): number =>
   countUnits - entriesUpToCountDay;
@@ -42,8 +49,77 @@ export interface CheckpointPoint {
   balanceUnits: number;
   /** Epoch ms; orders two checkpoints of one day (the later one is the anchor). */
   createdAt: number;
+  /**
+   * Epoch ms it was made, for ruling A1, when that is not `createdAt`: the
+   * account form's starting count sorts first of its day but was made with
+   * the account. Absent: `createdAt`.
+   */
+  madeAt?: number;
   kind: CheckpointKind;
+  /**
+   * Net money (units) of the rows dated on its day that count after it
+   * (`countsAfterCheck`), as the reader found them; absent means none. Set
+   * by whoever reads the rows (netWorthService), so the rules below stay pure.
+   */
+  afterUnits?: number;
 }
+
+/** Epoch ms of the start of a day ('YYYY-MM-DD') on the device's clock. */
+export const startOfLocalDay = (day: string): number => {
+  const [year, month, date] = day.split('-').map(Number);
+  // A day is 'YYYY-MM-DD', so all three parts are there.
+  return new Date(year as number, (month as number) - 1, date as number).getTime();
+};
+
+/**
+ * A `createdAt` stamped from the row's own date (read as UTC) by the v5
+ * upgrade or a restore of a backup without it: not a time the row was made,
+ * so under ruling A1 such a row or check is never "made after" anything.
+ */
+export const isLegacyStamp = (date: string, createdAt: number): boolean => createdAt === epochFromIsoDate(date);
+
+/**
+ * Ruling A1: the `createdAt` window, both ends open, in which a row dated on
+ * the check's day was made after it on that day; null when the check was not
+ * made on its own day (back-dated, legacy-stamped, or a starting count dated
+ * before the account was made), which leaves it the balance at the end of its day. A row dated on the day
+ * and made in the window counts after the check; every other row on or
+ * before its day is inside it. The one definition: the SQL takes these
+ * bounds as arguments, and `countsAfterCheck` reads them.
+ */
+export const madeAfterWindow = (
+  check: Pick<CheckpointPoint, 'date' | 'createdAt' | 'madeAt'>,
+): {day: string; from: number; to: number} | null => {
+  const made = check.madeAt ?? check.createdAt;
+  const start = startOfLocalDay(check.date);
+  const end = startOfLocalDay(shiftIsoDay(check.date, 1));
+  return made >= start && made < end && !isLegacyStamp(check.date, made)
+    ? {day: check.date, from: made, to: end}
+    : null;
+};
+
+/**
+ * Ruling A1 for one row ('YYYY-MM-DD…' date, epoch-ms `createdAt`): does it count after the check?
+ * The app reads it through isInsideCount; exported as the oracle the SQL twin is proved against.
+ * @internal
+ */
+export const countsAfterCheck = (
+  check: Pick<CheckpointPoint, 'date' | 'createdAt' | 'madeAt'>,
+  row: {date: string; createdAt: number},
+): boolean => {
+  const window = madeAfterWindow(check);
+  return (
+    window !== null &&
+    row.date.slice(0, 10) === window.day &&
+    row.createdAt > window.from &&
+    row.createdAt < window.to &&
+    !isLegacyStamp(row.date, row.createdAt)
+  );
+};
+
+/** A checkpoint's balance at the end of its day: the count plus the rows of its day made after it. */
+export const endOfDayUnits = (checkpoint: CheckpointPoint): number =>
+  checkpoint.balanceUnits + (checkpoint.afterUnits ?? 0);
 
 /** The id of an account's starting count among its counts (as of a day); no checkpoint row has it. */
 export const startingCountId = (accountId: string): string => `start:${accountId}`;
@@ -83,6 +159,25 @@ export const anchorOn = (ordered: readonly CheckpointPoint[], asOf: string): Che
 };
 
 /**
+ * Whether a count holds a row (ruling A1), so the balance at the end of
+ * `asOf` does not show it: the anchor for `asOf` is dated after the row's
+ * day, or on it with the row not counting after it. The "After this" line
+ * of Move money asks this before it adds a move to today's balance (F114).
+ */
+export const isInsideCount = (
+  ordered: readonly CheckpointPoint[],
+  row: {date: string; createdAt: number},
+  asOf: string,
+): boolean => {
+  const anchor = anchorOn(ordered, asOf);
+  const day = row.date.slice(0, 10);
+  if (!anchor || anchor.date < day) {
+    return false;
+  }
+  return anchor.date > day || !countsAfterCheck(anchor, row);
+};
+
+/**
  * The Opening amount if a range `(after, …]` holds it: only a range from the
  * start does, because the amount is dated at the start. An anchor has
  * already taken it in.
@@ -106,7 +201,7 @@ export const balanceOn = (
 ): number => {
   const anchor = anchorOn(ordered, asOf);
   const after = anchor?.date ?? null;
-  return (anchor?.balanceUnits ?? 0) + openingBetween(opening, after) + flows(after, asOf);
+  return (anchor ? endOfDayUnits(anchor) : 0) + openingBetween(opening, after) + flows(after, asOf);
 };
 
 /**
@@ -129,8 +224,10 @@ export const effectiveGap = (
   }
   const previous = index > 0 ? ordered[index - 1] : undefined;
   const after = previous?.date ?? null;
-  const without = (previous?.balanceUnits ?? 0) + openingBetween(opening, after) + flows(after, checkpoint.date);
-  return checkpoint.balanceUnits - without;
+  // Both at the end of the check's day: the rows of its day made after it (A1) are on both sides.
+  const without =
+    (previous ? endOfDayUnits(previous) : 0) + openingBetween(opening, after) + flows(after, checkpoint.date);
+  return endOfDayUnits(checkpoint) - without;
 };
 
 /** One account's movement over `(after, upTo]`, split by cause. `end − start = flows + revaluations + adjustments`. */
@@ -146,6 +243,14 @@ export interface AccountMovement {
   /** Gross Unexplained (thesis S6): the same gaps added without regard to direction. */
   grossAdjustments: number;
 }
+
+/**
+ * Whether a period's Value change and Check gap say nothing (D-D; H11, P5-H2,
+ * P5-R1): all three figures zero. Gross counts, since gaps that cancel out
+ * (+300, −300) net to 0 but are two real gaps.
+ */
+export const gapsAreNil = (gaps: Pick<AccountMovement, 'revaluations' | 'adjustments' | 'grossAdjustments'>): boolean =>
+  gaps.revaluations === 0 && gaps.adjustments === 0 && gaps.grossAdjustments === 0;
 
 /** The gaps of the standing counts dated in `(after, upTo]` (`after` null: since the start), split by kind. */
 export const gapsOf = (
@@ -246,6 +351,30 @@ export const partsOf = (balances: Iterable<number>): Parts => {
 };
 
 /**
+ * Parts as they are shown: each rounded to the currency's decimals, and adding
+ * up to their sum as it is shown (FMT-005, the F89 class: Held read ¥220,876
+ * over "Above zero ¥220,877 · below zero ¥0"). Rounding is half away from zero,
+ * as the formatter's. When the rounded parts miss the rounded sum by a step,
+ * the part that lands closer to its own exact value takes it; a part that
+ * rounds to nothing stays nothing, so it is said as none. `parts` in units.
+ */
+export const shownParts = (parts: Parts, decimals: number): Parts => {
+  const step = 10 ** Math.max(0, 4 - decimals);
+  const round = (units: number): number => Math.sign(units) * Math.round(Math.abs(units) / step) * step + 0;
+  const above = round(parts.above);
+  const below = round(parts.below);
+  const diff = round(parts.above + parts.below) - (above + below);
+  if (diff === 0) {
+    return {above, below};
+  }
+  const aboveMovable = above !== 0 && above + diff >= 0;
+  const belowMovable = below !== 0 && below + diff <= 0;
+  const moveAbove =
+    aboveMovable && (!belowMovable || Math.abs(above + diff - parts.above) <= Math.abs(below + diff - parts.below));
+  return moveAbove ? {above: above + diff, below} : belowMovable ? {above, below: below + diff} : {above, below};
+};
+
+/**
  * Why net worth changed over a period (thesis Result 4, R16): the change on
  * one side; In − Out + Value change + Unexplained on the other. There is no
  * Opening term and no other term. `holds` is exact equality in units;
@@ -277,4 +406,46 @@ export const articulationOf = (parts: {
   const kept = parts.received - parts.spent;
   const explained = kept + parts.revaluations + parts.adjustments;
   return {...parts, kept, explained, holds: explained === parts.netWorthChange};
+};
+
+/** Held and Owed as Net worth shows them (ruling D-B), in units. */
+export interface HeldAndOwed {
+  /** The sum of the held accounts, and its two parts (NEW-2, thesis S5). */
+  held: number;
+  heldParts: Parts;
+  /** What you owe, net, with the sign turned: above zero you owe; below zero you are owed more. */
+  owed: number;
+  /** The owed-side balances' parts as they stand: `below` is what you owe, `above` what is owed to you. */
+  owedParts: Parts;
+  /** Every balance's two parts. */
+  everything: Parts;
+  /** Held − Owed. */
+  netWorth: number;
+}
+
+/**
+ * Held − Owed = Net worth (ruling D-B), from every account's balance with
+ * its side and each person's (people are owed-side; above zero they owe
+ * you). The one reading of Money's Held/Owed bar and Net worth's lines, so
+ * the two can never disagree (P5-J2).
+ */
+export const heldAndOwedOf = (
+  accounts: ReadonlyArray<{side: AccountSide; units: number}>,
+  peopleUnits: readonly number[],
+): HeldAndOwed => {
+  const heldSet = accounts.filter(account => account.side === 'held').map(account => account.units);
+  const owedSet = [
+    ...accounts.filter(account => account.side === 'owed').map(account => account.units),
+    ...peopleUnits,
+  ];
+  const held = heldSet.reduce((sum, units) => sum + units, 0);
+  const owed = -owedSet.reduce((sum, units) => sum + units, 0);
+  return {
+    held,
+    heldParts: partsOf(heldSet),
+    owed,
+    owedParts: partsOf(owedSet),
+    everything: partsOf([...heldSet, ...owedSet]),
+    netWorth: held - owed,
+  };
 };

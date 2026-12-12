@@ -153,7 +153,8 @@ describe('CAT delete', () => {
     answerNextDialog(true);
     await act(() => result.current.handleDelete(spare));
     expect(dialogsSaid()).toEqual(['warning: category.deleteUnusedConfirm']);
-    expect((await getCategoryById(spare))?.categoryStatus).toBe(false);
+    // Deleted for good, not archived (owner C20, manual-2026-12 F72): it never shows under Archived.
+    expect(await getCategoryById(spare)).toBeNull();
   });
 
   it('CAT-DEL2 a category used only by a budget asks where it should go (it is in use)', async () => {
@@ -340,6 +341,7 @@ describe('WID the widget against Home', () => {
     over: (a: string) => `${a} over`,
     incomeLine: (r: string, _k: number, k: string) => `Received ${r} · Kept ${k}`,
     summary: (m: string, s: string, t: string) => `${m} ${s} ${t}`,
+    hiddenSummary: '%@ spending hidden',
     templates: {left: '', over: '', back: '', received: '', overReceived: '', summary: ''},
   };
   const figures = {

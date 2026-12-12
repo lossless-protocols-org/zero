@@ -29,6 +29,7 @@ import {createCategory} from '../../src/data/services/categoryService';
 import {createExpense} from '../../src/data/services/expenseService';
 import {createRefund} from '../../src/data/services/refundService';
 import {createIncome} from '../../src/data/services/incomeService';
+import {settlePerson} from '../../src/data/services/settleService';
 import {createDebtor} from '../../src/data/services/debtorService';
 import {createDebt} from '../../src/data/services/debtService';
 import {upsertBudget} from '../../src/data/services/budgetService';
@@ -65,7 +66,7 @@ const ROWS_IN_BACKUP: Record<string, (data: ExportData) => unknown[] | undefined
 type Raw = Record<string, unknown>;
 
 /** A column that points at another table's row. A restore mints every id afresh, so these are compared by what they point at. */
-const REFERENCES: Record<string, string> = {
+const REFERENCES: Record<string, string | readonly string[]> = {
   user_id: 'users',
   category_id: 'categories',
   account_id: 'accounts',
@@ -74,6 +75,8 @@ const REFERENCES: Record<string, string> = {
   expense_id: 'expenses',
   debtor_id: 'debtors',
   recurring_id: 'recurring_rules',
+  // D-M: a let-go settlement's expense or money in.
+  flow_id: ['expenses', 'incomes'],
 };
 
 /**
@@ -128,7 +131,10 @@ const describeRows = (rows: Record<string, Raw[]>): Record<string, string[]> => 
       columnsOf(table)
         .filter(c => c in REFERENCES && !(c in (NOT_CARRIED[table] ?? {})))
         .map(c => {
-          const target = byId.get(`${REFERENCES[c] ?? ''}:${String(row[c])}`);
+          const target = [REFERENCES[c] ?? []]
+            .flat()
+            .map(referenced => byId.get(`${referenced}:${String(row[c])}`))
+            .find(found => found !== undefined);
           // '' is "no row" (a monthly budget has no category); a dangling id would show as the id itself.
           return [c, target ? own(target.table, target.row) : row[c]];
         }),
@@ -188,6 +194,16 @@ describe('every table is in every data path', () => {
     });
     const debtor = await createDebtor('Rohit', userId, 'user', 'Person', '#555555');
     await createDebt(userId, 1800, 'Movie tickets', debtor, '2026-11-03T20:00:00', 'Lend');
+    // D-M: a let-go settlement, whose debt row names its expense (flow_id).
+    await settlePerson(userId, {
+      debtorId: debtor,
+      amount: 800,
+      date: '2026-11-04T10:00:00',
+      way: 'letGo',
+      categoryId: food,
+      description: 'Settled up',
+      title: 'Rohit',
+    });
     await upsertBudget(userId, 45_000, {kind: 'recurring', start: '2026-11'});
     await upsertBudget(userId, 5000, {kind: 'month', yearMonth: '2026-11'}, {budgetType: 'category', categoryId: food});
     // A second account, and one expense on it: the row a free screen will one day not show.

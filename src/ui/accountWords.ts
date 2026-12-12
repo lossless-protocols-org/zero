@@ -1,33 +1,56 @@
 import type {ParseKeys, TFunction} from 'i18next';
 import {
-  builtInKindOf,
   cleanAccountKind,
   headingPresetOf,
   type AccountClass,
   type AccountSide,
   type AccountType,
-  type BuiltInKind,
   type HeadingPreset,
 } from '../domain/accounts';
+import type {ThemeColors} from './context/ThemeContext';
 
 /**
- * The words the held-and-owed model shows (approved A2/A3): one word per
- * class, used as the section headings on the Money and Debts tabs and as the
- * choice on the account form. Shared by every feature that lists accounts.
+ * The one tone rule for a signed figure (X20): `owed` below zero, `positive` above,
+ * and no tone (undefined: the caller's neutral ink) at zero, including −0.
  */
-export const CLASS_LABEL: Record<AccountClass, ParseKeys> = {
-  spend: 'accounts.classSpend',
-  save: 'accounts.classSave',
-  card: 'accounts.classCard',
-  loan: 'accounts.classLoan',
-};
+export const toneOf = (value: number, colors: Pick<ThemeColors, 'owed' | 'positive'>): string | undefined =>
+  value < 0 ? colors.owed : value > 0 ? colors.positive : undefined;
 
-/** What each class means, in a line, under the choice on the form. */
-export const CLASS_MEANING: Record<AccountClass, ParseKeys> = {
-  spend: 'accounts.meansSpend',
-  save: 'accounts.meansSave',
-  card: 'accounts.meansCard',
-  loan: 'accounts.meansLoan',
+/**
+ * U+2060 WORD JOINER: between a sign and its figure, so a line never breaks
+ * between them ("−" then "₹" may break by Unicode line breaking; F91, F117).
+ * Draws nothing and is not read aloud.
+ */
+const SIGN_JOINER = '\u2060';
+
+/**
+ * The sign a figure is shown with, chosen after rounding (B15, F89): an
+ * amount that prints as zero in its currency (−0.40 yen is "¥0") has none.
+ */
+const signOf = (format: (amount: number) => string, amount: number): 1 | -1 | 0 =>
+  amount === 0 || format(Math.abs(amount)) === format(0) ? 0 : amount < 0 ? -1 : 1;
+
+const balanceText = (format: (amount: number) => string, amount: number, joiner: string): string =>
+  signOf(format, amount) < 0 ? `−${joiner}${format(-amount)}` : format(Math.abs(amount));
+
+/** A balance as read on screen: below zero with a minus sign, else as it is. `format` formats a non-negative amount. */
+export const formatBalance = (format: (amount: number) => string, amount: number): string =>
+  balanceText(format, amount, SIGN_JOINER);
+
+/**
+ * `formatBalance` for text that leaves the app (the PDF; contracts/report-doc.json):
+ * no word joiner, which a reader outside the app has no use for.
+ */
+export const formatBalancePlain = (format: (amount: number) => string, amount: number): string =>
+  balanceText(format, amount, '');
+
+/** An amount with its direction shown: "+₹2,400", "−₹300", "₹0". `format` formats a non-negative amount. */
+export const signedAmount = (format: (amount: number) => string, amount: number): string => {
+  const sign = signOf(format, amount);
+  if (sign === 0) {
+    return format(0);
+  }
+  return `${sign > 0 ? '+' : '−'}${SIGN_JOINER}${format(Math.abs(amount))}`;
 };
 
 /** The icon a class is drawn with where no account's own icon applies. */
@@ -37,30 +60,6 @@ export const CLASS_ICON: Record<AccountClass, string> = {
   card: 'credit-card',
   loan: 'hand-coins',
 };
-
-const BUILT_IN_KIND_LABEL: Record<BuiltInKind, ParseKeys> = {
-  cash: 'accounts.typeCash',
-  bank: 'accounts.typeBank',
-  wallet: 'accounts.typeWallet',
-  credit: 'accounts.kindCredit',
-};
-
-/**
- * The label an account's kind is shown under: the user's own word, else the
- * one its stored type stands for, else none (''). Display only.
- */
-export const kindLabelOf = (account: {type: AccountType; kind: string}, t: TFunction): string => {
-  const own = cleanAccountKind(account.kind);
-  if (own) {
-    return own;
-  }
-  const builtIn = builtInKindOf(account.type);
-  return builtIn ? t(BUILT_IN_KIND_LABEL[builtIn]) : '';
-};
-
-/** A balance as read: below zero with a minus sign, else as it is. `format` formats a non-negative amount. */
-export const formatBalance = (format: (amount: number) => string, amount: number): string =>
-  amount < 0 ? `−${format(-amount)}` : format(amount);
 
 const HEADING_PRESET_LABEL: Record<HeadingPreset, ParseKeys> = {
   bank: 'accounts.typeBank',

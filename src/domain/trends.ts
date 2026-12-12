@@ -46,7 +46,11 @@ export const averageOf = (values: readonly number[]): number =>
     ? 0
     : fromMoneyUnits(Math.round(values.reduce((total, value) => total + toMoneyUnits(value), 0) / values.length));
 
-/** How one figure stands against another. `percent` is null when there is nothing to compare against. */
+/**
+ * How one figure stands against another. `percent` is null when there is nothing to compare against.
+ * Since T1 the screen shows no change column; the month's facts below still use it.
+ * @internal test
+ */
 export interface Change {
   /** value − against, exact. */
   amount: number;
@@ -54,6 +58,7 @@ export interface Change {
   percent: number | null;
 }
 
+/** @internal test */
 export const changeOf = (value: number, against: number): Change => ({
   amount: fromMoneyUnits(toMoneyUnits(value) - toMoneyUnits(against)),
   percent: against > 0 ? Math.round(((value - against) / against) * 100) : null,
@@ -62,6 +67,15 @@ export const changeOf = (value: number, against: number): Change => ({
 /** One category's spending in each month, in the months' order (0 where it has none). */
 export const categorySeries = (points: readonly TrendPoint[], categoryId: string): number[] =>
   points.map(point => point.byCategory[categoryId] ?? 0);
+
+/**
+ * One category's spending over `points`, exact to the money unit (T1): what
+ * the Trends category rows and the PDF show for the stretch. It is the sum of
+ * that category's bars in the chart, so it is a figure of the record (thesis
+ * S3). Refunds lower it; a stretch of refunds alone is below zero.
+ */
+export const rangeTotal = (points: readonly TrendPoint[], categoryId: string): number =>
+  fromMoneyUnits(categorySeries(points, categoryId).reduce((total, amount) => total + toMoneyUnits(amount), 0));
 
 /** Whether anything was entered in a month: a stretch before the user started is not "0 on average". */
 export const isActiveMonth = (point: TrendPoint): boolean => point.count > 0 || point.received > 0 || point.spent !== 0;
@@ -154,7 +168,11 @@ export type Insight =
       months: number;
     }
   | {kind: 'biggestCategory'; categoryId: string; percent: number; spent: number}
-  | {kind: 'highestOfMonths' | 'lowestOfMonths'; months: number; spent: number}
+  /**
+   * The highest or lowest of `months` months: this one and the active months before it, the
+   * oldest of which is `since` (its key, 'YYYY-MM'). The screen names the stretch by `since` (T4).
+   */
+  | {kind: 'highestOfMonths' | 'lowestOfMonths'; months: number; since: string; spent: number}
   | {kind: 'keptShare'; percent: number; kept: number; received: number}
   | {kind: 'spentMoreThanReceived'; over: number; received: number};
 
@@ -232,10 +250,12 @@ export const insightsOf = (month: TrendPoint, history: readonly TrendPoint[]): I
       });
     }
 
+    // At least MIN_HISTORY active months, so there is a first one; the month itself is the fallback.
+    const since = active[0]?.key ?? month.key;
     if (month.spent > 0 && active.every(point => point.spent < month.spent)) {
-      insights.push({kind: 'highestOfMonths', months: months + 1, spent: month.spent});
+      insights.push({kind: 'highestOfMonths', months: months + 1, since, spent: month.spent});
     } else if (month.count > 0 && active.every(point => point.spent > month.spent)) {
-      insights.push({kind: 'lowestOfMonths', months: months + 1, spent: month.spent});
+      insights.push({kind: 'lowestOfMonths', months: months + 1, since, spent: month.spent});
     }
   }
 

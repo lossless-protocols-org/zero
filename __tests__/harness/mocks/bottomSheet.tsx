@@ -3,7 +3,7 @@
  * and its children, drawn in place, with its close button. The real one is a
  * native sheet that jest cannot open.
  *
- *   jest.mock('<…>/src/ui/atoms/CustomBottomSheet', () => require('<…>/harness/mocks/bottomSheet'));
+ *   jest.mock('<…>/src/ui/molecules/CustomBottomSheet', () => require('<…>/harness/mocks/bottomSheet'));
  */
 import React from 'react';
 import {Text, TouchableOpacity, View} from 'react-native';

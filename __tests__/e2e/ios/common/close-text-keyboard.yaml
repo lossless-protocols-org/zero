@@ -1,0 +1,17 @@
+# Close the iOS text keyboard with its return key, then absorb the stray refocus.
+# Under Maestro on the simulator, after Return closes the keyboard the next tap anywhere
+# re-focuses the field and is lost (a heading chip stays unpicked, Update does not save); a second
+# Return then sticks. Seen before after Done on Balance (references/qa/fix-round-2026-11-29/
+# F-ios-bugs.md, IOS-5, open item 0): driver or real iOS, not yet told apart by hand. hideKeyboard,
+# which did not trigger it, no longer closes these forms' keyboards (2026-12). This tap on the AppBar title takes that stray refocus,
+# so the flow's own next tap does what it says. Drop this file if a hand check shows an app fault and it is fixed.
+appId: com.anotherwhy.zero
+---
+- runFlow: return-key.yaml
+- tapOn:
+    point: '201,90' # the AppBar title: does nothing on its own
+- runFlow:
+    when:
+      visible: 'Dictate'
+    commands:
+      - runFlow: return-key.yaml

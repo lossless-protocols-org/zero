@@ -1,10 +1,10 @@
-import React, {useCallback, useMemo, useState} from 'react';
-import {View} from 'react-native';
+import React, {useCallback, useEffect, useMemo, useState} from 'react';
 import {useTranslation} from 'react-i18next';
 import {useRoute, type RouteProp} from '@react-navigation/native';
 import {PrimaryView} from '../../../../ui/atoms/PrimaryView';
 import {FormScroll} from '../../../../ui/atoms/FormScroll';
-import {AppHeader} from '../../../../ui/atoms/AppHeader';
+import {AppBar} from '../../../../ui/molecules/AppBar';
+import {ItemContext} from '../../../../ui/molecules/ItemContext';
 import {PrimaryText} from '../../../../ui/atoms/PrimaryText';
 import {PrimaryButton} from '../../../../ui/atoms/PrimaryButton';
 import {AmountInput} from '../../../../ui/atoms/AmountInput';
@@ -14,6 +14,11 @@ import {useThemeColors} from '../../../../ui/hooks/useThemeColors';
 import {useDialog} from '../../../../ui/context/DialogContext';
 import {useAppSelector} from '../../../../store/hooks';
 import {selectCurrencyCode} from '../../../../store/slices/currencyDataSlice';
+import {selectUserId} from '../../../../store/slices/userIdSlice';
+import {selectCategoryData, selectIncomeCategories} from '../../../../store/slices/categoryDataSlice';
+import {getAccounts} from '../../../../data/services/accountService';
+import {displayAccountName, displayCategoryName} from '../../../../i18n/displayNames';
+import {useFormatAmount} from '../../../../ui/hooks/useFormatAmount';
 import {createAmountSchema} from '../../../../i18n/validationSchema';
 import {confirmOccurrence, getRuleById, type RuleData} from '../../../../data/services/recurringService';
 import {occurrence} from '../../../../domain/recurrence';
@@ -32,8 +37,41 @@ const Confirm = ({rule, index}: {rule: RuleData; index: number}) => {
   const [amount, setAmount] = useState('');
   const [saving, setSaving] = useState(false);
   const schema = useMemo(() => createAmountSchema(currencyCode), [currencyCode]);
-  const valid = schema.issues(Number(amount)).length === 0;
+  const issues = schema.issues(Number(amount));
+  const valid = issues.length === 0;
+  // B21: a typed amount that Add refuses says why under the field (none before anything is typed).
+  const amountError = amount.trim() === '' ? undefined : issues[0]?.message;
   const date = formatDisplayDate(occurrence(rule, index), 'dayMonth');
+  const formatAmount = useFormatAmount();
+  const userId = useAppSelector(selectUserId);
+  const expenseCategories = useAppSelector(selectCategoryData);
+  const incomeCategories = useAppSelector(selectIncomeCategories);
+  const category =
+    expenseCategories.find(c => c.id === rule.categoryId) ?? incomeCategories.find(c => c.id === rule.categoryId);
+  // C30 (F121): a rule with no name (money in may have none) is called by its category.
+  const title = rule.title || (category ? displayCategoryName(category.name, t) : '');
+
+  // CU10: the account the entry is made on (a move: both ends), named before the amount is typed.
+  const [names, setNames] = useState<ReadonlyMap<string, string>>(new Map());
+  useEffect(() => {
+    if (!userId) {
+      return undefined;
+    }
+    let live = true;
+    getAccounts(userId)
+      .then(accounts => {
+        if (live) {
+          setNames(new Map(accounts.map(account => [account.id, displayAccountName(account.name, t)])));
+        }
+      })
+      .catch((error: unknown) => appendErrorLog(error, false));
+    return () => {
+      live = false;
+    };
+  }, [userId, t]);
+  const from = names.get(rule.accountId) ?? '';
+  const to = rule.toAccountId ? (names.get(rule.toAccountId) ?? '') : '';
+  const fromLine = !from ? '' : to ? t('recurring.fromTo', {from, to}) : t('recurring.fromAccount', {account: from});
 
   const save = useCallback(async () => {
     if (!valid || saving) {
@@ -54,12 +92,26 @@ const Confirm = ({rule, index}: {rule: RuleData; index: number}) => {
 
   return (
     <PrimaryView colors={colors}>
-      <FormScroll>
-        <View style={[gs.mb20, gs.mt20]}>
-          <AppHeader onPress={goBack} colors={colors} text={t('recurring.confirmTitle')} subtitle={rule.title} />
-        </View>
-        <PrimaryText size={14} style={gs.mb10}>
-          {t('recurring.confirmLead', {title: rule.title, date})}
+      <AppBar variant="form" title={t('recurring.confirmTitle')} leading="back" onLeading={goBack} />
+      <FormScroll
+        footer={
+          <PrimaryButton
+            onPress={() => logRejection(save())}
+            colors={colors}
+            // CU10: the verb and the amount ("Add ₹1,200"), as Add spent (D-G).
+            buttonTitle={valid ? t('transaction.addAmount', {amount: formatAmount(Number(amount))}) : t('common.add')}
+            disabled={!valid || saving}
+          />
+        }>
+        {/* P4-H8: the rule, as the form's first row, in place of the bar's subtitle. */}
+        <ItemContext
+          title={title}
+          status={fromLine || undefined}
+          dynamicIcon={category?.icon || 'refresh-cw'}
+          tint={category?.color || undefined}
+        />
+        <PrimaryText token="body" style={gs.mb10}>
+          {t('recurring.confirmLead', {title, date})}
         </PrimaryText>
         <AmountInput
           value={amount}
@@ -67,13 +119,8 @@ const Confirm = ({rule, index}: {rule: RuleData; index: number}) => {
           returnKeyType="done"
           accessibilityLabel={t('recurring.amountLabel')}
           autoFocus
+          error={amountError}
           style={gs.mb15}
-        />
-        <PrimaryButton
-          onPress={() => logRejection(save())}
-          colors={colors}
-          buttonTitle={t('common.add')}
-          disabled={!valid || saving}
         />
       </FormScroll>
     </PrimaryView>

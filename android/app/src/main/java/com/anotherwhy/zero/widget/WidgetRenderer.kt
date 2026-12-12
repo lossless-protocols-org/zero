@@ -276,7 +276,7 @@ internal object WidgetRenderer {
                 R.id.again_row,
                 QuickAdd.pendingIntent(
                     context, REQUEST_AGAIN, QuickAdd.KIND_EXPENSE, again.categoryId, plainAmount(again.amount),
-                    again.title),
+                    again.title, again.accountId ?: ""),
             )
           }
         }

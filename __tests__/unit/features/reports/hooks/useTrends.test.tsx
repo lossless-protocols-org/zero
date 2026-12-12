@@ -3,6 +3,7 @@
  * or 12 shown; what stood out is said about the last FINISHED month against
  * the months before it; with a month start day the months are the user's.
  * Real LokiJS database.
+ * Fix run F1: F63 (A-023, I-045: Trends ignored the month chosen in Month).
  */
 import {act, waitFor} from '@testing-library/react-native';
 import {useTrends, type TrendLength} from '../../../../../src/features/reports/hooks/useTrends';
@@ -16,6 +17,7 @@ import {fetchUserData} from '../../../../../src/store/slices/userIdSlice';
 import {setEntitlement} from '../../../../harness/mocks/entitlement';
 import {REPORTS_NOW, seedReports, type ReportsSeed} from '../../../../harness/reportsSeed';
 import {renderHookInApp} from '../../../../harness/render';
+import {setMonthSelection} from '../../../../../src/store/slices/monthSelectionSlice';
 
 jest.mock('@react-navigation/native', () => ({
   ...jest.requireActual('@react-navigation/native'),
@@ -68,13 +70,13 @@ it('the month in progress is shown, and what stood out is about the last finishe
   expect(trends.insights).toEqual([
     {kind: 'spentAboveAverage', percent: 90, spent: 1900, average: 1000, months: 2},
     {kind: 'categoryAboveAverage', categoryId: seed.food, percent: 150, spent: 1500, average: 600, months: 2},
-    {kind: 'highestOfMonths', months: 3, spent: 1900},
+    {kind: 'highestOfMonths', months: 3, since: '2026-08', spent: 1900},
     {kind: 'biggestCategory', categoryId: seed.food, percent: 79, spent: 1500},
     {kind: 'keptShare', percent: 62, kept: 3100, received: 5000},
   ]);
-  // The same facts as tiles, shares first: 62% kept against a usual 80% (August and September).
+  // The same facts as tiles, shares first: 62% kept against a usual 80% (August and September),
+  // told once by the change (T5), not again as a plain kept tile.
   expect(trends.tiles.map(tile => [tile.kind, tile.value])).toEqual([
-    ['keptShare', 62],
     ['keptShareChange', 18],
     ['biggestCategory', 79],
     ['spendingAgainstUsual', 90],
@@ -84,6 +86,28 @@ it('the month in progress is shown, and what stood out is about the last finishe
   // August, September and October have entries.
   expect(trends.finishedMonths).toBe(3);
   expect(trends.empty).toBe(false);
+});
+
+// TRD-018: with October chosen in Month, the chart ends at October and what stood out is September.
+it('ends the window at the month chosen in Month, and says October is no longer running', async () => {
+  store.dispatch(setMonthSelection({monthIndex: 9, year: 2026}));
+  try {
+    const trends = await show(6);
+    expect(trends.shown.map(point => point.key)).toEqual([
+      '2026-05',
+      '2026-06',
+      '2026-07',
+      '2026-08',
+      '2026-09',
+      '2026-10',
+    ]);
+    expect(trends.finished?.key).toBe('2026-09');
+    expect(trends.runningKey).toBe('2026-11');
+    // August, September and October have entries, and none of them is still running.
+    expect(trends.finishedMonths).toBe(3);
+  } finally {
+    store.dispatch(setMonthSelection({monthIndex: 10, year: 2026}));
+  }
 });
 
 it('with a month start day the months are the user’s months', async () => {

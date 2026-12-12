@@ -39,7 +39,8 @@ internal object LauncherShortcuts {
               .setIcon(Icon.createWithResource(context, R.drawable.ic_shortcut_add))
               .setIntent(
                   QuickAdd.intent(
-                      context, QuickAdd.KIND_EXPENSE, it.categoryId, WidgetRenderer.plainAmount(it.amount), it.title))
+                      context, QuickAdd.KIND_EXPENSE, it.categoryId, WidgetRenderer.plainAmount(it.amount), it.title,
+                      it.accountId ?: ""))
               .setRank(0)
               .build()
         }

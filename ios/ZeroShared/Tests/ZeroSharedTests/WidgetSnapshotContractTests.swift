@@ -30,7 +30,8 @@ final class WidgetSnapshotContractTests: XCTestCase {
     XCTAssertEqual(s.preview.spentMonth, "₹12,345")
     XCTAssertEqual(s.preview.budgetText, "₹2,655 left")
     XCTAssertEqual(
-      s.again, [WidgetSnapshot.Again(title: "Chai", categoryId: "cat_food", categoryName: "Food", amount: 20, amountText: "₹20")])
+      s.again, [WidgetSnapshot.Again(
+        title: "Chai", categoryId: "cat_food", categoryName: "Food", amount: 20, amountText: "₹20", accountId: "acc_bank")])
     XCTAssertEqual(s.live?.spentMonth, 45029)
     XCTAssertEqual(s.live?.budget, 30000)
     XCTAssertEqual(s.money?.grouping, [3, 2])
@@ -53,6 +54,22 @@ final class WidgetSnapshotContractTests: XCTestCase {
     XCTAssertEqual(Set(rewritten.keys), Set(original.keys).subtracting(["computedAt"]))
     let live = try XCTUnwrap(rewritten["live"] as? [String: Any])
     XCTAssertEqual(Set(live.keys), Set(try XCTUnwrap(original["live"] as? [String: Any]).keys))
+  }
+
+  /// F34: an entry repeated from the widget is saved on the account it was
+  /// paid from; one written before the account was sent reads as the default.
+  func testTheRepeatedEntryKeepsItsAccount() throws {
+    XCTAssertEqual(try snapshot("ready").again?.first?.accountId, "acc_bank")
+    XCTAssertNil(try snapshot("ready").last?.accountId)
+  }
+
+  /// C7 (F35): with amounts hidden VoiceOver says so, for this month and the
+  /// next, and never reads the mask out.
+  func testWithAmountsHiddenTheSummarySaysSoInEveryMonth() throws {
+    let hidden = try snapshot("hidden")
+    XCTAssertEqual(hidden.spokenSummary, "November spending hidden")
+    XCTAssertEqual(try XCTUnwrap(hidden.asOf(Fixtures.at(2026, 11, 7, 0), Fixtures.calendar)).spokenSummary, "November spending hidden")
+    XCTAssertEqual(try XCTUnwrap(hidden.asOf(Fixtures.at(2026, 12, 1, 0), Fixtures.calendar)).spokenSummary, "December spending hidden")
   }
 
   func testAddAgainIsEmptyWithAmountsHidden() throws {

@@ -24,8 +24,11 @@ interface RowActionsInput {
   editLabel?: string;
   deleteLabel?: string;
   menuTitle?: string;
-  /** One line under the long-press menu's actions. */
-  menuNote?: string;
+  /** The menu's icons for the two actions when they are not edit and delete (Paid, Skip). */
+  editIcon?: IconName;
+  deleteIcon?: IconName;
+  /** The second action removes data (drawn in `danger`, R6); false for Skip. */
+  deleteRemoves?: boolean;
   extraActions?: readonly RowExtraAction[];
 }
 
@@ -40,7 +43,9 @@ export const useRowActions = ({
   editLabel,
   deleteLabel,
   menuTitle,
-  menuNote,
+  editIcon,
+  deleteIcon,
+  deleteRemoves,
   extraActions,
 }: RowActionsInput) => {
   const {t} = useTranslation();
@@ -97,10 +102,12 @@ export const useRowActions = ({
         onEdit,
         onDelete,
         extraActions,
-        note: menuNote,
+        editIcon,
+        deleteIcon,
+        deleteRemoves,
       },
     });
-  }, [onEdit, onDelete, extraActions, menuTitle, menuNote, editLabel, deleteLabel, t]);
+  }, [onEdit, onDelete, extraActions, menuTitle, editIcon, deleteIcon, deleteRemoves, editLabel, deleteLabel, t]);
 
   return {accessibilityActions, onAccessibilityAction: handleAccessibilityAction, openMenu};
 };

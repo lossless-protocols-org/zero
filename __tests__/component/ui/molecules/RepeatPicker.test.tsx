@@ -1,5 +1,6 @@
 /** The Repeat line and card of the add form (boards a-add, a-add-repeat): drawn from the state it is given. */
 import React from 'react';
+import {StyleSheet} from 'react-native';
 import {fireEvent, screen} from '@testing-library/react-native';
 import {RepeatPicker} from '../../../../src/ui/molecules/RepeatPicker';
 import type {RepeatState} from '../../../../src/ui/hooks/useRepeat';
@@ -15,7 +16,7 @@ const state = (more: Partial<RepeatState>): RepeatState => ({
   setChoice: jest.fn(),
   cadence: null,
   endDate: null,
-  toggleEnd: jest.fn(),
+  pickEnd: jest.fn(),
   summary: 'transaction.repeatNever',
   short: 'transaction.repeatNever',
   next: null,
@@ -35,13 +36,39 @@ it('is a quiet line until tapped', async () => {
   expect(repeat.setOpen).toHaveBeenCalledWith(true);
 });
 
-it('open, offers the four choices and says what a repeat is; a tap on the sentence sets an end', async () => {
+it('open, offers the four choices as 48 dp chips and says what a repeat is (F21)', async () => {
   const repeat = state({open: true, choice: 'monthly', cadence: 'monthly', next: '2026-12-22', repeats: true});
   await renderWithTheme(<RepeatPicker repeat={repeat} />);
-  expect(screen.getByRole('radio', {name: 'transaction.repeatMonth', checked: true})).toBeTruthy();
+  const month = screen.getByRole('radio', {name: 'transaction.repeatMonth', checked: true});
+  // F21: 40 to look at and growing with the text, 48 to touch (ChoiceChips, X12).
+  const style = StyleSheet.flatten(month.props['style']);
+  expect(style.minHeight).toBe(40);
+  expect(style.height).toBeUndefined();
+  const slop = month.props['hitSlop'] as {top: number; bottom: number}; // ChoiceChips sets top and bottom
+  expect(style.minHeight + slop.top + slop.bottom).toBeGreaterThanOrEqual(48);
   await fireEvent.press(screen.getByRole('radio', {name: 'transaction.repeatYear'}));
   expect(repeat.setChoice).toHaveBeenCalledWith('yearly');
-  expect(screen.getByTestId('repeat-ends')).toHaveTextContent('transaction.repeatNext transaction.repeatEndsNever');
-  await fireEvent.press(screen.getByTestId('repeat-ends'));
-  expect(repeat.toggleEnd).toHaveBeenCalledTimes(1);
+  expect(screen.getByText(/^transaction\.repeatNext/)).toBeTruthy();
+});
+
+it('F18: Ends is a row, "Never ›" until a day is set; tapping it picks the end', async () => {
+  const repeat = state({open: true, choice: 'monthly', cadence: 'monthly', next: '2026-12-22', repeats: true});
+  await renderWithTheme(<RepeatPicker repeat={repeat} />);
+  const ends = screen.getByTestId('repeat-ends');
+  expect(ends).toHaveProp('accessibilityLabel', 'transaction.endsLabel, transaction.endsNever');
+  await fireEvent.press(ends);
+  expect(repeat.pickEnd).toHaveBeenCalledTimes(1);
+});
+
+it('F18: with an end day, the Ends row shows it', async () => {
+  const repeat = state({
+    open: true,
+    choice: 'monthly',
+    cadence: 'monthly',
+    next: '2026-12-22',
+    endDate: '2027-03-01',
+    repeats: true,
+  });
+  await renderWithTheme(<RepeatPicker repeat={repeat} />);
+  expect(screen.getByTestId('repeat-ends').props['accessibilityLabel']).toMatch(/^transaction\.endsLabel, .*2027/);
 });

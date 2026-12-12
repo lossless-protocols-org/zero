@@ -3,7 +3,14 @@
  * money out of what the user can spend, what they add up to, and what the
  * accounts hold to spend. The sample household of the v2 design.
  */
-import {billsInBudget, foldByRule, lessOf, stillToPay, type Due} from '../../../src/domain/commitments';
+import {
+  billsInBudget,
+  commitmentParts,
+  foldByRule,
+  lessOf,
+  stillToPay,
+  type Due,
+} from '../../../src/domain/commitments';
 
 const due = (over: Partial<Due>): Due => ({
   ruleId: 'r',
@@ -60,4 +67,37 @@ it('folds a rule that comes several times into one line with its sum', () => {
   expect(milk).toMatchObject({day: '2026-11-16', more: 2, sum: 1260});
   expect(folded.find(item => item.ruleId === 'power')).toMatchObject({more: 0, sum: null});
   expect(folded.map(item => item.ruleId)).toEqual(['netflix', 'milk', 'power', 'sip', 'card', 'rent']);
+});
+
+/**
+ * H3, NEW-9 and owner ruling D-L (design audit 2026-12): Home's "Spending
+ * bills" and Coming up's "Still to pay" are different sets, read from one
+ * place. A card bill leaves money in hand (it counts in Still to pay, and the
+ * screen says how much of it is card bills); an expense charged to a card is
+ * a bill against the budget but leaves nothing in hand until the bill is paid.
+ */
+describe('commitmentParts', () => {
+  const parts = commitmentParts([
+    due({ruleId: 'rent', title: 'Rent', amount: 18_000}),
+    due({ruleId: 'prime', title: 'Prime on the card', amount: 299, leaves: false}),
+    due({ruleId: 'card', title: 'Card bill', target: 'transfer', amount: 9000, paysCard: true}),
+    due({ruleId: 'loan', title: 'Loan repayment', target: 'transfer', amount: 4000}),
+  ]);
+
+  it('a card-charged expense is a spending bill and a charge, never still to pay', () => {
+    expect(parts.bills).toBe(18_000 + 299);
+    expect(parts.charged).toBe(299);
+    expect(parts.still.items.map(item => item.title)).not.toContain('Prime on the card');
+  });
+
+  it('a card bill is still to pay and named as card bills, never a spending bill', () => {
+    expect(parts.still.total).toBe(18_000 + 9000 + 4000);
+    expect(parts.cardBills).toBe(9000);
+  });
+
+  it('agrees with the two sums it is built from', () => {
+    const all = [due({}), due({ruleId: 'card', target: 'transfer', amount: 9000, paysCard: true})];
+    expect(commitmentParts(all).bills).toBe(billsInBudget(all));
+    expect(commitmentParts(all).still).toEqual(stillToPay(all));
+  });
 });

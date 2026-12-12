@@ -64,10 +64,13 @@ export type DayListItem<T> =
  * One flat list for FlashList (S7, v2.7.1): a header item per day followed by
  * its rows, so the list recycles rows instead of whole days. `pendingIds` are
  * rows awaiting undo (shown as deleted, excluded from the day total);
- * `removedIds` are rows already deleted but not yet refetched (hidden; a day
- * left empty loses its header).
+ * `removedIds` are rows hidden by the undo host (waiting on the strip, or
+ * deleted but not yet read again; a day left empty loses its header). A
+ * refund whose expense is hidden is hidden with it (owner ruling A6).
  */
-export const flattenDayGroups = <T extends {id: string | number; date: string; amount: number; received?: number}>(
+export const flattenDayGroups = <
+  T extends {id: string | number; date: string; amount: number; received?: number; expenseId?: string},
+>(
   groups: readonly DayGroup<T>[],
   pendingIds: ReadonlySet<string>,
   removedIds: ReadonlySet<string>,
@@ -75,7 +78,9 @@ export const flattenDayGroups = <T extends {id: string | number; date: string; a
   const items: DayListItem<T>[] = [];
   let seenFirstRow = false;
   for (const group of groups) {
-    const rows = group.expenses.filter(row => !removedIds.has(String(row.id)));
+    const rows = group.expenses.filter(
+      row => !removedIds.has(String(row.id)) && !(row.expenseId !== undefined && removedIds.has(row.expenseId)),
+    );
     if (rows.length === 0) {
       continue;
     }

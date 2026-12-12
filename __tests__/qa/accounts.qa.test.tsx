@@ -101,9 +101,10 @@ describe('ACC-FORM: the Add account form, every combination (build brief mapping
       const form = await openForm(undefined, side);
       const name = `A ${side} ${priced} ${paysWith} ${heading}`.slice(0, 25);
       await step(form, f => f.setName(name));
+      // The heading first: a preset heading sets both switches (A11); the owner's own choice comes after.
+      await step(form, f => f.setHeading(heading));
       await step(form, f => f.setPriced(priced));
       await step(form, f => f.setPaysWith(paysWith));
-      await step(form, f => f.setHeading(heading));
       await step(form, f => f.save());
       const saved = await byName(name);
       expect(saved).toBeDefined();

@@ -38,6 +38,7 @@ beforeAll(() =>
     'reports.dayMovesNotListed':
       '{{count}} moves between your own accounts on this day are not listed: a move is not spending. They are on each account.',
     'reports.rangeLabel': '{{from}} – {{to}}',
+    'transaction.entryCount': '{{count}} entries',
   }),
 );
 afterAll(() => setMockTranslations({}));
@@ -77,6 +78,17 @@ describe('a category', () => {
     await waitFor(() => expect(screen.getByText('₹40')).toBeTruthy());
   });
 
+  // P4-H15 (design audit 2026-12): one SummaryFigure, the period as its label, the figure, and
+  // how many entries the list holds (the expense and the refund), where it said "1 txn".
+  it('P4-H15 its summary: the month, the figure and "2 entries", said as one', async () => {
+    mockParams = {categoryId: seed.snacks, yearMonth: '2026-11'};
+    await renderInApp(<CategoryTransactionScreen />);
+    await settle();
+    await waitFor(() => expect(screen.getByText('2 entries')).toBeTruthy());
+    expect(screen.getByLabelText(/^November 2026, ₹40, 2 entries$/)).toBeTruthy();
+    expect(screen.queryByText('transaction.txnCount')).toBeNull();
+  });
+
   it('for a custom range: the rows of those days only, headed by the two days', async () => {
     mockParams = {categoryId: seed.snacks, range: {from: '2026-11-06', to: '2026-11-30'}};
     await renderInApp(<CategoryTransactionScreen />);
@@ -86,4 +98,38 @@ describe('a category', () => {
     expect(screen.getByText(/2026 – .*2026/)).toBeTruthy();
     expect(screen.queryByText('Chips')).toBeNull();
   });
+});
+
+// I-400 (R6, ruling A6; the day screen's twin): a delete waiting out its undo window left the list while the
+// category's figure and its entry count still held it until the strip closed.
+it('leaves a delete waiting out its undo window out of the figure and the count at once', async () => {
+  const {useUndo} = jest.requireActual<typeof import('../../../../../src/ui/context/UndoContext')>(
+    '../../../../../src/ui/context/UndoContext',
+  );
+  const tea = await services.createExpense(seed.userId, 'Tea', 30, '', seed.snacks, '2026-11-07T10:00:00');
+  let offer: ReturnType<typeof useUndo>['offer'] = () => undefined;
+  const Grab = () => {
+    offer = useUndo().offer;
+    return null;
+  };
+  mockParams = {categoryId: seed.snacks, yearMonth: '2026-11'};
+  await renderInApp(
+    <>
+      <Grab />
+      <CategoryTransactionScreen />
+    </>,
+  );
+  await settle();
+  await waitFor(() => expect(screen.getByLabelText(/^November 2026, ₹70, 3 entries$/)).toBeTruthy());
+  await act(async () =>
+    offer({
+      message: '',
+      undoLabel: '',
+      announce: '',
+      hides: tea,
+      commit: () => new Promise<void>(() => undefined), // never written while the test looks
+      onFailed: async () => undefined,
+    }),
+  );
+  expect(screen.getByLabelText(/^November 2026, ₹40, 2 entries$/)).toBeTruthy();
 });

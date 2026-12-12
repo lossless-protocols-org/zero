@@ -34,11 +34,12 @@ it('offers the four operators and =, each a labelled button that hands its key o
   expect(onPress.mock.calls.map(([key]) => key)).toEqual(['+', '−', '×', '÷', '=']);
 });
 
-it('every key is at least 44 dp tall to touch', async () => {
+// F77 (manual-2026-12): 44 dp is under Android's 48.
+it('every key is at least 48 dp tall to touch', async () => {
   await show(true, jest.fn());
   for (const button of screen.getAllByRole('button')) {
     const style = StyleSheet.flatten(button.props['style'] as StyleProp<ViewStyle>); // a Pressable's resolved style
-    expect(style?.minHeight).toBeGreaterThanOrEqual(44);
+    expect(style?.minHeight).toBeGreaterThanOrEqual(48);
   }
 });
 

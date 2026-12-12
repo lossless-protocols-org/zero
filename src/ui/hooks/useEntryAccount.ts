@@ -1,4 +1,5 @@
 import {useCallback, useEffect, useMemo, useState} from 'react';
+import {useTranslation} from 'react-i18next';
 import {SheetManager} from 'react-native-actions-sheet';
 import {useAppSelector} from '../../store/hooks';
 import {selectUserId} from '../../store/slices/userIdSlice';
@@ -6,6 +7,7 @@ import {getAccounts, type AccountSummary} from '../../data/services/accountServi
 import {appendErrorLog} from '../../platform/errorLog';
 import {canPayFrom} from '../../domain/accounts';
 import {useProFeature} from './useProFeature';
+import {accountPickerGroups} from '../accountPickerGroups';
 
 /**
  * The account row of the add and edit forms (expense, money in, refund;
@@ -24,6 +26,7 @@ import {useProFeature} from './useProFeature';
  * the form (reconcile's "Record what's missing"): sent like a pick.
  */
 export const useEntryAccount = (current?: string | null, preset?: string) => {
+  const {t} = useTranslation();
   const pro = useProFeature('accounts');
   const userId = useAppSelector(selectUserId);
   const [accounts, setAccounts] = useState<AccountSummary[]>([]);
@@ -57,9 +60,9 @@ export const useEntryAccount = (current?: string | null, preset?: string) => {
 
   const pick = useCallback(() => {
     void SheetManager.show('account-picker-sheet', {
-      payload: {accounts: active, selectedId, onSelect: setChosen},
+      payload: {accounts: active, selectedId, onSelect: setChosen, groups: accountPickerGroups(active, t)},
     });
-  }, [active, selectedId]);
+  }, [active, selectedId, t]);
 
   return {
     shown: pro && active.length > 1,

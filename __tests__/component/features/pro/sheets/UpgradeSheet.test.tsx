@@ -5,7 +5,7 @@
  */
 import React from 'react';
 import {act, fireEvent, screen, waitFor} from '@testing-library/react-native';
-import {Linking} from 'react-native';
+import {Linking, StyleSheet} from 'react-native';
 import {SheetManager} from 'react-native-actions-sheet';
 import {PRIVACY_POLICY_URL, TERMS_URL} from '../../../../../src/constants/links';
 import {UpgradeSheet} from '../../../../../src/features/pro/sheets/UpgradeSheet';
@@ -18,7 +18,7 @@ import {setMockTranslations} from '../../../../harness/mocks/reactI18next';
 import {renderWithTheme} from '../../../../harness/render';
 
 jest.mock('react-i18next', () => require('../../../../harness/mocks/reactI18next'));
-jest.mock('../../../../../src/ui/atoms/CustomBottomSheet', () => require('../../../../harness/mocks/bottomSheet'));
+jest.mock('../../../../../src/ui/molecules/CustomBottomSheet', () => require('../../../../harness/mocks/bottomSheet'));
 jest.mock('../../../../../src/ui/context/DialogContext', () =>
   require('../../../../harness/mocks/dialogs').dialogContextMock(),
 );
@@ -83,9 +83,15 @@ const headers = () => screen.getAllByRole('header').map(node => node.props['chil
 
 it('says what Pro adds and what stays free before any price', async () => {
   await open();
-  for (const key of ['pro.lead', 'pro.adds', 'pro.featureAccounts', 'pro.featureRecurring', 'pro.staysFree']) {
+  for (const key of ['pro.leadShort', 'pro.adds', 'pro.featureAccounts', 'pro.featureRecurring', 'pro.staysFree']) {
     expect(screen.getByText(key)).toBeTruthy();
   }
+});
+
+it('P5-U1: each feature shows its name only; what it does is in its spoken label', async () => {
+  await open();
+  expect(screen.queryByText('pro.featureAccountsMore')).toBeNull();
+  expect(screen.getByLabelText('pro.featureAccounts. pro.featureAccountsMore')).toBeTruthy();
 });
 
 it('PRO-1: lists what this build does in the board’s order (a-pro), whatever order it shipped in', async () => {
@@ -166,6 +172,15 @@ it('says purchases follow the store account, and links the terms and the privacy
   expect(openURL.mock.calls.map(([url]) => url)).toEqual([TERMS_URL, PRIVACY_POLICY_URL]);
 });
 
+// N189 (design audit 2026-12): 13 sp text plus a 14 hitSlop was about 46 tall; each link is a 48 box now.
+it('the terms and privacy links are each at least a 48 box', async () => {
+  await open();
+  for (const name of ['pro.terms', 'pro.privacy']) {
+    const link = screen.getByRole('link', {name});
+    expect(StyleSheet.flatten(link.props['style'])).toMatchObject({minHeight: 48, minWidth: 48});
+  }
+});
+
 it('buys what is tapped, announces Pro, and closes', async () => {
   nextStoreAnswer({state: 'lifetime', productId: 'zero_pro_lifetime'}, {kind: 'known', records: 1});
   await open();
@@ -220,6 +235,8 @@ it('a lifetime owner whose subscription still renews is told to cancel it, with 
   await act(async () => setEntitlement({state: 'lifetime', productId: 'zero_pro_lifetime', alsoSubscribed: true}));
   await open();
   expect(screen.getByText('pro.alsoSubscribed')).toBeTruthy();
+  // U1: the owned block says what is owned; the second subscription is said once, below.
+  expect(screen.getByText('pro.statusLifetime')).toBeTruthy();
   await fireEvent.press(screen.getByRole('button', {name: 'pro.manage'}));
   expect(billing.calls).toContain('openManageSubscriptions');
 });
@@ -238,4 +255,41 @@ it('closes on its close button', async () => {
   await open();
   await fireEvent.press(screen.getByLabelText('close-sheet'));
   expect(SheetManager.hide).toHaveBeenCalledWith('upgrade-sheet');
+});
+
+describe('U1: an owner is told what they have before anything is sold', () => {
+  it('a lifetime owner sees the owned block with the status, no price cards and no Manage', async () => {
+    await act(async () => setEntitlement({state: 'lifetime', productId: 'zero_pro_lifetime'}));
+    await open();
+    expect(screen.getByText('pro.youHave')).toBeTruthy();
+    expect(screen.getByText('pro.statusLifetime')).toBeTruthy();
+    expect(screen.getByText('pro.whatYouHave')).toBeTruthy();
+    expect(screen.queryByText('pro.adds')).toBeNull();
+    expect(screen.queryByText('pro.leadShort')).toBeNull();
+    expect(screen.queryByRole('button', {name: 'pro.buyLifetime'})).toBeNull();
+    expect(screen.queryByRole('button', {name: /pro\.manageIn/})).toBeNull();
+    // Restore stays.
+    expect(screen.getByRole('button', {name: 'pro.restore'})).toBeTruthy();
+  });
+
+  it.each([
+    ['subscribed', 'pro.statusSubscribed'],
+    ['trial', 'pro.statusTrial'],
+    ['grace', 'pro.statusGrace'],
+  ] as const)('a %s user sees the owned block and a way to manage it in the store', async (state, status) => {
+    await act(async () => setEntitlement({state, productId: 'zero_pro_monthly'}));
+    await open();
+    expect(screen.getByText('pro.youHave')).toBeTruthy();
+    expect(screen.getByText(status)).toBeTruthy();
+    // The test platform is iOS.
+    await fireEvent.press(screen.getByRole('button', {name: 'pro.manageInAppStore'}));
+    expect(billing.calls).toContain('openManageSubscriptions');
+  });
+
+  it('a user without Pro still reads the sales lead and no owned block', async () => {
+    await open();
+    expect(screen.getByText('pro.leadShort')).toBeTruthy();
+    expect(screen.getByText('pro.adds')).toBeTruthy();
+    expect(screen.queryByText('pro.youHave')).toBeNull();
+  });
 });

@@ -9,7 +9,8 @@ beforeAll(() => i18n.init({lng: 'en', resources: {en: {translation: en}}, interp
 
 const money = (amount: number) => `₹${amount}`;
 const name = (id: string) => ({food: 'Food', fuel: 'Fuel'})[id] ?? '?';
-const say = (insight: Insight) => insightText(insight, i18n.t.bind(i18n), money, name);
+const monthYear = (key: string) => ({'2026-05': 'May 2026'})[key] ?? '?';
+const say = (insight: Insight) => insightText(insight, i18n.t.bind(i18n), money, name, monthYear);
 
 it('says each fact with its numbers, and nothing that reads as advice or a forecast', () => {
   const lines = [
@@ -18,8 +19,8 @@ it('says each fact with its numbers, and nothing that reads as advice or a forec
     say({kind: 'categoryAboveAverage', categoryId: 'food', percent: 40, spent: 700, average: 500, months: 6}),
     say({kind: 'categoryBelowAverage', categoryId: 'fuel', percent: 50, spent: 150, average: 300, months: 6}),
     say({kind: 'biggestCategory', categoryId: 'food', percent: 56, spent: 700}),
-    say({kind: 'highestOfMonths', months: 4, spent: 1250}),
-    say({kind: 'lowestOfMonths', months: 4, spent: 800}),
+    say({kind: 'highestOfMonths', months: 4, since: '2026-05', spent: 1250}),
+    say({kind: 'lowestOfMonths', months: 4, since: '2026-05', spent: 800}),
     say({kind: 'keptShare', percent: 38, kept: 750, received: 2000}),
     say({kind: 'spentMoreThanReceived', over: 300, received: 500}),
   ];
@@ -29,8 +30,9 @@ it('says each fact with its numbers, and nothing that reads as advice or a forec
     'Food was 40% above its average of the 6 months before (₹700 against ₹500).',
     'Fuel was 50% below its average of the 6 months before (₹150 against ₹300).',
     'Food was the biggest category: 56% of spending (₹700).',
-    'It was the highest spending of these 4 months.',
-    'It was the lowest spending of these 4 months.',
+    // T4: named by the month the stretch runs from, not a count of months the chart may not show.
+    'It was the highest spending since May 2026.',
+    'It was the lowest spending since May 2026.',
     'You kept 38% of the money that came in (₹750 of ₹2000).',
     'You spent ₹300 more than came in (₹500).',
   ]);

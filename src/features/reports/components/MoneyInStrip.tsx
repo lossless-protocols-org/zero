@@ -6,8 +6,10 @@ import {Amount} from '../../../ui/atoms/Amount';
 import {useFormatAmount} from '../../../ui/hooks/useFormatAmount';
 import type {ThemeColors} from '../../../ui/hooks/useThemeColors';
 import {keptOf} from '../../../domain/periodMath';
+import {gapsAreNil} from '../../../domain/positions';
 import {gs} from '../../../ui/globalStyles';
-import {signedAmount} from '../signedAmount';
+import {signedAmount} from '../../../ui/accountWords';
+import {useFormatSpend} from '../../../ui/hooks/useFormatSpend';
 
 /** Pro: the rest of the sum for the same days (thesis Result 4, S4, S6). */
 interface MoneyInGaps {
@@ -44,6 +46,8 @@ interface MoneyInStripProps {
 const MoneyInStripComponent: React.FC<MoneyInStripProps> = ({colors, received, spent, refunded, gaps}) => {
   const {t} = useTranslation();
   const formatAmount = useFormatAmount();
+  // Refunds above spending read as money back, never "-₹50" (F60, C18).
+  const formatSpend = useFormatSpend();
   const kept = keptOf(received, spent);
   const over = kept < 0;
   // The bar is as long as the larger of the two; its parts are shares of that.
@@ -58,7 +62,7 @@ const MoneyInStripComponent: React.FC<MoneyInStripProps> = ({colors, received, s
       accessibilityLabel={t('common.fieldValue', {field: label, value})}>
       <View style={[gs.rowCenter, styles.swatchGap]}>
         <View style={[styles.swatch, {backgroundColor: swatch}]} />
-        <PrimaryText size={11} color={colors.secondaryText} numberOfLines={1}>
+        <PrimaryText token="meta" color={colors.secondaryText} numberOfLines={1}>
           {label}
         </PrimaryText>
       </View>
@@ -70,10 +74,10 @@ const MoneyInStripComponent: React.FC<MoneyInStripProps> = ({colors, received, s
       style={[gs.rowBetweenCenter, gs.gap8, styles.line]}
       accessible
       accessibilityLabel={t('common.fieldValue', {field: label, value})}>
-      <PrimaryText size={13} weight={strong ? 'semibold' : 'regular'} style={gs.flexShrink}>
+      <PrimaryText token="meta" weight={strong ? 'semibold' : 'regular'} style={gs.flexShrink}>
         {label}
       </PrimaryText>
-      <Amount size={13} weight={strong ? 'semibold' : 'medium'}>
+      <Amount token="meta" weight={strong ? 'semibold' : 'medium'}>
         {value}
       </Amount>
     </View>
@@ -85,10 +89,10 @@ const MoneyInStripComponent: React.FC<MoneyInStripProps> = ({colors, received, s
         style={[gs.rowBetweenCenter, gs.gap8, gs.mb8]}
         accessible
         accessibilityLabel={t('common.fieldValue', {field: t('reports.moneyIn'), value: formatAmount(received)})}>
-        <PrimaryText size={12} weight="semibold" color={colors.secondaryText} accessibilityRole="header">
+        <PrimaryText token="meta" weight="semibold" color={colors.secondaryText} accessibilityRole="header">
           {t('reports.moneyIn')}
         </PrimaryText>
-        <Amount weight="semibold" color={colors.accentGreen}>
+        <Amount weight="semibold" color={colors.positive}>
           {formatAmount(received)}
         </Amount>
       </View>
@@ -108,18 +112,18 @@ const MoneyInStripComponent: React.FC<MoneyInStripProps> = ({colors, received, s
           <View style={styles.gap} />
           <View
             testID="money-in-end"
-            style={{width: `${endShare}%`, backgroundColor: over ? colors.accentRed : colors.accentGreen}}
+            style={{width: `${endShare}%`, backgroundColor: over ? colors.owed : colors.positiveFill}}
           />
         </View>
       ) : null}
       <View style={[gs.row, gs.wrap, gs.justifyBetween, gs.gap8, gs.mt10]}>
-        {figure(t('reports.spent'), formatAmount(spent), colors.primaryText, colors.secondaryText)}
+        {figure(t('reports.spent'), formatSpend(spent).text, colors.primaryText, colors.secondaryText)}
         {over
-          ? figure(t('reports.overCameIn'), formatAmount(-kept), colors.accentRed, colors.accentRed, true)
-          : figure(t('reports.kept'), formatAmount(kept), colors.primaryText, colors.accentGreen, true)}
+          ? figure(t('reports.overCameIn'), formatAmount(-kept), colors.owed, colors.owed, true)
+          : figure(t('reports.kept'), formatAmount(kept), colors.primaryText, colors.positiveFill, true)}
       </View>
       {refunded > 0 ? (
-        <Amount weight="medium" size={11} color={colors.secondaryText} style={gs.mt8}>
+        <Amount weight="medium" token="meta" color={colors.secondaryText} style={gs.mt8}>
           {t('reports.monthBack', {amount: formatAmount(refunded)})}
         </Amount>
       ) : null}
@@ -127,11 +131,20 @@ const MoneyInStripComponent: React.FC<MoneyInStripProps> = ({colors, received, s
         <View
           testID="money-in-gaps"
           style={[gs.mt10, gs.pt8, styles.rule, {borderTopColor: colors.secondaryContainerColor}]}>
-          {line(t('reports.valueChange'), signedAmount(formatAmount, gaps.revaluations))}
-          {line(t('reports.unexplained'), signedAmount(formatAmount, gaps.adjustments))}
-          <Amount size={11} weight="regular" color={colors.secondaryText} style={[gs.textRight, styles.gross]}>
-            {t('reports.grossGaps', {amount: formatAmount(gaps.grossAdjustments)})}
-          </Amount>
+          {/* P5-R1 (D-D): three zero lines say nothing; one line says so. */}
+          {gapsAreNil(gaps) ? (
+            <PrimaryText token="meta" color={colors.secondaryText} style={styles.line}>
+              {t('reports.gapNone')}
+            </PrimaryText>
+          ) : (
+            <>
+              {line(t('reports.valueChange'), signedAmount(formatAmount, gaps.revaluations))}
+              {line(t('reports.unexplained'), signedAmount(formatAmount, gaps.adjustments))}
+              <Amount token="meta" weight="regular" color={colors.secondaryText} style={[gs.textRight, styles.gross]}>
+                {t('reports.grossGaps', {amount: formatAmount(gaps.grossAdjustments)})}
+              </Amount>
+            </>
+          )}
           {line(t('reports.netWorthChanged'), signedAmount(formatAmount, gaps.netWorthChange), true)}
         </View>
       ) : null}

@@ -130,7 +130,16 @@ describe('REC-1: "I updated one recurring entry from Cash to SBI but it is not u
     }
     const {result} = await renderHookInApp(() => useComingUpActions());
     await act(async () =>
-      result.current.paid({due, category: undefined, account: 'SBI', toAccount: '', when: '', actionable: true}),
+      result.current.paid({
+        due,
+        title: due.title,
+        category: undefined,
+        account: 'SBI',
+        toAccount: '',
+        when: '',
+        actionable: true,
+        paysBill: false,
+      }),
     );
     const made = await database.get<Expense>('expenses').query(Q.where('title', 'Rent')).fetch();
     expect(made.map(e => e.accountId)).toEqual([sbi]);
@@ -269,7 +278,7 @@ describe('rule edits: every field the form shows', () => {
     await setRulePaused(ruleId, true);
     expect(await getUpcoming(seed.userId, TODAY, 7)).toEqual([]);
     expect((await materialiseDue(seed.userId, '2026-11-26' as IsoDay)).written).toBe(0);
-    await setRulePaused(ruleId, false);
+    await setRulePaused(ruleId, false, TODAY);
     expect((await getUpcoming(seed.userId, TODAY, 7)).map(u => u.day)).toEqual(['2026-11-25']);
   });
 
@@ -378,7 +387,16 @@ describe('Paid from Coming up', () => {
     }
     const {result} = await renderHookInApp(() => useComingUpActions());
     await act(async () =>
-      result.current.paid({due, category: undefined, account: 'Cash', toAccount: '', when: '', actionable: true}),
+      result.current.paid({
+        due,
+        title: due.title,
+        category: undefined,
+        account: 'Cash',
+        toAccount: '',
+        when: '',
+        actionable: true,
+        paysBill: false,
+      }),
     );
     expect((await getRuleById(ruleId))?.nextRun).toBe('2026-12-25'); // the rule did move on
     const made = await expensesOf(ruleId); // the entry carries the rule's recurring_id

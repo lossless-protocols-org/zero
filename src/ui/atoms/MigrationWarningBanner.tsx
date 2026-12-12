@@ -35,15 +35,15 @@ const MigrationWarningBannerComponent = () => {
         {
           paddingTop: insets.top + 10,
           backgroundColor: colors.containerColor,
-          borderBottomColor: colors.accentOrange,
+          borderBottomColor: colors.attention,
         },
       ]}>
-      <Icon name="alert-triangle" size={16} color={colors.accentOrange} />
+      <Icon name="alert-triangle" size={16} color={colors.attention} />
       <View style={gs.flex1}>
-        <PrimaryText size={12} weight="semibold" color={colors.accentOrange}>
+        <PrimaryText token="meta" weight="semibold" color={colors.attention}>
           {t('settings.dataWarningTitle')}
         </PrimaryText>
-        <PrimaryText size={10} color={colors.secondaryText}>
+        <PrimaryText token="meta" color={colors.secondaryText}>
           {t('settings.dataWarningBannerHint')}
         </PrimaryText>
       </View>

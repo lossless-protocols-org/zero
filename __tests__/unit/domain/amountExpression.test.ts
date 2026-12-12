@@ -74,6 +74,20 @@ describe('evaluateAmountExpression', () => {
     expect(value('0.001÷2', 3)).toBe(0.001); // 0.0005 is exponent-form-free but half rounds away from zero
   });
 
+  // F52: the cap is the currency's largest amount (getAmountLimits), not 10^15.
+  it("reports a sum above the currency's largest amount as too large", () => {
+    expect(value('99999999999×9')).toBe('tooLarge');
+    expect(value('50000000000+50000000000')).toBe(1e11); // exactly the cap is an amount
+    expect(value('50000000000+50000000001')).toBe('tooLarge');
+    expect(value('600000000+600000000', 0)).toBe('tooLarge'); // a yen's cap is 10^9
+    expect(value('500000000+500000000', 0)).toBe(1e9);
+  });
+
+  it('never turns 10.5 into 105 in a zero-decimal currency', () => {
+    expect(value('10.5', 0)).toBe(11); // a single amount is reported as typed; the schema refuses it
+    expect(value('10.5+1', 0)).toBe(12);
+  });
+
   it('accepts what a hardware keyboard types for the operators', () => {
     expect(value('10*3-5/5')).toBe(29);
     expect(value('4x4')).toBe(16);
@@ -91,9 +105,11 @@ describe('normalizeAmountExpression', () => {
     ['+12', 2, '12'],
     ['12+×3', 2, '12×3'],
     ['12.+3', 2, '12+3'],
-    ['12.345', 2, '12.34'],
+    ['12.345', 2, '12.345'], // F82: kept, the decimals rule explains it
     ['1.2.3', 2, '1.23'],
-    ['12.5', 0, '125'],
+    ['5×1.234', 2, '5×1.234'],
+    ['12.5', 0, '12.5'], // F88: never 125
+    ['12,5+1', 0, '12.5+1'],
     ['+.5', 2, '0.5'],
     ['5×.5', 2, '5×0.5'],
     ['1 200 + 3a', 2, '1200+3'],

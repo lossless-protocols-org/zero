@@ -7,7 +7,7 @@ import WidgetKit
 /// or glasses widgets itself (accented rendering); these apply in full colour.
 enum ZeroColors {
   static let warning = dynamic(light: 0x8F5300, dark: 0xFFB74D)
-  static let accent = dynamic(light: 0x6E8B3D, dark: 0xB1FB98)
+  static let accent = dynamic(light: 0x5F7A2F, dark: 0xA3C46A)
   static let onAccent = dynamic(light: 0xFFFFFF, dark: 0x0F2A06)
   static let surface = dynamic(light: 0xFAFAF8, dark: 0x1A1A1A)
 // END generated

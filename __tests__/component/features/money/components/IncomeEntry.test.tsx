@@ -37,7 +37,9 @@ it('without Pro: note, amount and date, what money in is, and no Into or Repeat'
   await renderInApp(<IncomeEntry />);
   await settle();
   expect(screen.getByText('money.noteLabel')).toBeTruthy();
-  expect(screen.getByText('transaction.moneyInHint')).toBeTruthy();
+  // F10: without Pro the hint names no Move (Move is Pro); it says what money in is.
+  expect(screen.getByText('transaction.moneyInHintFree')).toBeTruthy();
+  expect(screen.queryByText('transaction.moneyInHint')).toBeNull();
   expect(screen.queryByText('transaction.intoLabel')).toBeNull();
   expect(screen.queryByTestId('repeat-line')).toBeNull();
 });
@@ -48,11 +50,14 @@ it('with Pro, Into names the account, and Month saves a rule whose first occurre
   await renderInApp(<IncomeEntry />);
   await settle();
   expect(screen.getByText('transaction.intoLabel')).toBeTruthy();
+  // F10: with accounts the hint may say what a Move is.
+  expect(screen.getByText('transaction.moneyInHint')).toBeTruthy();
   await fireEvent.changeText(screen.getByPlaceholderText('money.notePlaceholder'), 'Salary');
   await fireEvent.changeText(screen.getByLabelText('transaction.amountLabel'), '150337');
   await fireEvent.press(screen.getByTestId('repeat-line'));
-  await fireEvent.press(screen.getByLabelText('transaction.repeatMonth'));
-  await fireEvent.press(screen.getByText('common.add'));
+  await fireEvent.press(screen.getByRole('radio', {name: 'transaction.repeatMonth'}));
+  // D-G (P5-F1): the pinned button reads "Add ₹X" once an amount is typed.
+  await fireEvent.press(screen.getByText('transaction.addAmount'));
   await settle();
   const [rule] = await getRules(seed.userId);
   expect(rule).toMatchObject({target: 'income', title: 'Salary', amount: 150337, startDate: todayIsoDay()});

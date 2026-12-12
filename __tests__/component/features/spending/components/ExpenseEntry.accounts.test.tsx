@@ -72,7 +72,8 @@ const addLunch = async (): Promise<number> => {
   await fireEvent.changeText(screen.getByPlaceholderText('transaction.titlePlaceholder'), 'Lunch');
   await fireEvent.changeText(screen.getByLabelText('transaction.amountLabel'), '250');
   await tap(screen.getByText('Snacks'));
-  await tap(screen.getByText('common.add'));
+  // D-G (P5-F1): the pinned button reads "Add ₹X" once an amount is typed.
+  await tap(screen.getByText('transaction.addAmount'));
   await settle();
   return taps;
 };
@@ -150,7 +151,7 @@ it('reconcile’s draft fills in the day and the account, and the expense goes t
   expect(screen.getByText('HDFC')).toBeTruthy();
   await fireEvent.changeText(screen.getByPlaceholderText('transaction.titlePlaceholder'), 'ATM fee');
   await fireEvent.press(screen.getByText('Snacks'));
-  await fireEvent.press(screen.getByText('common.add'));
+  await fireEvent.press(screen.getByText('transaction.addAmount'));
   await settle();
   const [saved] = await services.getAllExpensesByMonth(userId, periodFor('2026-11'));
   expect(saved).toMatchObject({title: 'ATM fee', amount: 350, date: '2026-11-04T12:00:00'});

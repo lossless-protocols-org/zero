@@ -5,6 +5,10 @@
  * dialog's OK resolved nothing and its caller's `await showDialog()` (the
  * delete-all gate, settle-up, budget remove) never resumed. Pending promises
  * are now also rejected if the provider unmounts.
+ *
+ * X1 (design audit 2026-12): `showChoice` keeps a dismiss (escape, Android
+ * back, backdrop) apart from the Cancel button, so a stray tap never picks a
+ * second choice; `showDialog` still reads a dismiss as `false`.
  */
 import React from 'react';
 import {act, fireEvent, render, screen} from '@testing-library/react-native';
@@ -85,5 +89,111 @@ describe('DialogContext', () => {
     for (const outcome of await outcomes) {
       expect(outcome.status === 'rejected' && outcome.reason instanceof DialogUnmountedError).toBe(true);
     }
+  });
+});
+
+/** The card a screen reader escapes from; its escape gesture is the dismiss path (same handler as backdrop and back). */
+const escapeDialog = async () => {
+  const card = screen.container.queryAll(node => node.props['accessibilityViewIsModal'] === true).at(-1);
+  if (!card) {
+    throw new Error('no dialog card');
+  }
+  await fireEvent(card, 'accessibilityEscape');
+};
+
+describe('X1: showChoice', () => {
+  it('a dismiss resolves "dismissed", not the Cancel choice', async () => {
+    await mount();
+    let result: Promise<string> | undefined;
+    await act(() => {
+      result = api().showChoice({message: 'Keep your data?', okLabel: 'Keep', cancelLabel: 'Start fresh'});
+    });
+    await escapeDialog();
+    await expect(result).resolves.toBe('dismissed');
+  });
+
+  it('the two buttons resolve "ok" and "cancel"', async () => {
+    await mount();
+    let first: Promise<string> | undefined;
+    await act(() => {
+      first = api().showChoice({message: 'Which?', okLabel: 'Rule', cancelLabel: 'This one'});
+    });
+    await fireEvent.press(screen.getByRole('button', {name: 'This one'}));
+    await expect(first).resolves.toBe('cancel');
+    await wait(450);
+    let second: Promise<string> | undefined;
+    await act(() => {
+      second = api().showChoice({message: 'Which?', okLabel: 'Rule', cancelLabel: 'This one'});
+    });
+    await fireEvent.press(screen.getAllByRole('button', {name: 'Rule'}).at(-1) ?? screen.getByText('Rule'));
+    await expect(second).resolves.toBe('ok');
+  });
+
+  it('showDialog still reads a dismiss as false', async () => {
+    await mount();
+    let result: Promise<boolean> | undefined;
+    await act(() => {
+      result = api().showDialog({message: 'Close it?'});
+    });
+    await escapeDialog();
+    await expect(result).resolves.toBe(false);
+  });
+
+  it('a danger dialog must name its verb (compile-time)', () => {
+    // Never called: the check is tsc's (`bun run typecheck` covers __tests__).
+    const typeOnly = () => {
+      // @ts-expect-error tone 'danger' requires okLabel
+      void api().showDialog({tone: 'danger', message: 'Delete everything?'});
+      void api().showDialog({tone: 'danger', message: 'Delete everything?', okLabel: 'Delete everything'});
+    };
+    expect(typeof typeOnly).toBe('function');
+  });
+});
+
+/**
+ * F11 (design audit 2026-12): a choice between named options, with Cancel as
+ * its own button. An option resolves its key; Cancel and any dismiss resolve
+ * null, which the caller reads as "do nothing" (B4 uses it for budget remove).
+ */
+describe('F11: showChoice with options', () => {
+  const options = [
+    {key: 'month', label: 'This month only'},
+    {key: 'onward', label: 'From December on'},
+  ] as const;
+
+  it('an option resolves its own key', async () => {
+    await mount();
+    let result: Promise<'month' | 'onward' | null> | undefined;
+    await act(() => {
+      result = api().showChoice({message: 'Remove it?', options});
+    });
+    await fireEvent.press(screen.getByRole('button', {name: 'From December on'}));
+    await expect(result).resolves.toBe('onward');
+  });
+
+  it('options stack first, Cancel last on its own button; Cancel resolves null', async () => {
+    await mount();
+    let result: Promise<'month' | 'onward' | null> | undefined;
+    await act(() => {
+      result = api().showChoice({message: 'Remove it?', options});
+    });
+    expect(screen.getAllByRole('button').map(node => node.props['accessibilityLabel'])).toEqual([
+      'This month only',
+      'From December on',
+      'common.cancel',
+    ]);
+    await fireEvent.press(screen.getByRole('button', {name: 'common.cancel'}));
+    await expect(result).resolves.toBeNull();
+  });
+
+  it('a dismiss resolves null, and a named Cancel label is used', async () => {
+    await mount();
+    let result: Promise<'month' | 'onward' | null> | undefined;
+    await act(() => {
+      result = api().showChoice({message: 'Remove it?', options, cancelLabel: 'Keep it'});
+    });
+    expect(screen.getByRole('button', {name: 'Keep it'})).toBeTruthy();
+    await escapeDialog();
+    await expect(result).resolves.toBeNull();
   });
 });

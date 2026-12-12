@@ -5,6 +5,7 @@
  * reads an account.
  */
 import React from 'react';
+import {Platform} from 'react-native';
 import {act, screen} from '@testing-library/react-native';
 import {CategoryScreen} from '../../../../../src/features/categories/screens/CategoryScreen';
 import * as accountService from '../../../../../src/data/services/accountService';
@@ -31,6 +32,9 @@ afterEach(async () => {
   jest.restoreAllMocks();
 });
 
+// F100 (manual-2026-12): iOS draws a tab as a button in a tab bar (RN gives `tab` no UIKit trait).
+const TAB_ROLE = Platform.OS === 'ios' ? 'button' : 'tab';
+
 const settle = () => act(() => new Promise<void>(resolve => setTimeout(resolve, 20)));
 
 it.each([
@@ -43,7 +47,7 @@ it.each([
   const read = jest.spyOn(accountService, 'getAccounts');
   await renderInApp(<CategoryScreen />);
   await settle();
-  expect(screen.getAllByRole('tab')).toHaveLength(2);
+  expect(screen.getAllByRole(TAB_ROLE, {name: 'common.fieldValue'})).toHaveLength(2);
   expect(screen.getByText('categories.tabExpense')).toBeTruthy();
   expect(screen.getByText('categories.tabIncome')).toBeTruthy();
   expect(screen.getByLabelText('categories.addCategory')).toBeVisible();

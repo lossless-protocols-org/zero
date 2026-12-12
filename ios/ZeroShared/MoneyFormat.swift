@@ -23,8 +23,11 @@ struct MoneyFormat: Codable, Equatable {
   /// `amount` ≥ 0, as the app writes it: whole amounts without decimals,
   /// others with the currency's (at most 2, or all 3 for three-decimal ones).
   func format(_ amount: Decimal) -> String {
-    let isWhole = amount == amount.rounded(scale: 0)
-    let places = maxDecimals == 3 ? 3 : (isWhole ? 0 : min(2, maxDecimals))
+    let shown = min(2, maxDecimals)
+    // Whole or not is decided after rounding to the shown decimals (F89): 499.9997 reads 500, not 500.00.
+    let rounded = abs(amount).rounded(scale: shown)
+    let isWhole = rounded == rounded.rounded(scale: 0)
+    let places = maxDecimals == 3 ? 3 : (isWhole ? 0 : shown)
     let fixed = abs(amount).rounded(scale: places)
     let plain = NSDecimalNumber(decimal: fixed).description(withLocale: Locale(identifier: "en_US_POSIX"))
     let pieces = plain.split(separator: ".", maxSplits: 1).map(String.init)

@@ -26,7 +26,6 @@ export const PassphraseFields: React.FC<PassphraseFieldsProps> = ({first, setFir
         colors={colors}
         input={first}
         setInput={setFirst}
-        placeholder={t('autoBackup.passphraseLabel')}
         label={t('autoBackup.passphraseLabel')}
         secureTextEntry
         autoCapitalize="none"
@@ -37,7 +36,6 @@ export const PassphraseFields: React.FC<PassphraseFieldsProps> = ({first, setFir
         colors={colors}
         input={second}
         setInput={setSecond}
-        placeholder={t('autoBackup.passphraseAgainLabel')}
         label={t('autoBackup.passphraseAgainLabel')}
         secureTextEntry
         autoCapitalize="none"
@@ -45,7 +43,7 @@ export const PassphraseFields: React.FC<PassphraseFieldsProps> = ({first, setFir
         disabled={disabled}
       />
       {problem ? (
-        <PrimaryText size={12} color={colors.accentRed} style={gs.mb10} accessibilityLiveRegion="polite">
+        <PrimaryText token="meta" color={colors.error} style={gs.mb10} accessibilityLiveRegion="polite">
           {problem === 'tooShort'
             ? t('autoBackup.passphraseTooShort', {count: MIN_PASSPHRASE_LENGTH})
             : t('autoBackup.passphraseMismatch')}

@@ -5,7 +5,7 @@
  * with a note says it too. Real LokiJS database, real edit form.
  */
 import React from 'react';
-import {act, screen} from '@testing-library/react-native';
+import {act, fireEvent, screen, within} from '@testing-library/react-native';
 import {store} from '../../../../../src/store/store';
 import {resetSession} from '../../../../../src/store/rootReducer';
 import {fetchUserData} from '../../../../../src/store/slices/userIdSlice';
@@ -16,6 +16,7 @@ import {createRefund} from '../../../../../src/data/services/refundService';
 import * as services from '../../../../harness/services';
 import {renderInApp} from '../../../../harness/render';
 import {setMockTranslations} from '../../../../harness/mocks/reactI18next';
+import {navigate} from '../../../../../src/platform/navigationUtils';
 
 jest.mock('react-i18next', () => require('../../../../harness/mocks/reactI18next'));
 // An edit lists the expense's refunds, read on focus; rendered alone, mounted is focused.
@@ -68,4 +69,29 @@ it('ADD-2 a refund with a note names the expense and the note', async () => {
   await createRefund(expenseId, {amount: 200, date: '2026-11-22', note: 'returned one bag'});
   await openEdit();
   expect(screen.getByLabelText(/^Refund on Groceries, returned one bag, .*200.* back, /)).toBeTruthy();
+});
+
+/**
+ * F16 (design audit 2026-12): refunds are a grouped list "Refunds" at the
+ * form's end, each refund a row and then a "Got money back ›" row, never a
+ * small ghost button inside the form body.
+ */
+describe('F16 the Refunds group', () => {
+  it('heads the group, lists each refund as a row, then "Got money back" as a row with a chevron', async () => {
+    await createRefund(expenseId, {amount: 200, date: '2026-11-22', note: ''});
+    await openEdit();
+    expect(screen.getByRole('header', {name: 'refund.section'})).toBeTruthy();
+    const refundRow = screen.getByLabelText(/^Refund on Groceries, /);
+    const more = screen.getByRole('button', {name: 'refund.gotMoneyBack'});
+    expect(within(more).getByTestId('row-chevron')).toBeTruthy();
+    expect(within(refundRow).getByTestId('row-chevron')).toBeTruthy();
+    await fireEvent.press(more);
+    expect(navigate).toHaveBeenLastCalledWith('RefundScreen', {expenseId});
+  });
+
+  it('with nothing refunded yet, the group is the heading and the "Got money back" row', async () => {
+    await openEdit();
+    expect(screen.getByRole('header', {name: 'refund.section'})).toBeTruthy();
+    expect(within(screen.getByRole('button', {name: 'refund.gotMoneyBack'})).getByTestId('row-chevron')).toBeTruthy();
+  });
 });

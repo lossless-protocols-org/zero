@@ -30,6 +30,12 @@ final class ApplyingEntriesTests: XCTestCase {
 
   /// Decimal(Double) keeps 33.33 as 33.32999999999999488 and 0.07 as 0.07000000000000001024;
   /// three of each must still add to exactly 100.20 (audit §3.8).
+  /// F89: a figure that rounds to zero reads as zero, not "₹0.00 back".
+  func testAFigureThatRoundsToZeroReadsAsZero() throws {
+    let s = try ready().applying(entry("e1", .expense, 120.004), sign: -1, now: now, Fixtures.calendar)
+    XCTAssertEqual(s.spentToday, "₹0")
+  }
+
   func testRepeatedAmountsAddExactly() throws {
     var s = try ready()
     for i in 0..<3 {

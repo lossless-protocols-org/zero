@@ -66,6 +66,18 @@ it('hides the swipe buttons from assistive tech: the row already carries their a
   expect(screen.queryByLabelText('common.edit')).toBeNull();
 });
 
+// F101 (manual-2026-12, I-028): accessibilityElementsHidden only hides a view's children on iOS, so each
+// closed action was still an element (Edit, Edit, Delete, Delete under every row).
+it('exposes no closed swipe action to screen readers, only the row’s actions', async () => {
+  mockSwipe.enabled = true;
+  await show();
+  for (const label of ['common.edit', 'common.delete']) {
+    for (const host of screen.getAllByLabelText(label, {includeHiddenElements: true})) {
+      expect(host.props['accessible']).toBe(false);
+    }
+  }
+});
+
 it('draws the swipe action icons only once the row starts opening (2.7.1 gate: cold-scroll jank)', async () => {
   mockSwipe.enabled = true;
   await show();
@@ -90,5 +102,108 @@ describe.each([true, false])('long-press with swipe %s', swipe => {
     await act(() => onLongPress());
     expect(menu).toHaveBeenCalledWith('row-actions-sheet', expect.anything());
     menu.mockRestore();
+  });
+});
+
+// X18 (design audit 2026-12): a tap on an expense, category or Free debt row did nothing; only a
+// swipe or a long-press reached the row. The row now opens on a tap, for touch and screen readers.
+describe.each([true, false])('tap with swipe %s', swipe => {
+  const showPressable = async () => {
+    const onPress = jest.fn();
+    await renderWithTheme(
+      <GestureHandlerRootView>
+        <SwipeableRow onEdit={jest.fn()} onPress={onPress} colors={await themeColors()} accessibilityLabel="Lunch, ₹12">
+          <Text>Lunch</Text>
+        </SwipeableRow>
+      </GestureHandlerRootView>,
+    );
+    return onPress;
+  };
+
+  it('opens the row on a tap, and the row is a button', async () => {
+    mockSwipe.enabled = swipe;
+    const onPress = await showPressable();
+    await fireEvent.press(screen.getByText('Lunch'));
+    expect(onPress).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole('button', {name: 'Lunch, ₹12'})).toBeTruthy();
+  });
+
+  it('opens the row from a screen reader’s activate', async () => {
+    mockSwipe.enabled = swipe;
+    const onPress = await showPressable();
+    await fireEvent(screen.getByLabelText('Lunch, ₹12'), 'accessibilityAction', {
+      nativeEvent: {actionName: 'activate'},
+    });
+    expect(onPress).toHaveBeenCalledTimes(1);
+  });
+});
+
+it('a tap on an open row closes it rather than opening the entry', async () => {
+  mockSwipe.enabled = true;
+  const onPress = jest.fn();
+  await renderWithTheme(
+    <GestureHandlerRootView>
+      <SwipeableRow onEdit={jest.fn()} onPress={onPress} colors={await themeColors()} accessibilityLabel="Lunch, ₹12">
+        <Text>Lunch</Text>
+      </SwipeableRow>
+    </GestureHandlerRootView>,
+  );
+  const willOpen = handlerOf<['left' | 'right']>(screen.getByText('Lunch'), 'onSwipeableWillOpen');
+  await act(() => willOpen('left'));
+  await fireEvent.press(screen.getByText('Lunch'));
+  expect(onPress).not.toHaveBeenCalled();
+});
+
+describe('H13 (D-O): a swipe right that acts at once', () => {
+  const showActing = async (editOnSwipe: boolean) => {
+    mockSwipe.enabled = true;
+    const onEdit = jest.fn();
+    await renderWithTheme(
+      <GestureHandlerRootView>
+        <SwipeableRow
+          onEdit={onEdit}
+          onDelete={jest.fn()}
+          editOnSwipe={editOnSwipe}
+          colors={await themeColors()}
+          accessibilityLabel="Rent, ₹15,000">
+          <Text>Rent</Text>
+        </SwipeableRow>
+      </GestureHandlerRootView>,
+    );
+    return {onEdit, open: handlerOf<['left' | 'right']>(screen.getByText('Rent'), 'onSwipeableOpen')};
+  };
+
+  it('runs the left action once the row opens to the right, without a second tap', async () => {
+    const {onEdit, open} = await showActing(true);
+    await act(() => open('right'));
+    expect(onEdit).toHaveBeenCalledTimes(1);
+  });
+
+  it('a tap on the action while the row closes does not run it a second time', async () => {
+    const {onEdit, open} = await showActing(true);
+    await act(() => open('right'));
+    handlerOf<[]>(screen.getByLabelText('common.edit', {includeHiddenElements: true}), 'onPress')();
+    expect(onEdit).toHaveBeenCalledTimes(1);
+  });
+
+  it('acts again on the next swipe once the row has closed', async () => {
+    const {onEdit, open} = await showActing(true);
+    await act(() => open('right'));
+    const closed = handlerOf<['left' | 'right']>(screen.getByText('Rent'), 'onSwipeableClose');
+    await act(() => closed('right'));
+    await act(() => open('right'));
+    expect(onEdit).toHaveBeenCalledTimes(2);
+  });
+
+  it('a swipe left still only shows its action', async () => {
+    const {onEdit, open} = await showActing(true);
+    await act(() => open('left'));
+    expect(onEdit).not.toHaveBeenCalled();
+  });
+
+  it('other rows keep the two-step swipe', async () => {
+    const {onEdit, open} = await showActing(false);
+    await act(() => open('right'));
+    expect(onEdit).not.toHaveBeenCalled();
   });
 });

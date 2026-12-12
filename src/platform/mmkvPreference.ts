@@ -69,6 +69,34 @@ export const wholeNumber: StoredForm<number> = {
   write: (key, value) => StorageService.setItemSync(key, String(Math.max(0, Math.round(value)))),
 };
 
+/** Every preference made here, so a change to MMKV behind their backs (a wipe) reaches them all. */
+const reloaders = new Set<() => void>();
+
+/**
+ * Drops every preference's cache after MMKV was changed without `set` (Delete all data, a fresh
+ * start): each reads storage again, or its fallback, and subscribers hear of a value that changed.
+ * Every preference is reloaded even when a listener throws, so none keeps a wiped value (automatic
+ * backup "on" after a wipe); then the first failure is thrown for the caller to log, with a count
+ * of any others.
+ */
+export const reloadAllPreferences = (): void => {
+  const failures: unknown[] = [];
+  reloaders.forEach(reload => {
+    try {
+      reload();
+    } catch (thrown) {
+      failures.push(thrown);
+    }
+  });
+  const [first] = failures;
+  if (failures.length === 1) {
+    throw first;
+  }
+  if (failures.length > 1) {
+    throw new Error(`${failures.length} preferences failed to reload; the first: ${String(first)}`, {cause: first});
+  }
+};
+
 export const createMmkvPreference = <T>(key: string, form: StoredForm<T>, fallback: T): MmkvPreference<T> => {
   const listeners = new Set<() => void>();
   let cached: {value: T} | undefined;
@@ -79,6 +107,20 @@ export const createMmkvPreference = <T>(key: string, form: StoredForm<T>, fallba
     }
     return cached.value;
   };
+
+  reloaders.add(() => {
+    if (!cached) {
+      return; // never read: the next read goes to MMKV anyway
+    }
+    const before = cached;
+    cached = undefined;
+    // An equal value (a kept key) keeps its identity, so nothing re-renders for it.
+    if (JSON.stringify(get()) === JSON.stringify(before.value)) {
+      cached = before;
+      return;
+    }
+    listeners.forEach(listener => listener());
+  });
 
   const subscribe = (listener: () => void) => {
     listeners.add(listener);

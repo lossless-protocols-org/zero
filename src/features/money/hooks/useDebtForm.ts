@@ -8,7 +8,8 @@ import type {DebtData} from '../../../domain/types';
 import {createAmountSchema, expenseSchema, optionalTitleSchema} from '../../../i18n/validationSchema';
 import {getISODateTime} from '../../../domain/dates';
 import {BORROW} from '../../../domain/debtType';
-import {goBack} from '../../../platform/navigationUtils';
+import {leaveSaved} from '../../../ui/hooks/useDiscardGuard';
+import {useLinkedConfirm} from '../../../ui/hooks/useLinkedConfirm';
 import {useReportSaveFailure} from '../../../ui/hooks/useReportFailure';
 
 /** The debt being edited, as read from the database (M19). */
@@ -33,6 +34,7 @@ export const useDebtForm = (debtorId: string, editing?: EditedDebt) => {
   const isValid = nameSchema.isValid(debtName) && amountSchema.isValid(Number(debtAmount));
 
   const reportSaveFailure = useReportSaveFailure('debt.saveFailed');
+  const confirmLinked = useLinkedConfirm();
 
   // A second tap while the first save is still writing must not write the debt twice (M7).
   const savingRef = useRef(false);
@@ -42,6 +44,16 @@ export const useDebtForm = (debtorId: string, editing?: EditedDebt) => {
       return;
     }
     savingRef.current = true;
+    // A let-go settlement row moves its expense or money in too: say so first (D-M).
+    const moves =
+      editing !== undefined &&
+      (Number(debtAmount) !== editing.amount ||
+        createdAt !== editing.date ||
+        (account.chosen !== undefined && account.chosen !== editing.accountId));
+    if (moves && (await confirmLinked({kind: 'debt', id: editing.id}, 'edit')) === 'cancelled') {
+      savingRef.current = false;
+      return;
+    }
     try {
       if (editing) {
         await updateDebtById(editing.id, Number(debtAmount), debtName, createdAt, debtsType, account.chosen);
@@ -55,7 +67,7 @@ export const useDebtForm = (debtorId: string, editing?: EditedDebt) => {
       await reportSaveFailure(error);
       return;
     }
-    goBack(); // the screen underneath reads its debts again on focus (useFreshWhileFocused)
+    leaveSaved(); // the screen underneath reads its debts again on focus (useFreshWhileFocused)
   }, [
     isValid,
     editing,
@@ -66,6 +78,7 @@ export const useDebtForm = (debtorId: string, editing?: EditedDebt) => {
     createdAt,
     debtsType,
     account.chosen,
+    confirmLinked,
     reportSaveFailure,
   ]);
 

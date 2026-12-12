@@ -76,7 +76,7 @@ export const ProAnnouncements = () => {
   }, [applied, endedAtMs, state]);
 
   const {behind} = useRecurringState();
-  const {showDialog} = useDialog();
+  const {showChoice} = useDialog();
   const {t} = useTranslation();
   useEffect(() => {
     const fresh = behind.filter(rule => !askedAbout.has(`${rule.ruleId}:${rule.missed}`));
@@ -84,13 +84,14 @@ export const ProAnnouncements = () => {
       return;
     }
     fresh.forEach(rule => askedAbout.add(`${rule.ruleId}:${rule.missed}`));
-    void showDialog({
+    // Later and a dismiss both leave it: the rules stay behind and Coming up still shows them.
+    void showChoice({
       type: 'info',
       message: t('recurring.missedPrompt'),
       okLabel: t('recurring.missedSee'),
       cancelLabel: t('recurring.missedLater'),
-    }).then(see => (see ? navigate('RecurringScreen') : undefined));
-  }, [applied, behind, showDialog, t]);
+    }).then(choice => (choice === 'ok' ? navigate('RecurringScreen') : undefined));
+  }, [applied, behind, showChoice, t]);
 
   return null;
 };

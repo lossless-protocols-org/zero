@@ -83,7 +83,9 @@ enum ZeroEntries {
 
   /// Queues an entry; returns what the user is told ("₹120 added to Food").
   @discardableResult
-  static func add(_ kind: PendingEntry.Kind, amount: Double, categoryId: String, title: String) throws -> String {
+  static func add(
+    _ kind: PendingEntry.Kind, amount: Double, categoryId: String, title: String, accountId: String? = nil
+  ) throws -> String {
     guard let snapshot = SharedStore.snapshot(), snapshot.ready else { throw ZeroIntentError.notReady }
     guard amount.isFinite, amount > 0, amount <= maxAmount else { throw ZeroIntentError.badAmount }
     let money = format(amount, snapshot)
@@ -94,7 +96,7 @@ enum ZeroEntries {
     SharedStore.enqueue(
       PendingEntry(
         id: UUID().uuidString.lowercased(), kind: kind, amount: amount, categoryId: categoryId, title: title,
-        date: PendingEntry.localDateTime(Date())),
+        date: PendingEntry.localDateTime(Date()), accountId: accountId),
       label: label)
     WidgetCenter.shared.reloadAllTimelines()
     return kind == .income
@@ -180,7 +182,7 @@ struct RepeatLastExpenseIntent: AppIntent {
     guard let last = SharedStore.snapshot()?.last else { throw ZeroIntentError.nothingToRepeat }
     let said = try ZeroEntries.add(
       .expense, amount: last.amount, categoryId: last.categoryId,
-      title: last.title == last.categoryName ? "" : last.title)
+      title: last.title == last.categoryName ? "" : last.title, accountId: last.accountId)
     return .result(dialog: IntentDialog(stringLiteral: said))
   }
 }
@@ -220,6 +222,8 @@ struct AddAgainIntent: AppIntent {
   @Parameter(title: "intents_what_for") var title: String
   @Parameter(title: "intents_amount") var amount: Double
   @Parameter(title: "intents_category") var categoryId: String
+  /// The account it was paid from (F34); nil: the default.
+  @Parameter(title: "intents_again") var accountId: String?
 
   init() {}
 
@@ -228,10 +232,11 @@ struct AddAgainIntent: AppIntent {
     title = again.title == again.categoryName ? "" : again.title
     amount = again.amount
     categoryId = again.categoryId
+    accountId = again.accountId
   }
 
   func perform() async throws -> some IntentResult {
-    try ZeroEntries.add(.expense, amount: amount, categoryId: categoryId, title: title)
+    try ZeroEntries.add(.expense, amount: amount, categoryId: categoryId, title: title, accountId: accountId)
     return .result()
   }
 }

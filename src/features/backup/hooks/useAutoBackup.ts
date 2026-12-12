@@ -119,7 +119,14 @@ export const useAutoBackup = () => {
     });
 
   const turnOff = async () => {
-    if (!(await showDialog({type: 'warning', message: t('autoBackup.turnOffConfirm')}))) {
+    if (
+      !(await showDialog({
+        type: 'warning',
+        tone: 'danger',
+        message: t('autoBackup.turnOffConfirm'),
+        okLabel: t('autoBackup.turnOffOk'),
+      }))
+    ) {
       return;
     }
     await step('off', async () => {

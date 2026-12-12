@@ -55,7 +55,16 @@ const incomeDataSlice = createSlice({
 export const selectIncomes = (state: RootState, yearMonth: string): IncomeData[] =>
   state.income.months[yearMonth]?.data ?? NO_INCOMES;
 
-/** What came in during `yearMonth`. */
-export const selectReceived = createSelector([selectIncomes], incomes => sumAmounts(incomes));
+const NOTHING_HIDDEN: ReadonlySet<string> = new Set();
+
+/**
+ * What came in during `yearMonth`. `hidden` (the undo host's ids,
+ * ui/context/UndoContext): money in whose delete waits on the undo strip is
+ * out of the figure at once (owner ruling A6). Pass the context's set itself.
+ */
+export const selectReceived = createSelector(
+  [selectIncomes, (_state: RootState, _yearMonth: string, hidden: ReadonlySet<string> = NOTHING_HIDDEN) => hidden],
+  (incomes, hidden) => sumAmounts(hidden.size === 0 ? incomes : incomes.filter(income => !hidden.has(income.id))),
+);
 
 export const incomeReducer = incomeDataSlice.reducer;

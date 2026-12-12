@@ -1,63 +1,39 @@
 import React from 'react';
-import {Pressable, StyleSheet, View} from 'react-native';
+import {View} from 'react-native';
 import {useTranslation} from 'react-i18next';
-import {PrimaryText} from '../atoms/PrimaryText';
-import type {ThemeColors} from '../hooks/useThemeColors';
+import {SegmentedControl} from './SegmentedControl';
 import {gs} from '../globalStyles';
 
-/** The two flows a new entry can be (round three, the thesis): money that went out, or came in. */
-type EntryKind = 'spent' | 'in';
+export type EntryKind = 'spent' | 'in';
 
 interface EntryKindSwitchProps {
   value: EntryKind;
+  /** Called only for the other side: pressing the side shown does nothing. */
   onChange: (next: EntryKind) => void;
-  colors: ThemeColors;
 }
 
 /**
- * The top of Home's add form: Spent or Money in. Home's one plus adds every
- * flow of the month, so money in is entered here, not on the Money tab. It
- * opens on Spent, so adding an expense costs the taps it always did.
+ * The add form's Spent / Money in switch (owner walk 2026-12-12): the first
+ * row of the body, under the standard bar, never in it. It swaps the form in
+ * place, so it is drawn as tabs.
  */
-export const EntryKindSwitch: React.FC<EntryKindSwitchProps> = ({value, onChange, colors}) => {
+export const EntryKindSwitch: React.FC<EntryKindSwitchProps> = ({value, onChange}) => {
   const {t} = useTranslation();
-  const kinds: ReadonlyArray<{key: EntryKind; label: string}> = [
-    {key: 'spent', label: t('transaction.kindSpent')},
-    {key: 'in', label: t('money.received')},
-  ];
-  // Two separate buttons, 8 apart (board a-add): the chosen one dark, the other quiet.
   return (
-    <View accessibilityRole="tablist" style={[gs.row, gs.gap8, gs.mb15]}>
-      {kinds.map(kind => {
-        const selected = kind.key === value;
-        return (
-          <Pressable
-            key={kind.key}
-            onPress={() => {
-              if (!selected) {
-                onChange(kind.key);
-              }
-            }}
-            accessibilityRole="tab"
-            accessibilityState={{selected}}
-            accessibilityLabel={kind.label}
-            style={[
-              gs.flex1,
-              gs.center,
-              gs.rounded12,
-              styles.button,
-              {backgroundColor: selected ? colors.primaryText : colors.secondaryAccent},
-            ]}>
-            <PrimaryText size={14} weight="medium" color={selected ? colors.buttonText : colors.secondaryText}>
-              {kind.label}
-            </PrimaryText>
-          </Pressable>
-        );
-      })}
+    <View style={gs.mb15}>
+      <SegmentedControl
+        semantics="tabs"
+        options={[
+          {key: 'spent', label: t('transaction.kindSpent')},
+          {key: 'in', label: t('money.received')},
+        ]}
+        value={value}
+        onChange={next => {
+          if (next !== value) {
+            onChange(next);
+          }
+        }}
+      />
     </View>
   );
 };
-
-const styles = StyleSheet.create({
-  button: {height: 44},
-});

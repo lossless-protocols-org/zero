@@ -19,7 +19,7 @@ import {appendErrorLog} from '../../../platform/errorLog';
 export const useDataActions = () => {
   const {t} = useTranslation();
   const dispatch = useAppDispatch();
-  const {showDialog, showAlert} = useDialog();
+  const {showDialog, showChoice, showAlert} = useDialog();
 
   /**
    * Delete-everything flow, with the backup step treated as a real gate.
@@ -36,14 +36,18 @@ export const useDataActions = () => {
    */
   const handleDeleteAllData = useCallback(
     async (exportFn?: () => Promise<ExportOutcome>) => {
-      const wantsBackup = await showDialog({
+      const backupChoice = await showChoice({
         type: 'info',
         message: t('settings.deleteBackupPrompt'),
         okLabel: t('settings.export'),
         cancelLabel: t('common.skip'),
       });
+      // A dismiss (backdrop, back) is not "Skip": the delete stops here (X1).
+      if (backupChoice === 'dismissed') {
+        return;
+      }
 
-      if (wantsBackup && exportFn) {
+      if (backupChoice === 'ok' && exportFn) {
         const outcome = await exportFn();
         if (outcome !== 'saved') {
           // 'failed' has already surfaced its own error (or the storage-permission
@@ -59,7 +63,9 @@ export const useDataActions = () => {
 
       const confirmed = await showDialog({
         type: 'warning',
+        tone: 'danger',
         message: t('settings.deleteConfirm'),
+        okLabel: t('settings.deleteAllOk'),
       });
       if (!confirmed) return;
 
@@ -92,15 +98,16 @@ export const useDataActions = () => {
         appendErrorLog(error, false);
       }
     },
-    [dispatch, showAlert, showDialog, t],
+    [dispatch, showAlert, showChoice, showDialog, t],
   );
 
   const handleExportResult = useCallback(
-    async (success: boolean, message?: string) => {
+    async (success: boolean, message?: string, savedAs?: string) => {
       if (success) {
+        // BK4: name the file where zero put it (Android: Downloads); after the iOS share sheet, the person chose.
         await showAlert({
           type: 'success',
-          message: t('settings.exportSuccess'),
+          message: savedAs ? t('settings.exportSavedAndroid', {fileName: savedAs}) : t('settings.exportSharedIos'),
         });
       } else {
         await showAlert({
@@ -125,6 +132,7 @@ export const useDataActions = () => {
     const confirmed = await showDialog({
       type: 'warning',
       message: t('settings.storagePermission'),
+      okLabel: t('common.openSettings'),
     });
     if (confirmed) {
       // Some OEM builds have no Settings activity to open; keep the cause in Diagnostics.

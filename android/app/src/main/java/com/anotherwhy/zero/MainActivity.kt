@@ -1,7 +1,9 @@
 package com.anotherwhy.zero
 
 import android.content.Intent
+import android.content.res.Configuration
 import android.os.Bundle
+import androidx.core.view.WindowCompat
 import com.facebook.react.ReactActivity
 import com.facebook.react.ReactActivityDelegate
 import com.facebook.react.defaults.DefaultNewArchitectureEntryPoint.fabricEnabled
@@ -16,6 +18,26 @@ class MainActivity : ReactActivity() {
     // kills the app in the background. react-native-screens does not
     // support fragment restoration and will crash with IllegalStateException.
     super.onCreate(null)
+    applySystemBarAppearance(resources.configuration)
+  }
+
+  /**
+   * The in-app theme reaches AppCompat's night mode through
+   * Appearance.setColorScheme (X4). `uiMode` is in the manifest's
+   * configChanges, so the activity is not recreated: the nav bar's buttons
+   * are set here again, dark on a light theme and light on a dark one.
+   * `fontScale` is there too (F06): FontScaleSync hands the new text size to
+   * JavaScript, which React Native itself does only on the next resume (A-400).
+   */
+  override fun onConfigurationChanged(newConfig: Configuration) {
+    super.onConfigurationChanged(newConfig)
+    applySystemBarAppearance(newConfig)
+    FontScaleSync.publish(reactHost?.currentReactContext)
+  }
+
+  private fun applySystemBarAppearance(config: Configuration) {
+    val night = (config.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
+    WindowCompat.getInsetsController(window, window.decorView).isAppearanceLightNavigationBars = !night
   }
 
   /**

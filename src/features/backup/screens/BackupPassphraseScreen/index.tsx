@@ -1,10 +1,12 @@
 import React, {useState} from 'react';
-import {ScrollView, View} from 'react-native';
+import {View} from 'react-native';
 import {useTranslation} from 'react-i18next';
 import {PrimaryView} from '../../../../ui/atoms/PrimaryView';
-import {AppHeader} from '../../../../ui/atoms/AppHeader';
+import {AppBar} from '../../../../ui/molecules/AppBar';
+import {HintDisclosure} from '../../../../ui/molecules/HintDisclosure';
 import {PrimaryText} from '../../../../ui/atoms/PrimaryText';
 import {PrimaryButton} from '../../../../ui/atoms/PrimaryButton';
+import {FormScroll} from '../../../../ui/atoms/FormScroll';
 import {useThemeColors} from '../../../../ui/hooks/useThemeColors';
 import {goBack} from '../../../../platform/navigationUtils';
 import {logRejection} from '../../../../platform/errorLog';
@@ -22,17 +24,22 @@ export const BackupPassphraseScreen = () => {
   const [second, setSecond] = useState('');
   return (
     <PrimaryView colors={colors}>
-      <ScrollView
-        keyboardShouldPersistTaps="handled"
-        showsVerticalScrollIndicator={false}
-        contentContainerStyle={gs.pb80}>
-        <View style={[gs.mb20, gs.mt20]}>
-          <AppHeader onPress={goBack} colors={colors} text={t('autoBackup.changePassphraseTitle')} />
+      <AppBar variant="form" title={t('autoBackup.changePassphraseTitle')} leading="back" onLeading={goBack} />
+      {/* F24: the keyboard-aware form scroll, with Save pinned above the keyboard. */}
+      <FormScroll
+        footer={
+          <PrimaryButton
+            onPress={() => logRejection(backup.changePassphrase(first))}
+            colors={colors}
+            buttonTitle={t('autoBackup.save')}
+            loading={backup.busy === 'passphrase'}
+            disabled={passphraseProblem(first, second) !== null || backup.busy !== 'none'}
+          />
+        }>
+        <View style={gs.mb10}>
+          <HintDisclosure id="autoBackup.changePassphraseHint" text={t('autoBackup.changePassphraseHint')} />
         </View>
-        <PrimaryText size={13} color={colors.secondaryText} style={gs.mb10}>
-          {t('autoBackup.changePassphraseHint')}
-        </PrimaryText>
-        <PrimaryText size={13} color={colors.secondaryText} style={gs.mb20}>
+        <PrimaryText token="meta" color={colors.secondaryText} style={gs.mb20}>
           {t('autoBackup.passphraseHint')}
         </PrimaryText>
         <PassphraseFields
@@ -42,14 +49,7 @@ export const BackupPassphraseScreen = () => {
           setSecond={setSecond}
           disabled={backup.busy !== 'none'}
         />
-        <PrimaryButton
-          onPress={() => logRejection(backup.changePassphrase(first))}
-          colors={colors}
-          buttonTitle={t('autoBackup.save')}
-          loading={backup.busy === 'passphrase'}
-          disabled={passphraseProblem(first, second) !== null || backup.busy !== 'none'}
-        />
-      </ScrollView>
+      </FormScroll>
     </PrimaryView>
   );
 };

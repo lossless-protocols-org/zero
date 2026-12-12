@@ -3,7 +3,7 @@ import React, {useCallback, useMemo, useState} from 'react';
 import {useTranslation} from 'react-i18next';
 import {SheetManager, SheetProps, ScrollView as SheetScrollView} from 'react-native-actions-sheet';
 import {FlashList} from '@shopify/flash-list';
-import {CustomBottomSheet} from '../../../ui/atoms/CustomBottomSheet';
+import {CustomBottomSheet} from '../../../ui/molecules/CustomBottomSheet';
 import {useThemeColors} from '../../../ui/hooks/useThemeColors';
 import {CustomInput} from '../../../ui/atoms/CustomInput';
 import {Icon} from '../../../ui/atoms/Icons';
@@ -94,7 +94,7 @@ export const IconPickerSheet: React.FC<SheetProps<'icon-picker-sheet'>> = React.
         {filteredIcons.length === 0 ? (
           <View style={[gs.flex1, gs.center]}>
             <Icon name="search" size={40} color={colors.secondaryText} />
-            <PrimaryText size={14} color={colors.secondaryText} style={gs.mt10}>
+            <PrimaryText token="body" color={colors.secondaryText} style={gs.mt10}>
               {t('sheets.noIconsFound')}
             </PrimaryText>
           </View>

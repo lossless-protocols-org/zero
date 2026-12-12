@@ -5,7 +5,7 @@
  * (a 40 circle and an 8 gap) and the side margin belongs to the swipe container.
  */
 import React from 'react';
-import {screen} from '@testing-library/react-native';
+import {fireEvent, screen} from '@testing-library/react-native';
 import {StyleSheet, Text} from 'react-native';
 import {GestureHandlerRootView} from 'react-native-gesture-handler';
 import {SWIPE_ACTION_SLOT_WIDTH} from '../../../../src/ui/atoms/SwipeAction';
@@ -13,7 +13,11 @@ import {SwipeableRow} from '../../../../src/ui/atoms/SwipeableRow';
 import {renderWithTheme, themeColors} from '../../../harness/render';
 
 jest.mock('react-i18next', () => require('../../../harness/mocks/reactI18next'));
-jest.mock('../../../../src/ui/hooks/usePreference', () => ({usePreference: () => true}));
+const mockSwipe = {enabled: true};
+jest.mock('../../../../src/ui/hooks/usePreference', () => ({usePreference: () => mockSwipe.enabled}));
+beforeEach(() => {
+  mockSwipe.enabled = true;
+});
 
 // The gesture/animation mocks schedule frames that must not fire into the next test.
 beforeEach(() => jest.useFakeTimers());
@@ -62,4 +66,38 @@ it('puts the 16 side margin of an edge-to-edge list on the swipe container, once
 it('adds no side margin on a padded screen', async () => {
   await slotStyles(false);
   expect(marginsAbove('Lunch')).toEqual([]);
+});
+
+// F73 (manual-2026-12, A-029/I-022): with swipe off, a horizontal drag that ended on the row fired its
+// press and opened the editor. A drag is not a tap.
+describe.each([false, true])('a drag across the row (swipe %s)', swipe => {
+  const showPressable = async () => {
+    mockSwipe.enabled = swipe;
+    const onPress = jest.fn();
+    await renderWithTheme(
+      <GestureHandlerRootView>
+        <SwipeableRow onEdit={jest.fn()} onPress={onPress} colors={await themeColors()} accessibilityLabel="Shopping">
+          <Text>Shopping</Text>
+        </SwipeableRow>
+      </GestureHandlerRootView>,
+    );
+    return onPress;
+  };
+  const at = (pageX: number) => ({nativeEvent: {pageX, pageY: 100}});
+
+  it('does not open the row when a horizontal drag ends on it', async () => {
+    const onPress = await showPressable();
+    const row = screen.getByText('Shopping');
+    await fireEvent(row, 'pressIn', at(300));
+    await fireEvent(row, 'press', at(120));
+    expect(onPress).not.toHaveBeenCalled();
+  });
+
+  it('still opens the row on a tap that moves a little', async () => {
+    const onPress = await showPressable();
+    const row = screen.getByText('Shopping');
+    await fireEvent(row, 'pressIn', at(200));
+    await fireEvent(row, 'press', at(204));
+    expect(onPress).toHaveBeenCalledTimes(1);
+  });
 });

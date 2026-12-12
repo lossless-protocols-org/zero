@@ -5,8 +5,12 @@
 import {defaultAccountId} from '../../../../src/data/database/defaultAccount';
 import {database} from '../../../../src/data/database/database';
 import * as services from '../../../harness/services';
-import {Query} from '@nozbe/watermelondb';
+import {Q, Query} from '@nozbe/watermelondb';
 import {periodFor} from '../../../../src/domain/period';
+import {createRule, getRuleById, payOccurrence} from '../../../../src/data/services/recurringService';
+import {seedAccounts} from '../../../harness/accountsSeed';
+import {shiftIsoDay, todayIsoDay} from '../../../../src/domain/dates';
+import {deleteExpenseById} from '../../../../src/data/services/expenseService';
 
 beforeEach(async () => {
   await database.write(async () => {
@@ -134,4 +138,33 @@ describe('createExpense refuses a date the form would not give', () => {
     );
     expect(await database.get('expenses').query().fetchCount()).toBe(2);
   });
+});
+
+/** Ruling A11 (F138): deleting the entry a Paid made puts the occurrence back on its rule. */
+it('deleting the expense a Paid made puts the rule back on that occurrence; one made on its day stays deleted', async () => {
+  const seed = await seedAccounts();
+  const today = todayIsoDay();
+  const fields = {
+    target: 'expense' as const,
+    title: 'Plan',
+    categoryId: seed.snacks,
+    accountId: seed.bank,
+    toAccountId: null,
+    amount: 100,
+    cadence: 'yearly' as const,
+    interval: 1,
+    endDate: null,
+    remindDaysBefore: null,
+  };
+  const ahead = await createRule(seed.userId, {...fields, startDate: shiftIsoDay(today, 20)}, today);
+  const paid = await payOccurrence(ahead, 0, today, '10:00:00');
+  await deleteExpenseById(paid.entryId);
+  expect(await getRuleById(ahead)).toMatchObject({nextIndex: 0, nextRun: shiftIsoDay(today, 20)});
+
+  const made = await createRule(seed.userId, {...fields, title: 'Made', startDate: today}, today, {
+    makeDueThrough: today,
+  });
+  const [row] = await database.get('expenses').query(Q.where('recurring_id', made)).fetch();
+  await deleteExpenseById(row?.id ?? '');
+  expect(await getRuleById(made)).toMatchObject({nextIndex: 1});
 });

@@ -12,8 +12,14 @@ import {encodeSchema} from '@nozbe/watermelondb/adapters/sqlite/encodeSchema';
 import {database} from '../../src/data/database/database';
 import type {Debt} from '../../src/data/database/models/Debt';
 import {schema} from '../../src/data/database/schema';
-import {flowSumsAt} from '../../src/data/services/positionSums';
-import {positionSumsArgs, positionSumsSql, type PositionSumsRow} from '../../src/data/services/positionSumsQuery';
+import {afterCheckSumsAt, flowSumsAt} from '../../src/data/services/positionSums';
+import {
+  afterCheckSumsArgs,
+  afterCheckSumsSql,
+  positionSumsArgs,
+  positionSumsSql,
+  type PositionSumsRow,
+} from '../../src/data/services/positionSumsQuery';
 import {createAccount, setDefaultAccount} from '../../src/data/services/accountService';
 import {createDebt} from '../../src/data/services/debtService';
 import {createTransfer} from '../../src/data/services/transferService';
@@ -24,7 +30,7 @@ import * as services from '../harness/services';
 // knows only the builtins that also exist without the `node:` scheme.
 interface SqliteStatement {
   run: (...args: Array<string | number | null>) => unknown;
-  get: (...args: string[]) => unknown;
+  get: (...args: Array<string | number | null>) => unknown;
 }
 interface SqliteDatabase {
   exec: (sql: string) => void;
@@ -77,6 +83,15 @@ const expectTwinsAgree = async (userId: string, accountIds: readonly string[]): 
         sums[accountId] = js;
       }
     }
+    // Ruling A1's sums of one day's rows made in a created_at range: here each whole day, so every row counts.
+    const windows = DAYS.map(day => ({day, from: 0, to: Number.MAX_SAFE_INTEGER}));
+    const row = db
+      .prepare(afterCheckSumsSql(windows.length))
+      .get(...afterCheckSumsArgs(userId, accountId, windows)) as PositionSumsRow; // one row of w0…w(n−1)
+    expect({accountId, windows: DAYS.map((_, i) => Math.round(row[`w${i}`] ?? 0))}).toEqual({
+      accountId,
+      windows: await afterCheckSumsAt(userId, accountId, windows),
+    });
   }
   db.close();
   return sums;

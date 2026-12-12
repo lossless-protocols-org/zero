@@ -104,6 +104,8 @@ const expenseSchema = z.object({
   refunds: z.array(refundSchema).optional(),
   // v6 (P9). The `ref` of the recurring rule that made it; omitted when entered by hand.
   recurring: field.optional(),
+  // v6 (D-M). A let-go settlement's handle, shared with its debt row; omitted on every other expense.
+  settlement: field.optional(),
 });
 
 /** v5: money that came in. `category` names a category of kind 'income'. */
@@ -117,6 +119,8 @@ const incomeSchema = z.object({
   updatedAt: timestamp.optional(),
   // v6 (P9): the rule that made it, as for expenses.
   recurring: field.optional(),
+  // v6 (D-M): a let-go settlement's handle, as for expenses.
+  settlement: field.optional(),
 });
 
 const currencySchema = z.object({
@@ -144,6 +148,9 @@ const debtSchema = z.object({
   updatedAt: timestamp.optional(),
   // v6. Omitted when the debt touched no account (every debt before 3.0).
   account: field.optional(),
+  // v6 (D-M). On a let-go settlement row: a handle inside this file ('s1'…) that its expense or
+  // money in also carries, so a restore links them again. Omitted on every other debt.
+  settlement: field.optional(),
 });
 
 /** A balance or a gap: may be negative (a card), within the amount bound either way. */

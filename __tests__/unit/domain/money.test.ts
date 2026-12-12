@@ -4,7 +4,7 @@
  * migration does in SQL (the SQLite side is checked in
  * schemaUpgradePaths.bun.test.ts). Runs under jest and bun.
  */
-import {fromMoneyUnits, sumAmounts, toMoneyUnits} from '../../../src/domain/money';
+import {amountPerDay, fromMoneyUnits, sumAmounts, toMoneyUnits} from '../../../src/domain/money';
 import {epochFromIsoDate} from '../../../src/domain/isoEpoch';
 
 describe('sumAmounts', () => {
@@ -23,6 +23,32 @@ describe('sumAmounts', () => {
   it('round-trips money units', () => {
     expect(toMoneyUnits(12.5)).toBe(125_000);
     expect(fromMoneyUnits(toMoneyUnits(0.3))).toBe(0.3);
+  });
+});
+
+// F90 (I-035, I-105, B16): a float divide gave 2,319.99 ÷ 6 = 386.66499…, which printed "386.66".
+describe('amountPerDay', () => {
+  it('divides an amount per day in money units, rounding half up at the currency decimals', () => {
+    expect(2319.99 / 6).toBeLessThan(386.665);
+    expect(amountPerDay(2319.99, 6, 2)).toBe(386.67);
+    expect(amountPerDay(1.005, 1, 2)).toBe(1.01);
+    expect(amountPerDay(8000, 31, 2)).toBe(258.06);
+  });
+
+  it('rounds to whole units for a currency without decimals, and to three for a dinar', () => {
+    expect(amountPerDay(25, 2, 0)).toBe(13);
+    expect(amountPerDay(24, 2, 0)).toBe(12);
+    expect(amountPerDay(0.0025, 1, 3)).toBe(0.003);
+    expect(amountPerDay(10, 3, 3)).toBe(3.333);
+  });
+
+  it('rounds a negative amount away from zero, and gives 0 for no days', () => {
+    expect(amountPerDay(-2319.99, 6, 2)).toBe(-386.67);
+    expect(amountPerDay(500, 0, 2)).toBe(0);
+  });
+
+  it('stays exact for a large total', () => {
+    expect(amountPerDay(99_999_999_999.99, 31, 2)).toBe(3_225_806_451.61);
   });
 });
 

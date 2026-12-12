@@ -6,14 +6,18 @@ import {selectCurrencyCode} from '../../../store/slices/currencyDataSlice';
 import {IncomeRuleError, createIncome, deleteIncome, updateIncome} from '../../../data/services/incomeService';
 import {createAmountSchema, expenseDescriptionSchema} from '../../../i18n/validationSchema';
 import {getISODateTime, isIsoDay, isYearMonth, toDayKey} from '../../../domain/dates';
-import {goBack} from '../../../platform/navigationUtils';
+import {leaveSaved} from '../../../ui/hooks/useDiscardGuard';
 import {appendErrorLog} from '../../../platform/errorLog';
 import {useDialog} from '../../../ui/context/DialogContext';
+import {useUndo} from '../../../ui/context/UndoContext';
+import {displayCategoryName} from '../../../i18n/displayNames';
+import {useFormatAmount} from '../../../ui/hooks/useFormatAmount';
+import {useLinkedConfirm} from '../../../ui/hooks/useLinkedConfirm';
 import type {IncomeData, IsoDay} from '../../../domain/types';
 import {saveRepeating, useRepeat} from '../../../ui/hooks/useRepeat';
 import {useIncomeCategories} from '../../../ui/hooks/useIncomeCategories';
 import {useEntryAccount} from '../../../ui/hooks/useEntryAccount';
-import type {IncomeDraft} from '../../../ui/quickAddDraft';
+import type {EntryFields, IncomeDraft} from '../../../ui/quickAddDraft';
 import {currentPeriodFor} from '../../../pro/monthStart';
 
 /**
@@ -37,9 +41,11 @@ const initialPickerDate = (yearMonth: string | undefined): string => {
  * its day is stored. Every user has an income category from the start (Free
  * has one), so the category is chosen for the user unless they have more.
  */
-export const useIncomeForm = (editing?: IncomeData, yearMonth?: string, draft?: IncomeDraft) => {
+/** `carried`: what the Spent side of the add screen had typed when its switch was used. */
+export const useIncomeForm = (editing?: IncomeData, yearMonth?: string, draft?: IncomeDraft, carried?: EntryFields) => {
   const {t} = useTranslation();
-  const {showAlert, showDialog} = useDialog();
+  const {showAlert} = useDialog();
+  const confirmLinked = useLinkedConfirm();
   const userId = useAppSelector(selectUserId);
   const currencyCode = useAppSelector(selectCurrencyCode);
   // As this tier lists them: one without Pro, so a hidden category is never offered (3.0, L5).
@@ -50,10 +56,10 @@ export const useIncomeForm = (editing?: IncomeData, yearMonth?: string, draft?: 
     if (editing) {
       return `${editing.date}T09:00:00`;
     }
-    return draft ? `${draft.date}T09:00:00` : initialPickerDate(yearMonth);
+    return draft ? `${draft.date}T09:00:00` : (carried?.date ?? initialPickerDate(yearMonth));
   });
-  const [amount, setAmount] = useState(editing ? String(editing.amount) : (draft?.amount ?? ''));
-  const [note, setNote] = useState(editing?.note ?? '');
+  const [amount, setAmount] = useState(editing ? String(editing.amount) : (draft?.amount ?? carried?.amount ?? ''));
+  const [note, setNote] = useState(editing?.note ?? carried?.text ?? '');
   const [hasInteracted, setHasInteracted] = useState(false);
   const [saving, setSaving] = useState(false);
   // Pro's account row: an account is sent only when the user picked one (L6 on an edit).
@@ -100,6 +106,16 @@ export const useIncomeForm = (editing?: IncomeData, yearMonth?: string, draft?: 
       return;
     }
     savingRef.current = true;
+    // A let-go money in moves its settlement row's amount, date and account: say so first (D-M).
+    const moves =
+      editing !== undefined &&
+      (Number(amount) !== editing.amount ||
+        day !== editing.date ||
+        (account.chosen !== undefined && account.chosen !== editing.accountId));
+    if (moves && (await confirmLinked({kind: 'income', id: editing.id}, 'edit')) === 'cancelled') {
+      savingRef.current = false;
+      return;
+    }
     setSaving(true);
     try {
       const input = {categoryId, amount: Number(amount), date: day, note: note.trim(), accountId: account.chosen};
@@ -122,7 +138,7 @@ export const useIncomeForm = (editing?: IncomeData, yearMonth?: string, draft?: 
       return;
     }
     setSaving(false);
-    goBack(); // Money reads its month again on focus (useFreshWhileFocused)
+    leaveSaved(); // Money reads its month again on focus (useFreshWhileFocused)
   }, [
     isValid,
     day,
@@ -131,6 +147,7 @@ export const useIncomeForm = (editing?: IncomeData, yearMonth?: string, draft?: 
     note,
     account.chosen,
     editing,
+    confirmLinked,
     userId,
     showAlert,
     messageFor,
@@ -140,23 +157,50 @@ export const useIncomeForm = (editing?: IncomeData, yearMonth?: string, draft?: 
     ruleAccountId,
   ]);
 
+  // R5, owner ruling D-N: one money in is a single entry, so no confirm. The delete waits behind
+  // the app's undo strip, which names it and shows on the screen this one goes back to. A let-go
+  // money in deletes its settlement row too, so it still asks, naming that row (D-M), and goes at once.
+  const {offer} = useUndo();
+  const formatAmount = useFormatAmount();
   const remove = useCallback(async () => {
     if (!editing) {
       return;
     }
-    const confirmed = await showDialog({type: 'warning', message: t('money.deleteConfirm')});
-    if (!confirmed) {
+    const linked = await confirmLinked({kind: 'income', id: editing.id}, 'delete');
+    if (linked === 'cancelled') {
       return;
     }
-    try {
-      await deleteIncome(editing.id);
-    } catch (error) {
+    const failed = async (error: unknown) => {
       appendErrorLog(error, false);
       await showAlert({type: 'error', message: t('money.deleteFailed')});
+    };
+    const id = editing.id;
+    if (linked === 'confirmed') {
+      try {
+        await deleteIncome(id);
+      } catch (error) {
+        await failed(error);
+        return;
+      }
+      leaveSaved();
       return;
     }
-    goBack();
-  }, [editing, showDialog, showAlert, t]);
+    const category = categories.find(c => c.id === editing.categoryId);
+    const named = {
+      title: editing.note || (category ? displayCategoryName(category.name, t) : ''),
+      amount: formatAmount(editing.amount),
+    };
+    offer({
+      message: t('transaction.deleted', named),
+      undoLabel: t('transaction.undoDeleting', named),
+      announce: t('transaction.deletedAnnounce', named),
+      hides: id,
+      commit: () => deleteIncome(id),
+      onFailed: failed,
+      leaving: true,
+    });
+    leaveSaved();
+  }, [editing, confirmLinked, categories, offer, formatAmount, showAlert, t]);
 
   return {
     account,
@@ -171,7 +215,14 @@ export const useIncomeForm = (editing?: IncomeData, yearMonth?: string, draft?: 
     note,
     setNote,
     amountErrors,
-    onAmountBlur: () => setHasInteracted(true),
+    /** The amount is one that can be saved: the pinned button may name it ("Add ₹130", D-G). */
+    amountIsValid: schemaIssues.length === 0,
+    // The amount is focused when Money in opens: leaving it empty is not an answer yet, so no error then.
+    onAmountBlur: () => {
+      if (amount.trim() !== '') {
+        setHasInteracted(true);
+      }
+    },
     isValid,
     saving,
     save,

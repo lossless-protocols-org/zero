@@ -14,7 +14,7 @@ import {
   getCategoryById,
   mergeCategories,
   CATEGORY_USERS,
-  getArchivedCategoriesInUse,
+  deleteUnusedCategoryById,
   softDeleteCategoryById,
   unarchiveCategory,
 } from '../../../../src/data/services/categoryService';
@@ -202,11 +202,12 @@ describe('archive and bring back (M14b)', () => {
 });
 
 /**
- * Owner, 29 Nov 2026 (M14b): Archived lists only archived categories that
- * something still names. One removed with Delete while unused stays a soft
- * archive in storage but is not listed, and one whose last entry goes drops off.
+ * Owner, 29 Nov 2026 (M14b) and 8 Dec 2026 (C20, manual-2026-12 F72): Archived
+ * lists every archived category, used or not, so "you can bring it back from
+ * Archived" holds. Delete on a category nothing names removes it for good,
+ * so a deleted one is never listed there; a used one cannot be deleted.
  */
-describe('archived categories in use (M14b)', () => {
+describe('deleting an unused category (M14b, C20)', () => {
   it('every table with a category column counts as a use (refunds name their expense, so follow it)', () => {
     const naming = Object.values(schema.tables)
       .filter(table => Object.keys(table.columns).includes('category_id'))
@@ -215,7 +216,7 @@ describe('archived categories in use (M14b)', () => {
     expect([...CATEGORY_USERS].sort()).toEqual(naming);
   });
 
-  it('lists an archived category an expense, money in, a rule or a budget names; not an unused one', async () => {
+  it('refuses a category an expense, money in, a rule or a budget names, and deletes an unused one', async () => {
     const make = (name: string, kind: 'expense' | 'income' = 'expense') =>
       services.createCategory(name, seed.userId, null, null, kind);
     const byExpense = await make('ByExpense');
@@ -235,31 +236,27 @@ describe('archived categories in use (M14b)', () => {
       },
     );
     await services.createIncome(seed.userId, {categoryId: byIncome, amount: 900, date: '2026-11-04', note: ''});
-    for (const id of [byExpense, byRule, byBudget, unused, byIncome]) {
-      await softDeleteCategoryById(id);
+    for (const id of [byExpense, byRule, byBudget, byIncome]) {
+      expect(await ruleError(deleteUnusedCategoryById(id))).toBe('inUse');
+      expect((await getCategoryById(id))?.categoryStatus).toBe(true);
     }
-    expect((await getArchivedCategoriesInUse(seed.userId, 'expense')).map(c => c.name)).toEqual([
-      'ByExpense',
-      'ByRule',
-      'ByBudget',
-    ]);
-    expect((await getArchivedCategoriesInUse(seed.userId, 'income')).map(c => c.name)).toEqual(['ByIncome']);
-    // Still stored, as a soft archive: only the list leaves it out.
-    expect((await getCategoryById(unused))?.categoryStatus).toBe(false);
+    expect(await ruleError(deleteUnusedCategoryById(unused))).toBe('accepted');
+    expect(await getCategoryById(unused)).toBeNull();
   });
 
-  it('an archived category whose last entry goes drops off the list', async () => {
+  it('a category whose last entry goes can then be deleted', async () => {
     const lunch = await services.createExpense(seed.userId, 'Lunch', 120, '', seed.snacks, '2026-11-02T13:00:00');
-    await softDeleteCategoryById(seed.snacks);
-    expect((await getArchivedCategoriesInUse(seed.userId, 'expense')).map(c => c.id)).toEqual([seed.snacks]);
+    expect(await ruleError(deleteUnusedCategoryById(seed.snacks))).toBe('inUse');
     await services.deleteExpenseById(lunch);
-    expect(await getArchivedCategoriesInUse(seed.userId, 'expense')).toEqual([]);
+    expect(await ruleError(deleteUnusedCategoryById(seed.snacks))).toBe('accepted');
+    expect(await getCategoryById(seed.snacks)).toBeNull();
   });
 
-  it('active categories and other users are never listed', async () => {
-    await services.createExpense(seed.userId, 'Lunch', 120, '', seed.snacks, '2026-11-02T13:00:00');
-    const theirs = await services.createCategory('Theirs', 'someone-else', null, null, 'expense');
-    await softDeleteCategoryById(theirs);
-    expect(await getArchivedCategoriesInUse(seed.userId, 'expense')).toEqual([]);
+  it('keeps the last active income category, unused or not', async () => {
+    const salary = defaultIncomeCategoryId(seed.userId);
+    expect(await ruleError(deleteUnusedCategoryById(salary))).toBe('lastIncomeCategory');
+    expect((await getCategoryById(salary))?.categoryStatus).toBe(true);
+    const freelance = await services.createCategory('Freelance', seed.userId, null, null, 'income');
+    expect(await ruleError(deleteUnusedCategoryById(freelance))).toBe('accepted');
   });
 });

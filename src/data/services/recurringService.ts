@@ -12,7 +12,7 @@ import {dayDateClauses} from './expenseDateRange';
 import {toCategoryKind} from './categoryKind';
 import {canTakeExpense, isOwedType, toAccountType} from '../../domain/accounts';
 import {isSpendable} from '../../domain/commitments';
-import {isCalendarDay, shiftIsoDay} from '../../domain/dates';
+import {formatDate, isCalendarDay, shiftIsoDay, todayIsoDay} from '../../domain/dates';
 import {MAX_AMOUNT, MAX_TEXT} from '../../domain/limits';
 import {toMoneyUnits} from '../../domain/money';
 import {
@@ -256,8 +256,9 @@ const assertRuleFields = async (userId: string, fields: RuleFields, current?: Ru
 };
 
 /**
- * Adds a rule. It starts at its first occurrence on or after `today`: a rule
- * dated in the past never makes entries for days before it was set up.
+ * Adds a rule. It starts at its first occurrence on or after `today`. The
+ * add form's Repeat and the rule form (ruling B4) both pass the rule's own
+ * start day as `today`, so a back-dated rule starts on that day.
  * Given `makeDueThrough`, the occurrences due by then are made with it, in
  * the same batch, as "Add them" would (catchUp): an add form's repeating
  * entry. One batch, so a save that fails leaves no rule behind to be made
@@ -424,15 +425,39 @@ export const updateRule = async (
   });
 };
 
-/** Pauses a rule (nothing is made, nothing reminded) or resumes it. Missed occurrences are then asked about. */
-export const setRulePaused = async (ruleId: string, paused: boolean): Promise<void> => {
+/**
+ * Where a resumed rule goes on from. The days it was paused were not missed, so a rule that was
+ * not behind when paused starts from `today` (its first occurrence on or after it, today's
+ * included) and nothing is asked about for them (RULE-026). What was already overdue when it was
+ * paused was missed, so the rule stays on it and it is asked about; one cursor cannot skip the
+ * paused days after it, so they are asked about with it ("add them" or "start from today").
+ * No pause day is stored: the rule's last change stands in for it. An edit while paused moves
+ * that later, which can only ask about more, never drop an occurrence silently.
+ */
+const resumeIndex = (rule: RecurringRule, recurrence: Recurrence, today: IsoDay): number => {
+  const changed = formatDate(rule.updatedAt);
+  const pausedOn = changed < today ? changed : today;
+  if (rule.nextRun !== null && rule.nextRun < pausedOn) {
+    return rule.nextIndex;
+  }
+  return firstIndexOnOrAfter(recurrence, rule.nextIndex, today);
+};
+
+/** Pauses a rule (nothing is made, nothing reminded) or resumes it (resumeIndex says from where). */
+export const setRulePaused = async (ruleId: string, paused: boolean, today: IsoDay = todayIsoDay()): Promise<void> => {
   await database.write(async () => {
     const rule = await database.get<RecurringRule>('recurring_rules').find(ruleId);
     if (rule.ruleStatus !== paused) {
       return;
     }
+    const recurrence = recurrenceOf(fieldsOf(rule));
+    const nextIndex = paused ? rule.nextIndex : resumeIndex(rule, recurrence, today);
     await rule.update(r => {
       r.ruleStatus = !paused;
+      if (nextIndex !== rule.nextIndex) {
+        r.nextIndex = nextIndex;
+        r.nextRun = nextRunOf(recurrence, nextIndex);
+      }
     });
   });
 };
@@ -728,8 +753,13 @@ export const confirmOccurrence = async (ruleId: string, index: number, amount: n
  * Refuses a stale occurrence, a "varies" one (it needs an amount) and a rule
  * that is not active, as the materialiser would.
  */
-export const payOccurrence = async (ruleId: string, index: number, today: IsoDay, time: string): Promise<void> => {
-  await database.write(async () => {
+export const payOccurrence = async (
+  ruleId: string,
+  index: number,
+  today: IsoDay,
+  time: string,
+): Promise<PaidOccurrence> =>
+  database.write(async () => {
     const rule = await database.get<RecurringRule>('recurring_rules').find(ruleId);
     if (rule.nextIndex !== index || rule.amount === null) {
       throw new RecurringRuleError('notWaiting');
@@ -737,8 +767,81 @@ export const payOccurrence = async (ruleId: string, index: number, today: IsoDay
     if (statusOf(rule, await refsOf(rule.userId)) !== 'active') {
       throw new RecurringRuleError('notWaiting');
     }
-    await database.batch([prepareRow(rule, today, rule.amount, time), prepareAdvance(rule, index)]);
+    const row = prepareRow(rule, today, rule.amount, time);
+    await database.batch([row, prepareAdvance(rule, index)]);
+    return {ruleId, index, table: row.table, entryId: row.id};
   });
+
+/** What a Paid wrote: the occurrence, and the entry made for it (undoPaid reverses it). */
+export interface PaidOccurrence {
+  ruleId: string;
+  index: number;
+  table: string;
+  entryId: string;
+}
+
+/**
+ * Takes a Paid back (owner ruling D-O, its named undo): the entry it made
+ * goes and the rule waits on that occurrence again, in one write. Refuses,
+ * changing nothing, once the rule has moved on since (another Paid, a Skip,
+ * an edit of its schedule).
+ */
+export const undoPaid = async (paid: PaidOccurrence): Promise<void> => {
+  await database.write(async () => {
+    const rule = await database.get<RecurringRule>('recurring_rules').find(paid.ruleId);
+    if (rule.nextIndex !== paid.index + 1) {
+      throw new RecurringRuleError('notWaiting');
+    }
+    const [row] = await database.get(paid.table).query(Q.where('id', paid.entryId)).fetch();
+    const recurrence = recurrenceOf(fieldsOf(rule));
+    await database.batch([
+      ...(row ? [row.prepareDestroyPermanently()] : []),
+      rule.prepareUpdate(r => {
+        r.nextIndex = paid.index;
+        r.nextRun = nextRunOf(recurrence, paid.index);
+      }),
+    ]);
+  });
+};
+
+/**
+ * How close (ms) a row's creation and its rule's last change must be to have been one batch:
+ * Paid writes both together, each stamped with its own `Date.now()`.
+ */
+const SAME_BATCH_MS = 1000;
+
+/**
+ * Owner ruling A11: deleting the entry a Paid made means the bill was not paid, so the rule
+ * waits on that occurrence again (Coming up and the meter show it). Prepared for the delete's
+ * own batch: the rule's rewind, or nothing. A made row keeps no occurrence index, so a row is
+ * taken as a Paid only when both hold:
+ *   - the occurrence the rule last moved past is still to come (after `today`): the producers
+ *     only make days that have come, so only a Paid (or a Skip) moves past a later one;
+ *   - the rule has not changed since this row was written with it (one batch): a later Skip,
+ *     Paid or edit means the rule has moved on, and the delete leaves it where it is.
+ * An entry the producers made on its day is never rewound, so deleting it stays deleted.
+ */
+export const prepareReopenPaid = async (row: Expense | Income | Transfer, today: IsoDay): Promise<Model[]> => {
+  const ruleId = row.recurringId;
+  if (!ruleId) {
+    return [];
+  }
+  const [rule] = await database.get<RecurringRule>('recurring_rules').query(Q.where('id', ruleId)).fetch();
+  if (!rule || rule.nextIndex < 1) {
+    return [];
+  }
+  const recurrence = recurrenceOf(fieldsOf(rule));
+  const index = rule.nextIndex - 1;
+  const sameBatch = Math.abs(rule.updatedAt.getTime() - row.createdAt.getTime()) <= SAME_BATCH_MS;
+  if (occurrence(recurrence, index) <= today || !sameBatch) {
+    return [];
+  }
+  return [
+    rule.prepareUpdate(r => {
+      r.nextIndex = index;
+      r.nextRun = nextRunOf(recurrence, index);
+    }),
+  ];
 };
 
 /** Skips the occurrence a rule is waiting on, making nothing for it. Refuses a stale one, as confirm does. */
@@ -759,6 +862,8 @@ export interface Upcoming {
   day: IsoDay;
   target: RuleTarget;
   title: string;
+  /** The category's stored name ('' when it has none): what an untitled rule is called (owner ruling C30). */
+  categoryName: string;
   /** Null: varies. */
   amount: number | null;
   remindDaysBefore: number | null;
@@ -769,6 +874,8 @@ export interface Upcoming {
   leaves: boolean;
   /** A transfer into a card or a loan: a bill or an EMI, paying down what is owed. */
   paysDebt: boolean;
+  /** A transfer into a card: a card bill (domain/commitments, owner ruling D-L). */
+  paysCard: boolean;
 }
 
 /**
@@ -788,6 +895,15 @@ const leavesSpendable = (rule: RecurringRule, refs: Refs): boolean => {
   }
   const to = rule.toAccountId === null ? undefined : refs.accounts.get(rule.toAccountId);
   return !!from && !!to && isSpendable(toAccountType(from.type)) && !isSpendable(toAccountType(to.type));
+};
+
+/** Whether a rule moves money into a card: a card bill. */
+const paysIntoCard = (rule: RecurringRule, refs: Refs): boolean => {
+  if (toRuleTarget(rule.target) !== 'transfer' || rule.toAccountId === null) {
+    return false;
+  }
+  const to = refs.accounts.get(rule.toAccountId);
+  return !!to && toAccountType(to.type) === 'card';
 };
 
 /** Whether a rule moves money into a card or a loan (a bill, an EMI). */
@@ -821,6 +937,7 @@ export const getUpcoming = async (userId: string, fromDay: IsoDay, days: number)
     const recurrence = recurrenceOf(fieldsOf(rule));
     const leaves = leavesSpendable(rule, refs);
     const paysDebt = paysDownDebt(rule, refs);
+    const paysCard = paysIntoCard(rule, refs);
     for (let index = firstIndexOnOrAfter(recurrence, rule.nextIndex, fromDay); ; index++) {
       const day = nextRunOf(recurrence, index);
       if (day === null || compareDays(day, until) > 0) {
@@ -832,10 +949,12 @@ export const getUpcoming = async (userId: string, fromDay: IsoDay, days: number)
         day,
         target: toRuleTarget(rule.target),
         title: rule.title,
+        categoryName: refs.categories.get(rule.categoryId)?.name ?? '',
         amount: rule.amount,
         remindDaysBefore: rule.remindDaysBefore,
         leaves,
         paysDebt,
+        paysCard,
       });
     }
   }

@@ -3,7 +3,7 @@ import {Pressable, StyleSheet, View} from 'react-native';
 import {PrimaryText} from './PrimaryText';
 import type {ThemeColors} from '../hooks/useThemeColors';
 import {AMOUNT_OPERATORS, type AmountOperator} from '../../domain/amountExpression';
-import {gs} from '../globalStyles';
+import {MIN_TOUCH, gs} from '../globalStyles';
 
 /** + − × ÷ = as one row of equal keys, 44 dp tall to touch, then Done where the keyboard has none (iOS). */
 export const AmountOperatorKeys: React.FC<{
@@ -30,7 +30,7 @@ export const AmountOperatorKeys: React.FC<{
               styles.key,
               {backgroundColor: key === '=' ? colors.primaryText : colors.secondaryAccent, opacity: pressed ? 0.6 : 1},
             ]}>
-            <PrimaryText size={20} weight="medium" color={key === '=' ? colors.buttonText : colors.primaryText}>
+            <PrimaryText token="barTitle" weight="medium" color={key === '=' ? colors.onInk : colors.primaryText}>
               {key}
             </PrimaryText>
           </Pressable>
@@ -47,7 +47,7 @@ export const AmountOperatorKeys: React.FC<{
           styles.done,
           {opacity: pressed ? 0.6 : 1},
         ]}>
-        <PrimaryText size={15} weight="semibold">
+        <PrimaryText token="body" weight="semibold">
           {doneLabel}
         </PrimaryText>
       </Pressable>
@@ -57,7 +57,8 @@ export const AmountOperatorKeys: React.FC<{
 
 const styles = StyleSheet.create({
   keys: {gap: 8, paddingVertical: 6, paddingHorizontal: 8},
-  key: {minHeight: 44},
-  done: {minHeight: 44, paddingHorizontal: 10},
+  // F77 (manual-2026-12): 48, Android's minimum (44 was iOS's only).
+  key: {minHeight: MIN_TOUCH},
+  done: {minHeight: MIN_TOUCH, minWidth: MIN_TOUCH, paddingHorizontal: 10},
   end: {marginLeft: 'auto'},
 });

@@ -22,6 +22,7 @@ import {MAX_IMPORT_BYTES, loadBackupFile} from '../../../../data/backup/import/l
 import {wipeUserStorage} from '../../../../platform/storageInventory';
 import {decryptBackup} from '../../../../data/backup/vault';
 import {resetSession} from '../../../../store/rootReducer';
+import {followToday} from '../../../../store/slices/monthSelectionSlice';
 
 type ImportedData = ExportData;
 
@@ -91,12 +92,12 @@ const IMPORT_FAILURE_MESSAGE_KEY = {
  * first shown in (audit 2026-11-08 §3.13).
  */
 type UploadMessageKey =
-  | 'existingUser.uploadFile'
+  | 'existingUser.chooseFile'
   | (typeof IMPORT_FAILURE_MESSAGE_KEY)[keyof typeof IMPORT_FAILURE_MESSAGE_KEY]
   | 'existingUser.invalidExport'
   | 'existingUser.invalidKey'
   | 'existingUser.newerVersion'
-  | 'existingUser.syncingData'
+  | 'existingUser.restoring'
   | 'existingUser.writingData'
   | 'existingUser.allDataSynced'
   | 'existingUser.syncError'
@@ -118,6 +119,15 @@ interface LockedBackup {
   base64: string;
   name: string | null;
 }
+
+/** The lines that refuse the picked file: said in red under the card, not as its title (F03). */
+const REFUSAL_KEYS: ReadonlySet<UploadMessageKey> = new Set<UploadMessageKey>([
+  ...Object.values(IMPORT_FAILURE_MESSAGE_KEY),
+  'existingUser.invalidExport',
+  'existingUser.invalidKey',
+  'existingUser.newerVersion',
+  'existingUser.wrongPassphrase',
+]);
 
 interface UploadMessage {
   key: UploadMessageKey;
@@ -150,8 +160,11 @@ export const useExistingUser = () => {
   const {t} = useTranslation();
 
   const [fileName, setFileName] = useState<string | null>(null);
-  const [uploadMessage, setUploadMessage] = useState<UploadMessage>({key: 'existingUser.uploadFile'});
+  const [uploadMessage, setUploadMessage] = useState<UploadMessage>({key: 'existingUser.chooseFile'});
   const [isSyncing, setIsSyncing] = useState(false);
+  // From the moment the picker hands a file back until it is restored, refused or waits for its passphrase:
+  // reading and checking a large file takes a while, and the screen must not be left meanwhile (ONB-014).
+  const [isOpening, setIsOpening] = useState(false);
   const [isSyncComplete, setIsSyncComplete] = useState(false);
   const [syncFailed, setSyncFailed] = useState(false);
   const [syncStatus, setSyncStatus] = useState<SyncStatus>(allStatuses('pending'));
@@ -165,22 +178,28 @@ export const useExistingUser = () => {
   // screen then loads its own month and lists on focus.
   const refreshStores = async () => {
     await dispatch(bootstrapSession());
+    // resetSession cut the months on the day that applied before the restore; bootstrapSession
+    // has just read the restored one. Move to the month today is in, as a cold start does (F16).
+    dispatch(followToday());
   };
 
   const importData = async () => {
     try {
-      setIsSyncing(false);
-      setIsSyncComplete(false);
-      setSyncFailed(false);
-      setSyncStatus(allStatuses('pending'));
-      setSyncStats(EMPTY_STATS);
-
+      // A finished restore stays on screen (and Continue on) until another file is consented to (F17);
+      // a failed one is cleared now, so its name and "failed" do not sit beside the new attempt.
+      if (!isSyncComplete) {
+        setFileName(null);
+        setSyncFailed(false);
+        setSyncStatus(allStatuses('pending'));
+        setSyncStats(EMPTY_STATS);
+      }
       const storagePermissionGranted = await requestStoragePermission();
 
       if (!storagePermissionGranted) {
         const confirmed = await showDialog({
           type: 'warning',
           message: t('existingUser.storagePermissionRequired'),
+          okLabel: t('common.openSettings'),
         });
         if (confirmed) {
           logRejection(Linking.openSettings());
@@ -202,6 +221,8 @@ export const useExistingUser = () => {
       }
 
       const {0: res} = result;
+      setIsOpening(true);
+      setUploadMessage({key: 'existingUser.unlocking'});
       const loaded = await loadBackupFile(
         {uri: res.uri, name: res.name, size: res.size, error: res.error},
         (path, encoding) => RNFS.readFile(path, encoding),
@@ -234,6 +255,8 @@ export const useExistingUser = () => {
       await restore(loaded.json, res.name);
     } catch (error) {
       failed(error);
+    } finally {
+      setIsOpening(false);
     }
   };
 
@@ -283,7 +306,7 @@ export const useExistingUser = () => {
   /** Puts the picked encrypted file down without opening it. */
   const cancelUnlock = () => {
     setLocked(null);
-    setUploadMessage({key: 'existingUser.uploadFile'});
+    setUploadMessage({key: 'existingUser.chooseFile'});
   };
 
   /** Validates a parsed backup and, with consent, replaces the data with it. */
@@ -320,17 +343,24 @@ export const useExistingUser = () => {
       if (existingUsers.length > 0) {
         const confirmed = await showDialog({
           type: 'warning',
+          tone: 'danger',
           message: t('existingUser.replaceDataWarning'),
+          okLabel: t('existingUser.replaceOk'),
         });
         if (!confirmed) {
           // Nothing was touched; the line under the button must not still say "Opening the backup…".
-          setUploadMessage({key: 'existingUser.uploadFile'});
+          setUploadMessage({key: 'existingUser.chooseFile'});
           return;
         }
       }
 
+      // Only now does the screen give up an earlier restore: the new one is about to replace it.
+      setIsSyncComplete(false);
+      setSyncFailed(false);
+      setSyncStatus(allStatuses('pending'));
+      setSyncStats(EMPTY_STATS);
       setFileName(name ?? 'data.json');
-      setUploadMessage({key: 'existingUser.syncingData'});
+      setUploadMessage({key: 'existingUser.restoring'});
       setIsSyncing(true);
 
       // Each row turns "syncing" as its group is prepared, and every row turns
@@ -406,11 +436,8 @@ export const useExistingUser = () => {
   const reUpload = async () => {
     // No pre-wipe: importData validates the new file and swaps data
     // atomically, so a cancelled picker or bad file can't lose anything.
+    // Nor is the finished restore dropped here: restore() does that once the new file is consented to.
     setLocked(null);
-    setFileName(null);
-    setIsSyncComplete(false);
-    setSyncFailed(false);
-    setSyncStats(EMPTY_STATS);
     await importData();
   };
 
@@ -423,9 +450,13 @@ export const useExistingUser = () => {
     importData,
     fileName,
     uploadMessage: t(uploadMessage.key, uploadMessage.params),
+    /** Why the picked file was refused, or null: shown in red under the card (F03). */
+    uploadError: REFUSAL_KEYS.has(uploadMessage.key) ? t(uploadMessage.key, uploadMessage.params) : null,
     reUpload,
     handleContinue,
     isSyncing,
+    /** A picked file is being read and checked: nothing written yet, but the screen is held (ONB-014). */
+    isOpening,
     isSyncComplete,
     syncError: syncFailed ? t('existingUser.syncFailed') : null,
     syncStatus,

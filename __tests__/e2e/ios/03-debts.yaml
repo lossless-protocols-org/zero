@@ -4,21 +4,22 @@
 #          the person shows "Owes you"
 #          a card and a loan added with a balance
 #          settle the person ("Paid me back")
-# Hand figures from small_fixture.expected(today): You owe 97,250 · Owed to you 1,000 · Owed 96,250.
+# Hand figures from small_fixture.expected(today): You owe 97,250 · Owed to you 1,000 · You owe, net 96,250.
 appId: com.anotherwhy.zero
 ---
 - runFlow: common/restore-small.yaml
 - tapOn: 'Debts'
-- assertVisible: 'Owed · today, .*, ₹96,250, You owe ₹97,250, Owed to you ₹1,000.*'
+# design audit 2026-12: the Debts hero reads 'You owe, net' (P5-L2, D-B) and its split 'You owe, ₹x, Owed to you, ₹y' (SummaryFigure)
+- assertVisible: 'You owe, net · today, .*, ₹96,250, You owe, ₹97,250, Owed to you, ₹1,000.*'
 
 # --- a person, added with Pro ---
 - tapOn: 'Add to Debts'
-- tapOn: 'Main account, travel card.*'
+- tapOn: 'Travel card, car loan'
 - inputText: 'QA Meera'
-- hideKeyboard
-- assertVisible: 'A person'
+- runFlow: common/close-text-keyboard.yaml # hideKeyboard cannot close this form's keyboard (2026-12)
+- assertVisible: 'A person, .*' # 2026-12: the switch row carries its hint in the same element
 - tapOn:
-    point: '354,279' # the "A person" switch
+    id: 'is-person' # the "A person" switch row
 - assertVisible: 'Family' # a person's headings
 - tapOn: 'Friends'
 # decision 1 (package A): a person is a name and a heading only, no starting balance section
@@ -31,88 +32,106 @@ appId: com.anotherwhy.zero
 - tapOn: 'Move'
 - assertVisible: 'To, QA Meera · ₹0'
 - assertNotVisible: 'Repeat, .*' # DEBT-5
-- tapOn: '0'
+- tapOn: # the amount field (2026-12: no "0" hint; not its "Amount" label above it)
+    text: 'Amount'
+    below:
+      text: 'Amount'
 - inputText: '700'
 - runFlow: common/close-pad.yaml
-- assertVisible: 'After this: Axis ₹58,850 · QA Meera owes you ₹700.'
+- assertVisible: 'After this: Axis ₹58,850 · QA Meera owes you ₹700 · totals unchanged.'
 - tapOn:
     text: 'Move'
-    below: 'A move is between .*'
+    below: 'After this: .*'
 - runFlow:
     when:
       visible: 'Move money'
     commands: # the first tap can land while the keyboard closes
       - tapOn:
           text: 'Move'
-          below: 'A move is between .*'
+          below: 'After this: .*'
 - assertVisible: 'Owes you · today, .*, ₹700.*'
 - tapOn: 'Go back'
 # owed to you 1,000 + 700 = 1,700 · Owed 97,250 − 1,700 = 95,550
-- assertVisible: 'QA Meera, Owes you · .*, owes you ₹700'
-- assertVisible: 'Owed · today, .*, ₹95,550, You owe ₹97,250, Owed to you ₹1,700.*'
+# P5-D1: a row says which way only under a heading that holds both ways
+- assertVisible: 'QA Meera, .*owes you ₹700'
+- assertVisible: 'You owe, net · today, .*, ₹95,550, You owe, ₹97,250, Owed to you, ₹1,700.*'
 
 # --- a card with 5,000 owed ---
 - tapOn: 'Add to Debts'
-- tapOn: 'Main account, travel card.*'
+- tapOn: 'Travel card, car loan'
 - inputText: 'QA Card'
-- hideKeyboard
+- runFlow: common/close-text-keyboard.yaml # hideKeyboard cannot close this form's keyboard (2026-12)
 - tapOn: 'Cards'
 - tapOn:
-    point: '354,443' # "Has a balance already"
+    id: 'has-balance' # "Has a balance already"
 - assertVisible: 'I owe'
-- tapOn: 'Balance'
+- tapOn: # the amount field, not its "Balance" label above it (same text)
+    text: 'Balance'
+    below:
+      text: 'Balance'
 - inputText: '5000'
-- runFlow: common/return-key.yaml # IOS-5 fixed: the keyboard here has a Done (return) key
-- scrollUntilVisible:
+- runFlow: common/close-pad.yaml # IOS-5: the Balance keyboard has a Done key (taps it by text)
+- scrollUntilVisible: # A12: the owed form now has a Repayment block, so Add sits lower; centre it
     element:
       text: 'Add'
     direction: DOWN
+    centerElement: true
 - tapOn: 'Add'
 - runFlow:
     when:
       visible: 'Add account'
     commands: # the first tap after Done reopens the keyboard on Balance in the driver (as in 02-money; see F-ios-bugs.md)
-      - runFlow: common/return-key.yaml
+      - runFlow: common/close-pad.yaml
       - scrollUntilVisible:
           element:
             text: 'Add'
           direction: DOWN
+          centerElement: true
       - tapOn: 'Add'
-- assertVisible: 'QA Card, You owe · Checked .*, you owe ₹5,000'
+- assertVisible: 'QA Card, (You owe · )?Checked .*, you owe ₹5,000'
 # you owe 97,250 + 5,000 = 102,250 · Owed 100,550
-- assertVisible: 'Owed · today, .*, ₹100,550, You owe ₹102,250, Owed to you ₹1,700.*'
+- assertVisible: 'You owe, net · today, .*, ₹100,550, You owe, ₹102,250, Owed to you, ₹1,700.*'
 
 # --- a loan with 20,000 owed ---
 - tapOn: 'Add to Debts'
-- tapOn: 'Main account, travel card.*'
+- tapOn: 'Travel card, car loan'
 - inputText: 'QA Bike loan'
-- hideKeyboard
+- runFlow: common/close-text-keyboard.yaml # hideKeyboard cannot close this form's keyboard (2026-12)
 - tapOn: 'Loans'
 - tapOn:
-    point: '354,443'
-- tapOn: 'Balance'
+    id: 'has-balance'
+- tapOn: # the amount field, not its "Balance" label above it (same text)
+    text: 'Balance'
+    below:
+      text: 'Balance'
 - inputText: '20000'
-- runFlow: common/return-key.yaml # IOS-5 fixed: the keyboard here has a Done (return) key
-- scrollUntilVisible:
+- runFlow: common/close-pad.yaml # IOS-5: the Balance keyboard has a Done key (taps it by text)
+- scrollUntilVisible: # A12: the owed form now has a Repayment block, so Add sits lower; centre it
     element:
       text: 'Add'
     direction: DOWN
+    centerElement: true
 - tapOn: 'Add'
 - runFlow:
     when:
       visible: 'Add account'
     commands: # the first tap after Done reopens the keyboard on Balance in the driver (as in 02-money; see F-ios-bugs.md)
-      - runFlow: common/return-key.yaml
+      - runFlow: common/close-pad.yaml
       - scrollUntilVisible:
           element:
             text: 'Add'
           direction: DOWN
+          centerElement: true
       - tapOn: 'Add'
-- assertVisible: 'QA Bike loan, You owe · Checked .*, you owe ₹20,000'
+- assertVisible: 'QA Bike loan, (You owe · )?Checked .*, you owe ₹20,000'
 # you owe 122,250 · Owed 120,550
-- assertVisible: 'Owed · today, .*, ₹120,550, You owe ₹122,250, Owed to you ₹1,700.*'
+- assertVisible: 'You owe, net · today, .*, ₹120,550, You owe, ₹122,250, Owed to you, ₹1,700.*'
 
 # --- settle the person: paid me back 700 into Axis ---
+- scrollUntilVisible: # 2026-12: with the card and loan added, the row sits under the tab bar
+    element: 'QA Meera, .*'
+    direction: DOWN
+    centerElement: true
 - tapOn: 'QA Meera, .*'
 - tapOn: 'Settle up'
 - assertVisible: 'QA Meera, Owes you ₹700'
@@ -121,15 +140,16 @@ appId: com.anotherwhy.zero
 - tapOn:
     text: 'Settle'
     index: -1
-- assertVisible: '.*today, .*, ₹0.*'
-- assertVisible: 'To Axis, Move · Settled up, −₹700'
+# D21: a settled person reads 'Nothing between you', no figure; D6: a settlement row reads 'Settled up ₹X'
+- assertVisible: 'Nothing between you'
+- assertVisible: 'Settled up ₹700.*'
 - tapOn: 'Go back'
 - assertVisible: 'QA Meera, Nothing between you, ₹0'
-- assertVisible: 'Owed · today, .*, ₹121,250, You owe ₹122,250, Owed to you ₹1,000.*'
+- assertVisible: 'You owe, net · today, .*, ₹121,250, You owe, ₹122,250, Owed to you, ₹1,000.*'
 
 # survives a restart
 - stopApp
 - launchApp
 - tapOn: 'Debts'
 - assertVisible: 'QA Meera, Nothing between you, ₹0'
-- assertVisible: 'Owed · today, .*, ₹121,250.*'
+- assertVisible: 'You owe, net · today, .*, ₹121,250.*'

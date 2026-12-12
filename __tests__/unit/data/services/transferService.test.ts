@@ -14,6 +14,10 @@ import {
   updateTransfer,
 } from '../../../../src/data/services/transferService';
 import * as services from '../../../harness/services';
+import {Q} from '@nozbe/watermelondb';
+import {createRule, getRuleById, payOccurrence} from '../../../../src/data/services/recurringService';
+import {seedAccounts} from '../../../harness/accountsSeed';
+import {shiftIsoDay, todayIsoDay} from '../../../../src/domain/dates';
 
 let userId = '';
 let cash = '';
@@ -120,4 +124,33 @@ it('deletes', async () => {
 
 it('cannot be recorded without a user', async () => {
   await expect(createTransfer('', input())).rejects.toThrow('user id is empty');
+});
+
+/** Ruling A11 (F138): deleting the entry a Paid made puts the occurrence back on its rule. */
+it('deleting the move a Paid made puts the rule back on that occurrence; one made on its day stays deleted', async () => {
+  const seed = await seedAccounts();
+  const today = todayIsoDay();
+  const fields = {
+    target: 'transfer' as const,
+    title: 'Plan',
+    categoryId: '',
+    accountId: seed.bank,
+    toAccountId: seed.fund,
+    amount: 100,
+    cadence: 'yearly' as const,
+    interval: 1,
+    endDate: null,
+    remindDaysBefore: null,
+  };
+  const ahead = await createRule(seed.userId, {...fields, startDate: shiftIsoDay(today, 20)}, today);
+  const paid = await payOccurrence(ahead, 0, today, '10:00:00');
+  await deleteTransfer(paid.entryId);
+  expect(await getRuleById(ahead)).toMatchObject({nextIndex: 0, nextRun: shiftIsoDay(today, 20)});
+
+  const made = await createRule(seed.userId, {...fields, title: 'Made', startDate: today}, today, {
+    makeDueThrough: today,
+  });
+  const [row] = await database.get('transfers').query(Q.where('recurring_id', made)).fetch();
+  await deleteTransfer(row?.id ?? '');
+  expect(await getRuleById(made)).toMatchObject({nextIndex: 1});
 });

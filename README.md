@@ -205,6 +205,6 @@ zero is free software, licensed under the [GNU General Public License, version 3
 ---
 
 <div align="center">
-  <p>Built with ❤️ in India</p>
+  <p>Built with ❤️</p>
   <p><i>Embrace the simplicity of zero</i></p>
 </div>

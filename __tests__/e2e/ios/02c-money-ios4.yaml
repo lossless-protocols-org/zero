@@ -1,43 +1,41 @@
 # iOS, Pro forced. Finding IOS-4, written as the right behaviour, so it fails while the bug exists:
 # Check balance dated before the "as of" day says the balance becomes the count, while today's
-# balance stays at the "as of" figure. Written for a run on 2026-11-29 (date wheel steps).
+# balance stays at the "as of" figure. Written for a run on 2026-12-05 (date wheel steps; re-dated
+# from 2026-11-29 on the 2026-12 device pass: as-of Nov 10 -> Dec 4, count Nov 5 -> Dec 2).
 appId: com.anotherwhy.zero
 ---
 - runFlow: common/restore-small.yaml
 - tapOn: 'Money'
 
-# IOS-4: an account with 10,000 as of Nov 10, then a count of 9,500 on Nov 5.
-# By the rule (checkpointService test): the Nov 5 count is the starting count, no gap; today's
-# balance stays 10,000 and the Nov 10 count shows +500.
+# IOS-4: an account with 10,000 as of Dec 4, then a count of 9,500 on Dec 2.
+# By the rule (checkpointService test): the Dec 2 count is the starting count, no gap; today's
+# balance stays 10,000 and the Dec 4 count shows +500.
 - tapOn: 'Add account'
-- tapOn: 'Main account, travel card.*'
+- tapOn: 'Main account, savings, cash'
 - inputText: 'QA Savings'
-- hideKeyboard
+- runFlow: common/close-text-keyboard.yaml # hideKeyboard cannot close this form's keyboard (2026-12)
 - tapOn: 'Bank'
 - tapOn:
-    point: '354,361'
-- tapOn: 'Balance'
+    id: 'has-balance'
+- tapOn: # the amount field, not its "Balance" label above it (same text)
+    text: 'Balance'
+    below:
+      text: 'Balance'
 - inputText: '10000'
-- hideKeyboard
+- runFlow: common/close-pad.yaml # the decimal pad's Done bar (IOS-5)
 - tapOn: 'Date, .*'
-- repeat:
-    times: 6
-    commands:
-      - runFlow: common/day-back-3.yaml
-- runFlow: common/day-back-1.yaml
+- runFlow: common/day-back-1.yaml # Dec 5 → Dec 4
 - tapOn: 'Done'
+- assertVisible: 'Date, Dec 4, 2026'
 - tapOn: 'Add'
 - tapOn: 'QA Savings, .*'
 - tapOn: 'Check balance'
 - inputText: '9500'
-- hideKeyboard
+- runFlow: common/close-pad.yaml # the decimal pad's Done bar (IOS-5)
 - tapOn: 'At the end of, .*'
-- repeat:
-    times: 8
-    commands:
-      - runFlow: common/day-back-3.yaml
+- runFlow: common/day-back-3.yaml # Dec 5 → Dec 2
 - tapOn: 'Done'
-- assertVisible: 'At the end of, Nov 5, 2026'
-- assertVisible: 'This becomes the starting count.*'
+- assertVisible: 'At the end of, Dec 2, 2026'
+- assertVisible: '.*This becomes the starting count.*' # 2026-12: one element after the '₹500 less than the record' line
 # the sentence must match what Save records: no "balance becomes ₹9,500" while it stays ₹10,000
 - assertNotVisible: '.*your balance becomes ₹9,500.*'

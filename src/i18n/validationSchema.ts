@@ -1,6 +1,7 @@
 import {i18n} from '.';
 import {formatNumber} from '../platform/numberFormat';
-import {getCurrencyDecimals} from '../platform/currencyLocale';
+import {getCurrencyDecimals, getEffectiveLocaleForCurrency} from '../platform/currencyLocale';
+import {largestAmount} from '../domain/amountExpression';
 
 /**
  * The rules one form field's value must meet, with the message for each.
@@ -16,39 +17,67 @@ import {getCurrencyDecimals} from '../platform/currencyLocale';
  * when this module first loaded.
  */
 export interface FieldRules<T> {
-  /** Every rule the value breaks, in order; [] when it is valid. */
-  issues: (value: T) => Array<{message: string}>;
+  /**
+   * Every rule the value breaks, in order; [] when it is valid. `field` is the
+   * name the field shows on screen (its label), used by a message that names
+   * the field (C24: "Note can be up to 50 characters."); each rule set has its
+   * own fallback for a field with no label.
+   */
+  issues: (value: T, field?: string) => Array<{message: string}>;
   isValid: (value: T) => boolean;
 }
 
-type Rule<T> = readonly [holds: (value: T) => boolean, message: () => string];
+type Rule<T> = readonly [holds: (value: T) => boolean, message: (field: string) => string];
 
-const rules = <T>(...list: ReadonlyArray<Rule<T>>): FieldRules<T> => ({
-  issues: value => list.filter(([holds]) => !holds(value)).map(([, message]) => ({message: message()})),
+const rules = <T>(fallbackField: () => string, ...list: ReadonlyArray<Rule<T>>): FieldRules<T> => ({
+  issues: (value, field) =>
+    list.filter(([holds]) => !holds(value)).map(([, message]) => ({message: message(field ?? fallbackField())})),
   isValid: value => list.every(([holds]) => holds(value)),
 });
+
+/** A rule set for a typed name: every rule sees the name without its outer spaces, as it is saved (B04). */
+const trimmed = (list: FieldRules<string>): FieldRules<string> => ({
+  issues: (value, field) => list.issues(value.trim(), field),
+  isValid: value => list.isValid(value.trim()),
+});
+
+/** C24: one length message for every text field, in the words of the field the user sees. */
+const upTo =
+  (max: number) =>
+  (field: string): string =>
+    i18n.t('validation.maxLength', {field, max});
 
 /**
  * Person/category names accept any script: letters (\p{L}) and combining
  * marks (\p{M}) plus spaces, apostrophes and hyphens. The previous
- * `[A-Za-z\s]` rejected José, हिंदी, Ольga and every non-Latin name — an
- * unacceptable restriction for an app positioned as India-first.
+ * `[A-Za-z\s]` rejected José, हिंदी, Ольга and every non-Latin name.
+ * An empty name breaks only the length rule (F69): the pattern holds on ''.
+ * A category name needs at least one letter or number, so "-" alone is not one (F66).
  */
-const NAME_PATTERN = /^[\p{L}\p{M}\s'-]+$/u;
-const CATEGORY_PATTERN = /^[\p{L}\p{M}\p{N}\s'-]+$/u;
+const NAME_PATTERN = /^[\p{L}\p{M}\s'-]*$/u;
+const CATEGORY_PATTERN = /^[\p{L}\p{M}\p{N}\s'-]*$/u;
+const HAS_LETTER_OR_NUMBER = /[\p{L}\p{N}]/u;
 
 /** Was 18; raised for users whose category names are phrases (App Store, MohemadFaizan). */
 const CATEGORY_NAME_MAX = 40;
 
-export const nameSchema = rules<string>(
-  [value => NAME_PATTERN.test(value), () => i18n.t('validation.nameLettersOnly')],
-  [value => value.length >= 3, () => i18n.t('validation.nameMinLength')],
-  [value => value.length <= 50, () => i18n.t('validation.nameMaxLength')],
+const NAME_MAX = 50;
+const TITLE_MAX = 25;
+const NOTE_MAX = 50;
+
+export const nameSchema = trimmed(
+  rules<string>(
+    () => i18n.t('validation.fieldName'),
+    [value => NAME_PATTERN.test(value), () => i18n.t('validation.nameLettersOnly')],
+    [value => value.length >= 3, () => i18n.t('validation.nameMinLength')],
+    [value => value.length <= NAME_MAX, upTo(NAME_MAX)],
+  ),
 );
 
 export const expenseSchema = rules<string>(
+  () => i18n.t('validation.fieldTitle'),
   [value => value.length >= 1, () => i18n.t('validation.expenseMinLength')],
-  [value => value.length <= 25, () => i18n.t('validation.expenseMaxLength')],
+  [value => value.length <= TITLE_MAX, upTo(TITLE_MAX)],
 );
 
 /**
@@ -56,15 +85,15 @@ export const expenseSchema = rules<string>(
  * borrow made with Move needs no note (thesis), so its row may have none,
  * and editing it must not demand one. The length limit is the title's.
  */
-export const optionalTitleSchema = rules<string>([
-  value => value.length <= 25,
-  () => i18n.t('validation.expenseMaxLength'),
-]);
+export const optionalTitleSchema = rules<string>(
+  () => i18n.t('validation.fieldTitle'),
+  [value => value.length <= TITLE_MAX, upTo(TITLE_MAX)],
+);
 
-export const expenseDescriptionSchema = rules<string>([
-  value => value.length <= 50,
-  () => i18n.t('validation.descriptionMaxLength'),
-]);
+export const expenseDescriptionSchema = rules<string>(
+  () => i18n.t('validation.fieldNote'),
+  [value => value.length <= NOTE_MAX, upTo(NOTE_MAX)],
+);
 
 /**
  * Amount limits follow the currency, not a flat number.
@@ -72,7 +101,7 @@ export const expenseDescriptionSchema = rules<string>([
  * The old cap was 1,000,000 for everyone — fine in dollars, but a month's rent
  * in COP, VND, IDR or KRW is in the millions, and a car does not fit at all
  * (bug sheet: JaimeM, COP). The cap is 10^(9+decimals) major units, never
- * more than 10^11 (MAX_MAJOR_UNITS): money is added as integers of 10⁻⁴
+ * more than 10^11 (domain/amountExpression largestAmount): money is added as integers of 10⁻⁴
  * (numberUtils MONEY_SCALE), so one amount is at most 10^15 units and a sum
  * stays exact up to 2^53 ≈ 9×10^15 units, about 900 billion major units.
  * Without the ceiling a three-decimal currency (KWD, BHD, OMR) allowed 10^12,
@@ -87,11 +116,11 @@ interface AmountLimits {
   decimals: number;
 }
 
-const MAX_MAJOR_UNITS = 1e11;
-
+/** A currency's amount bounds (BudgetSheet now validates through AmountInput, X9). @internal test */
 export const getAmountLimits = (currencyCode?: string): AmountLimits => {
   const decimals = getCurrencyDecimals(currencyCode);
-  return {decimals, min: Math.pow(10, -decimals), max: Math.min(Math.pow(10, 9 + decimals), MAX_MAJOR_UNITS)};
+  // The calculator's "too large" reads the same cap (F52).
+  return {decimals, min: Math.pow(10, -decimals), max: largestAmount(decimals)};
 };
 
 const hasAtMostDecimals = (value: number, decimals: number): boolean => {
@@ -106,10 +135,18 @@ const hasAtMostDecimals = (value: number, decimals: number): boolean => {
  */
 export const createAmountSchema = (currencyCode?: string): FieldRules<number> => {
   const {min, max, decimals} = getAmountLimits(currencyCode);
-  const belowMin = () => i18n.t('validation.amountMin', {min: formatNumber(min, {maximumFractionDigits: decimals})});
-  const finite = rules<number>([value => Number.isFinite(value) && value >= min, belowMin]);
+  // The limits are written the way the currency's amounts are (F96: ₹ in lakhs on an India-region phone).
+  const locale = () => getEffectiveLocaleForCurrency(currencyCode);
+  const belowMin = () =>
+    i18n.t('validation.amountMin', {min: formatNumber(min, {locale: locale(), maximumFractionDigits: decimals})});
+  const amount = () => '';
+  const finite = rules<number>(amount, [value => Number.isFinite(value) && value >= min, belowMin]);
   const bounds = rules<number>(
-    [value => value <= max, () => i18n.t('validation.amountMax', {max: formatNumber(max, {maximumFractionDigits: 0})})],
+    amount,
+    [
+      value => value <= max,
+      () => i18n.t('validation.amountMax', {max: formatNumber(max, {locale: locale(), maximumFractionDigits: 0})}),
+    ],
     [
       value => hasAtMostDecimals(value, decimals),
       () => i18n.t('validation.amountDecimals', {count: decimals, code: (currencyCode ?? '').toUpperCase()}),
@@ -124,8 +161,14 @@ export const createAmountSchema = (currencyCode?: string): FieldRules<number> =>
 /** Currency-agnostic default (2 decimals). Screens should prefer createAmountSchema(code). @internal test */
 export const expenseAmountSchema = createAmountSchema();
 
-export const categorySchema = rules<string>(
-  [value => CATEGORY_PATTERN.test(value), () => i18n.t('validation.categoryLettersOnly')],
-  [value => value.length >= 1, () => i18n.t('validation.categoryMinLength')],
-  [value => value.length <= CATEGORY_NAME_MAX, () => i18n.t('validation.categoryMaxLength', {max: CATEGORY_NAME_MAX})],
+export const categorySchema = trimmed(
+  rules<string>(
+    () => i18n.t('category.nameLabel'),
+    [
+      value => CATEGORY_PATTERN.test(value) && (value === '' || HAS_LETTER_OR_NUMBER.test(value)),
+      () => i18n.t('validation.categoryLettersOnly'),
+    ],
+    [value => value.length >= 1, () => i18n.t('validation.categoryMinLength')],
+    [value => value.length <= CATEGORY_NAME_MAX, upTo(CATEGORY_NAME_MAX)],
+  ),
 );

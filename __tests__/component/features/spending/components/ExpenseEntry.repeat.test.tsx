@@ -75,12 +75,17 @@ it('with Pro, Repeat is a quiet line that opens Never | Week | Month | Year and 
     'transaction.repeatMonth',
     'transaction.repeatYear',
   ]) {
-    expect(screen.getByLabelText(label)).toBeTruthy();
+    expect(screen.getByRole('radio', {name: label})).toBeTruthy();
   }
   // Never: nothing to explain yet.
   expect(screen.queryByTestId('repeat-ends')).toBeNull();
-  await fireEvent.press(screen.getByLabelText('transaction.repeatMonth'));
-  expect(screen.getByTestId('repeat-ends')).toHaveTextContent(/transaction\.repeatNext.*transaction\.repeatEndsNever/);
+  await fireEvent.press(screen.getByRole('radio', {name: 'transaction.repeatMonth'}));
+  // F18: the next day is a line of its own, and Ends a row reading "Never ›".
+  expect(screen.getByText(/^transaction\.repeatNext/)).toBeTruthy();
+  expect(screen.getByTestId('repeat-ends')).toHaveProp(
+    'accessibilityLabel',
+    'transaction.endsLabel, transaction.endsNever',
+  );
 });
 
 it('adding with Month saves a rule from today, and the entry is its first occurrence', async () => {
@@ -89,8 +94,9 @@ it('adding with Month saves a rule from today, and the entry is its first occurr
   await settle();
   await fillNetflix();
   await fireEvent.press(screen.getByTestId('repeat-line'));
-  await fireEvent.press(screen.getByLabelText('transaction.repeatMonth'));
-  await fireEvent.press(screen.getByText('common.add'));
+  await fireEvent.press(screen.getByRole('radio', {name: 'transaction.repeatMonth'}));
+  // D-G (P5-F1): the pinned button reads "Add ₹X" once an amount is typed.
+  await fireEvent.press(screen.getByText('transaction.addAmount'));
   await settle();
 
   const [rule, ...otherRules] = await getRules(userId);
@@ -110,8 +116,8 @@ it('M14a: with Repeat on the description field steps aside (a rule keeps no desc
   await settle();
   expect(screen.getByPlaceholderText('transaction.descriptionPlaceholder')).toBeTruthy();
   await fireEvent.press(screen.getByTestId('repeat-line'));
-  await fireEvent.press(screen.getByLabelText('transaction.repeatMonth'));
+  await fireEvent.press(screen.getByRole('radio', {name: 'transaction.repeatMonth'}));
   expect(screen.queryByPlaceholderText('transaction.descriptionPlaceholder')).toBeNull();
-  await fireEvent.press(screen.getByLabelText('transaction.repeatNever'));
+  await fireEvent.press(screen.getByRole('radio', {name: 'transaction.repeatNever'}));
   expect(screen.getByPlaceholderText('transaction.descriptionPlaceholder')).toBeTruthy();
 });

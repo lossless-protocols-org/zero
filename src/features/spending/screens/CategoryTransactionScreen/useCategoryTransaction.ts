@@ -8,6 +8,8 @@ import {selectUserId} from '../../../../store/slices/userIdSlice';
 import type {HomeStackParamList} from '../../../../navigation/types';
 import {DEFAULTS} from '../../../../domain/sanitize';
 import {netSpent} from '../../../../domain/periodMath';
+import {useUndo} from '../../../../ui/context/UndoContext';
+import {shownSpending} from '../../../../ui/pendingView';
 import {periodFor, rangePeriod} from '../../../../domain/period';
 import type {ExpenseWithCategory, RefundListRow} from '../../../../domain/types';
 import {selectCategoryData} from '../../../../store/slices/categoryDataSlice';
@@ -100,8 +102,12 @@ export const useCategoryTransaction = (route: CategoryTransactionRouteProp) => {
   const refunds = rangeFrom ? (current?.refunds ?? NO_REFUNDS) : monthRows.refunds;
   const refundedByExpense = rangeFrom ? (current?.refundedByExpense ?? NO_REFUNDED) : monthRows.refundedByExpense;
 
-  // Net of those refunds (R2).
-  const totalAmount = useMemo(() => netSpent(transactions, refunds), [transactions, refunds]);
+  // Net of those refunds (R2). A delete waiting out its undo window is out of the figure and the count at
+  // once, as it is out of the list (ruling A6, I-400).
+  const {hidden} = useUndo();
+  const shown = useMemo(() => shownSpending(transactions, refunds, hidden), [transactions, refunds, hidden]);
+  const totalAmount = useMemo(() => netSpent(shown.expenses, shown.refunds), [shown]);
+  const entryCount = shown.expenses.length + shown.refunds.length;
 
   return {
     refunds,
@@ -109,6 +115,7 @@ export const useCategoryTransaction = (route: CategoryTransactionRouteProp) => {
     colors,
     transactions,
     totalAmount,
+    entryCount,
     categoryName,
     categoryColor,
     categoryIcon,

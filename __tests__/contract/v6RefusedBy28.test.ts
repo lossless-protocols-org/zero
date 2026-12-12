@@ -22,6 +22,7 @@ import {generateUniqueKey} from '../../src/data/backup/export/key';
 import {getAllData} from '../../src/data/services/getService';
 import {createTransfer} from '../../src/data/services/transferService';
 import {createCheckpoint} from '../../src/data/services/checkpointService';
+import {settlePerson} from '../../src/data/services/settleService';
 import * as services from '../harness/services';
 import {seedIncomeCategory} from '../harness/incomeCategories';
 import {validateExportEnvelope as validate280} from './frozen/v2.8.0/validate';
@@ -80,6 +81,16 @@ beforeAll(async () => {
   });
   const debtor = await services.createDebtor('Rohit', userId, 'user', 'Person', '#555555');
   await services.createDebt(userId, 500, 'Rent', debtor, '2026-11-04T09:00:00', 'Borrow', {accountId: savings});
+  // D-M: a let-go settlement, whose debt row and money in share a handle in the file.
+  await settlePerson(userId, {
+    debtorId: debtor,
+    amount: 200,
+    date: '2026-11-07T10:00:00',
+    way: 'letGo',
+    categoryId: defaultIncomeCategoryId(userId),
+    description: 'Settled up',
+    title: 'Rohit',
+  });
   await createTransfer(userId, {
     fromAccountId: defaultAccountId(userId),
     toAccountId: savings,
@@ -106,6 +117,8 @@ it('the file holds everything 3.0 adds', () => {
   expect(data['transfers']).toHaveLength(1);
   expect(data['checkpoints']).toHaveLength(1);
   expect((data['categories'] as Array<{kind: string}>).filter(c => c.kind === 'income')).toHaveLength(2);
+  expect((data['debts'] as Array<{settlement?: string}>).map(d => d.settlement)).toContain('s1');
+  expect((data['incomes'] as Array<{settlement?: string}>).map(i => i.settlement)).toContain('s1');
 });
 
 it('2.8.0 refuses it with its "newer version" message, and restores none of it', () => {

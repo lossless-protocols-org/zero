@@ -29,10 +29,10 @@
       "dynamic": {"light": "system_neutral2_700", "dark": "system_neutral2_200"}
     },
     "primary": {
-      "$comment": "Darker than the app's accentGreen in light mode, so white text on it reaches 4.5:1 at widget sizes.",
+      "$comment": "Darker than the app's old accentGreen in light mode, so white text on it reaches 4.5:1 at widget sizes.",
       "android": "widget_primary",
       "light": "#5E7A31",
-      "dark": "#B1FB98",
+      "dark": "#A3C46A",
       "dynamic": {"light": "system_accent1_600", "dark": "system_accent1_200"}
     },
     "onPrimary": {
@@ -69,9 +69,9 @@
     "accent": {
       "$comment": "iOS: the system tints or glasses widgets itself on iOS 26+ Home Screens (accented rendering); these apply in full colour.",
       "ios": "accent",
-      "light": "#6E8B3D",
-      "dark": "#B1FB98",
-      "app": {"light": "accentGreen", "dark": "accentGreen"}
+      "light": "#5F7A2F",
+      "dark": "#A3C46A",
+      "app": {"light": "positiveFill", "dark": "positiveFill"}
     },
     "onAccent": {
       "ios": "onAccent",

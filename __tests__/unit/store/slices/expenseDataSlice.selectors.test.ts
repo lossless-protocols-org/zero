@@ -87,3 +87,30 @@ it('nets the refunds dated in the month, today included, and counts only expense
     refunded: 4.1,
   });
 });
+
+it('leaves out an expense waiting on the undo strip, with its refunds, and stays memoised on the same set', () => {
+  const refund = (id: string, expenseId: string, amount: number, date: string): RefundListRow => ({
+    id,
+    expenseId,
+    amount,
+    date,
+    note: '',
+    title: expenseId,
+    categoryId: 'c',
+  });
+  const period: SpendingPeriod = {
+    expenses: [row('lunch', 100, '2026-10-30T09:00:00'), row('taxi', 40, '2026-10-30T10:00:00')],
+    refunds: [refund('back', 'lunch', 30, '2026-10-30T18:00:00'), refund('fare', 'taxi', 5, '2026-10-30T19:00:00')],
+    refundedByExpense: {lunch: 30, taxi: 5},
+  };
+  store.dispatch(fetchExpensesByMonth.pending('rh', '2026-10'));
+  store.dispatch(fetchExpensesByMonth.fulfilled(period, 'rh', '2026-10'));
+  expect(selectMonthTotals(store.getState(), '2026-10', '2026-10-30').total).toBe(105);
+  const pending: ReadonlySet<string> = new Set(['lunch']);
+  const first = selectMonthTotals(store.getState(), '2026-10', '2026-10-30', pending);
+  // Lunch (100) and the 30 back on it are both gone; Taxi less its 5 back is what is left.
+  expect(first).toEqual({total: 35, count: 1, today: 35, refunded: 5});
+  expect(selectMonthTotals(store.getState(), '2026-10', '2026-10-30', pending)).toBe(first);
+  // A refund alone waiting on the strip comes off what came back.
+  expect(selectMonthTotals(store.getState(), '2026-10', '2026-10-30', new Set(['fare'])).total).toBe(110);
+});

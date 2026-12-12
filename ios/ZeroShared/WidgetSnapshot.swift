@@ -20,6 +20,8 @@ struct WidgetSnapshot: Codable, Equatable {
     var addExpense: String
     var addIncome: String
     var summary: String
+    /// "%@ spending hidden" with amounts hidden, else empty; absent in older snapshots (C7, F35).
+    var hiddenSummary: String?
   }
 
   struct Category: Codable, Equatable, Hashable {
@@ -34,6 +36,8 @@ struct WidgetSnapshot: Codable, Equatable {
     var categoryName: String
     var amount: Double
     var amountText: String
+    /// The account it was paid from (F34); nil in older snapshots: the default account.
+    var accountId: String? = nil
   }
 
   struct Preview: Codable, Equatable {
@@ -252,7 +256,10 @@ struct WidgetSnapshot: Codable, Equatable {
 
   /// What VoiceOver reads for the figures.
   var spokenSummary: String {
-    labels.summary.isEmpty ? "\(monthLabel): \(spentMonth). \(labels.today): \(spentToday)." : labels.summary
+    if !labels.summary.isEmpty { return labels.summary }
+    // Amounts hidden: say so for this (possibly new) month, never the mask (F35).
+    if let hidden = labels.hiddenSummary, !hidden.isEmpty { return Self.fill(hidden, [monthLabel]) }
+    return "\(monthLabel): \(spentMonth). \(labels.today): \(spentToday)."
   }
 
   // MARK: - Entries made outside the app
@@ -285,13 +292,16 @@ struct WidgetSnapshot: Codable, Equatable {
   private mutating func rewrite() {
     guard let live, let rules = money else { return }
     let money = { (value: Decimal) in rules.format(value) }
-    let spend = { (value: Decimal) in
-      value < 0 ? Self.fill(live.templates.back, [money(-value)]) : money(value)
+    // Below zero only when it still reads as more than zero once rounded (F89), as the JS builder decides.
+    let signed = { (value: Decimal) -> Decimal in value < 0 && money(-value) != money(0) ? value : abs(value) }
+    let spend = { (raw: Decimal) -> String in
+      let value = signed(raw)
+      return value < 0 ? Self.fill(live.templates.back, [money(-value)]) : money(value)
     }
     spentMonth = spend(live.spentMonth)
     spentToday = spend(live.spentToday)
     if let total = live.budget, total > 0 {
-      let left = total - live.spentMonth
+      let left = signed(total - live.spentMonth)
       let share = NSDecimalNumber(decimal: live.spentMonth / total).doubleValue
       budget = Budget(
         progress: max(0, min(1, share)),
@@ -303,7 +313,7 @@ struct WidgetSnapshot: Codable, Equatable {
     }
     incomeLine = nil
     if live.received > 0 {
-      let kept = live.received - live.spentMonth
+      let kept = signed(live.received - live.spentMonth)
       incomeLine =
         kept >= 0
         ? Self.fill(live.templates.received, [money(live.received), money(kept)])
@@ -338,6 +348,8 @@ struct PendingEntry: Codable, Equatable {
   var title: String
   /// Local date-time "YYYY-MM-DDTHH:mm:ss".
   var date: String
+  /// The account to save on (F34); nil: the default. The app falls back to it when this one is gone.
+  var accountId: String? = nil
 
   static func localDateTime(_ date: Date, _ calendar: Calendar = .current) -> String {
     let c = WidgetSnapshot.keyCalendar(calendar).dateComponents([.year, .month, .day, .hour, .minute, .second], from: date)
@@ -387,7 +399,8 @@ extension WidgetSnapshot {
           type: QuickAction.typePrefix + "again", title: "\(last.title) \(last.amountText)",
           subtitle: String(localized: "intents_again"), symbol: "arrow.counterclockwise",
           url: Self.quickLink(
-            kind: "expense", categoryId: last.categoryId, amount: Self.plainAmount(last.amount), title: last.title)))
+            kind: "expense", categoryId: last.categoryId, amount: Self.plainAmount(last.amount), title: last.title,
+            accountId: last.accountId)))
     }
     let room = Self.dynamicQuickActions - (last == nil ? 0 : 1)
     for category in (quick ?? []).prefix(room) {
@@ -406,11 +419,15 @@ extension WidgetSnapshot {
   /// zero://quick?kind=…[&categoryId=…][&amount=…][&title=…]. Encoded here, not
   /// by `queryItems`, which leaves "&", "=" and "+" as they are: a title
   /// "Chai & bun" would otherwise split the query.
-  static func quickLink(kind: String, categoryId: String? = nil, amount: String? = nil, title: String? = nil) -> URL {
+  static func quickLink(
+    kind: String, categoryId: String? = nil, amount: String? = nil, title: String? = nil, accountId: String? = nil
+  ) -> URL {
     var components = URLComponents()
     components.scheme = "zero"
     components.host = "quick"
-    let pairs: [(String, String?)] = [("kind", kind), ("categoryId", categoryId), ("amount", amount), ("title", title)]
+    let pairs: [(String, String?)] = [
+      ("kind", kind), ("categoryId", categoryId), ("amount", amount), ("title", title), ("accountId", accountId),
+    ]
     components.percentEncodedQueryItems = pairs.compactMap { name, value in
       value.map { URLQueryItem(name: name, value: $0.addingPercentEncoding(withAllowedCharacters: unreserved)) }
     }

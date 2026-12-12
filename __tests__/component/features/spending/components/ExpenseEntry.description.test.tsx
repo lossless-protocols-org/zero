@@ -51,7 +51,8 @@ it('adding: the description is offered, saved with the expense and kept in the b
   await settle();
   await fillLunch();
   await fireEvent.changeText(screen.getByPlaceholderText('transaction.descriptionPlaceholder'), 'with Asha');
-  await fireEvent.press(screen.getByText('common.add'));
+  // D-G (P5-F1): the pinned button reads "Add ₹X" once an amount is typed.
+  await fireEvent.press(screen.getByText('transaction.addAmount'));
   await settle();
   const [expense, ...others] = await thisMonth();
   expect(others).toEqual([]);
@@ -64,7 +65,7 @@ it('adding: the description is optional', async () => {
   await renderInApp(<ExpenseEntry />);
   await settle();
   await fillLunch();
-  await fireEvent.press(screen.getByText('common.add'));
+  await fireEvent.press(screen.getByText('transaction.addAmount'));
   await settle();
   expect((await thisMonth()).map(e => [e.title, e.description])).toEqual([['Lunch', '']]);
 });
@@ -74,7 +75,7 @@ it('adding: a description over 50 characters blocks Add, as in 2.8', async () =>
   await settle();
   await fillLunch();
   await fireEvent.changeText(screen.getByPlaceholderText('transaction.descriptionPlaceholder'), 'x'.repeat(51));
-  await fireEvent.press(screen.getByText('common.add'));
+  await fireEvent.press(screen.getByText('transaction.addAmount'));
   await settle();
   expect(await thisMonth()).toEqual([]);
 });
@@ -92,4 +93,14 @@ it('editing: an expense without a description can be given one', async () => {
   await fireEvent.press(screen.getByText('common.update'));
   await settle();
   expect((await thisMonth()).map(e => e.description)).toEqual(['office']);
+});
+
+// ADD-025 (manual 2026-12): a too-long title said "Title (optional) can be up to 25 characters.";
+// the error names the field by its plain name.
+it('a too-long title is named "Title" in its error, not by its "(optional)" label', async () => {
+  await renderInApp(<ExpenseEntry />);
+  await settle();
+  await fireEvent.changeText(screen.getByPlaceholderText('transaction.titlePlaceholder'), 'x'.repeat(26));
+  expect(screen.getByText(/can be up to 25 characters/).props['children']).toMatch(/^Title can be up to 25/);
+  expect(screen.queryByText(/transaction\.titleOptionalLabel can be/)).toBeNull();
 });

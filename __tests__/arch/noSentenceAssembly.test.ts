@@ -2,7 +2,7 @@
  * Sentences are whole keys with placeholders, never assembled around a
  * translation in code (audit 2026-11-08 §9). `${amount} ${t('home.remaining')}`
  * fixed English word order for every language ("₹400 left" is "noch 400 ₹"
- * or "متبقي ٤٠٠"); `home.amountLeft` is "{{amount}} left", and a translator
+ * or "متبقي ٤٠٠"); `home.meterLeftOf` is "{{amount}} left of {{budget}}", and a translator
  * moves the placeholder. Required before the store-listing languages become
  * app translations.
  *

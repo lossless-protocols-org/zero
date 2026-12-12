@@ -161,11 +161,13 @@ public enum BackupFormat {
 
 /// Which files in the backup folder are zero's, and which to delete after a
 /// write (docs/BACKUP_FORMAT.md, "Files in the folder"); Android's BackupFiles.kt.
+///
+/// Every name carries this install's tag (`zero-backup-2026-12-08-a1b2.zbak`;
+/// F15, owner ruling A5): a write replaces, prunes and tidies only its own
+/// files, so another install's backups in the same folder, and the untagged
+/// files written before the tag, are never deleted or overwritten.
 public enum BackupFiles {
-  static func matches(_ name: String, _ suffix: String) -> Bool {
-    guard name.hasPrefix("zero-backup-"), name.hasSuffix(suffix) else { return false }
-    return isDay(String(name.dropFirst("zero-backup-".count).dropLast(suffix.count)))
-  }
+  static let prefix = "zero-backup-"
 
   static func isDay(_ day: String) -> Bool {
     let parts = day.split(separator: "-", omittingEmptySubsequences: false)
@@ -173,23 +175,82 @@ public enum BackupFiles {
       && parts.allSatisfy { $0.allSatisfy { $0.isASCII && $0.isNumber } }
   }
 
-  public static func fileName(day: String) -> String? { isDay(day) ? "zero-backup-\(day).zbak" : nil }
+  /// Four lowercase hex characters.
+  public static func isTag(_ tag: String) -> Bool {
+    tag.count == 4 && tag.allSatisfy { ("0"..."9").contains($0) || ("a"..."f").contains($0) }
+  }
 
-  public static func isBackup(_ name: String) -> Bool { matches(name, ".zbak") }
+  /// A new install tag: four lowercase hex characters.
+  public static func newTag() -> String { String(format: "%04x", UInt16.random(in: .min ... .max)) }
 
-  /// What an interrupted write can leave: a partial or a set-aside old file, " (1)" copies included.
-  static func isLeftover(_ name: String) -> Bool {
+  /// The install's tag kept in the file at `url` (F15, owner ruling A5), made and stored when
+  /// there is none. The file is kept out of iCloud and computer backups, so a phone restored or
+  /// migrated from another's backup makes its own tag, as Android does (data_extraction_rules.xml).
+  ///
+  /// Throws, so the write fails with a reason JS logs, when a stored tag cannot be read (it is
+  /// never replaced) or a new one cannot be stored: a tag used once and forgotten would leave this
+  /// install's earlier files unpruned for good. A file that reads but holds no tag is replaced, as
+  /// on Android: there is no tag in it to keep.
+  public static func installTag(at url: URL) throws -> String {
+    do {
+      let data = try Data(contentsOf: url)
+      if let kept = String(data: data, encoding: .utf8), isTag(kept) {
+        // A tag stored before it was excluded is excluded now.
+        try excludeFromBackup(url)
+        return kept
+      }
+    } catch let error as CocoaError where error.code == .fileReadNoSuchFile {
+      // No tag yet: this install makes one below.
+    }
+    let tag = newTag()
+    try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+    try Data(tag.utf8).write(to: url, options: .atomic)
+    try excludeFromBackup(url)
+    return tag
+  }
+
+  private static func excludeFromBackup(_ url: URL) throws {
+    var values = URLResourceValues()
+    values.isExcludedFromBackup = true
+    var target = url
+    try target.setResourceValues(values)
+  }
+
+  /// "zero-backup-<day>-<tag><suffix>" of this install, or nil when the name is not one.
+  static func ownDay(_ name: String, tag: String, suffix: String) -> String? {
+    let ending = "-\(tag)\(suffix)"
+    guard name.hasPrefix(prefix), name.hasSuffix(ending), name.count >= prefix.count + ending.count else { return nil }
+    let day = String(name.dropFirst(prefix.count).dropLast(ending.count))
+    return isDay(day) ? day : nil
+  }
+
+  public static func fileName(day: String, tag: String) -> String? {
+    isDay(day) && isTag(tag) ? "\(prefix)\(day)-\(tag).zbak" : nil
+  }
+
+  /// Any zero backup in the folder, whoever wrote it: tagged, or untagged from before the tag.
+  public static func isBackup(_ name: String) -> Bool {
+    guard name.hasPrefix(prefix), name.hasSuffix(".zbak") else { return false }
+    let stem = String(name.dropFirst(prefix.count).dropLast(".zbak".count))
+    if isDay(stem) { return true }
+    let tagged = stem.split(separator: "-", omittingEmptySubsequences: false)
+    return tagged.count == 4 && isTag(String(tagged[3])) && isDay(tagged[0..<3].joined(separator: "-"))
+  }
+
+  /// What an interrupted write of this install can leave: a partial or a set-aside old file, " (1)" copies included.
+  static func isLeftover(_ name: String, tag: String) -> Bool {
     [".partial", ".replaced"].contains { suffix in
       guard name.hasSuffix(suffix) else { return false }
       let stem = String(name.dropLast(suffix.count))
       let plain = stem.replacingOccurrences(of: #" \(\d+\)$"#, with: "", options: .regularExpression)
-      return matches(plain + suffix, suffix)
+      return ownDay(plain + suffix, tag: tag, suffix: suffix) != nil
     }
   }
 
-  /// Every backup but the newest `keep` (at least one stays), and anything an interrupted write left.
-  public static func toDelete(_ names: [String], keep: Int) -> [String] {
-    let backups = names.filter(isBackup).sorted(by: >)
-    return Array(backups.dropFirst(max(1, keep))) + names.filter(isLeftover)
+  /// Every backup of this install but the newest `keep` (at least one stays), and anything an
+  /// interrupted write of this install left. Other installs' files and untagged ones never.
+  public static func toDelete(_ names: [String], keep: Int, tag: String) -> [String] {
+    let backups = names.filter { ownDay($0, tag: tag, suffix: ".zbak") != nil }.sorted(by: >)
+    return Array(backups.dropFirst(max(1, keep))) + names.filter { isLeftover($0, tag: tag) }
   }
 }

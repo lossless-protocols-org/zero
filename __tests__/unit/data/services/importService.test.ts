@@ -185,6 +185,7 @@ describe('importAllData', () => {
           description: '',
           categoryName: 'No such category',
           recurringRef: null,
+          settlementRef: null,
           date: '2026-08-04',
           accountName: 'Cash',
           createdAt: 0,

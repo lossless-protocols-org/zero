@@ -1,18 +1,24 @@
 import React, {useState} from 'react';
-import {Platform, ScrollView, Switch, View} from 'react-native';
+import {View} from 'react-native';
 import {useTranslation} from 'react-i18next';
 import {useRoute, type RouteProp} from '@react-navigation/native';
 import {PrimaryView} from '../../../../ui/atoms/PrimaryView';
-import {AppHeader} from '../../../../ui/atoms/AppHeader';
+import {AppBar} from '../../../../ui/molecules/AppBar';
+import {HintDisclosure} from '../../../../ui/molecules/HintDisclosure';
 import {PrimaryText} from '../../../../ui/atoms/PrimaryText';
 import {PrimaryButton} from '../../../../ui/atoms/PrimaryButton';
+import {FormScroll} from '../../../../ui/atoms/FormScroll';
 import {CustomInput} from '../../../../ui/atoms/CustomInput';
+import {AmountInput} from '../../../../ui/atoms/AmountInput';
 import {DatePicker} from '../../../../ui/atoms/DatePicker';
 import {ListSection} from '../../../../ui/molecules/ListSection';
-import {ListRow} from '../../../../ui/molecules/ListRow';
+import {Row} from '../../../../ui/molecules/Row';
 import {HeadingPicker} from '../../../../ui/molecules/HeadingPicker';
-import {Segments} from '../../../../ui/molecules/Segments';
-import {useThemeColors, type ThemeColors} from '../../../../ui/hooks/useThemeColors';
+import {SegmentedControl} from '../../../../ui/molecules/SegmentedControl';
+import {ToggleRow} from '../../../../ui/molecules/ToggleRow';
+import {ChoiceChips} from '../../../../ui/molecules/ChoiceChips';
+import {useThemeColors} from '../../../../ui/hooks/useThemeColors';
+import {useLargeText} from '../../../../ui/hooks/useLargeText';
 import {goBack} from '../../../../platform/navigationUtils';
 import {logRejection} from '../../../../platform/errorLog';
 import {ACCOUNT_NAME_MAX, sideOf} from '../../../../domain/accounts';
@@ -21,35 +27,23 @@ import type {HomeStackParamList} from '../../../../navigation/types';
 import {useAccountForm} from '../../hooks/useAccountForm';
 import {nameSchema} from '../../../../i18n/validationSchema';
 import {gs} from '../../../../ui/globalStyles';
+import {useDiscardGuard} from '../../../../ui/hooks/useDiscardGuard';
 
-/** A label with a switch at its end, and the line that says what it does (the `line` rows of the boards). */
+/** A setting of the account: the row is the switch, its line says what it does (X8: ToggleRow). */
 const SwitchLine: React.FC<{
   label: string;
   hint: string;
   value: boolean;
   onChange: (next: boolean) => void;
   disabled?: boolean;
-  colors: ThemeColors;
   testID?: string;
-}> = ({label, hint, value, onChange, disabled = false, colors, testID}) => (
-  <View style={gs.mt10}>
-    <View style={[gs.rowBetweenCenter, gs.h45]}>
-      <PrimaryText size={14} weight="medium" style={gs.flexShrink}>
-        {label}
-      </PrimaryText>
-      <Switch
-        value={value}
-        onValueChange={onChange}
-        disabled={disabled}
-        accessibilityLabel={label}
-        testID={testID}
-        trackColor={{false: colors.inputBorder, true: colors.accentGreen}}
-      />
-    </View>
-    <PrimaryText size={11} color={colors.secondaryText} style={gs.px3}>
-      {hint}
-    </PrimaryText>
-  </View>
+}> = ({label, hint, value, onChange, disabled = false, testID}) => (
+  <ToggleRow title={label} subtitle={hint} value={value} onValueChange={onChange} disabled={disabled} testID={testID} />
+);
+
+/** A mark that cannot change here (A10): its name and its answer with the reason, as a line, not a switch. */
+const FixedLine: React.FC<{title: string; reason: string; testID: string}> = ({title, reason, testID}) => (
+  <Row title={title} subtitle={reason} chevron={false} accessibilityState={{disabled: true}} testID={testID} />
 );
 
 /**
@@ -69,29 +63,64 @@ export const AccountFormScreen = () => {
   const {t} = useTranslation();
   const colors = useThemeColors();
   const form = useAccountForm(accountId, startSide);
+  // F143 (A4): Back asks before dropping a change; an edit's opening values are the account as read.
+  useDiscardGuard(
+    [
+      form.name,
+      form.side,
+      form.heading,
+      form.hasBalance,
+      form.owedWay,
+      form.balance,
+      form.asOf,
+      form.priced,
+      form.paysWith,
+      form.person,
+      form.repayAmount,
+      form.repayEvery,
+      form.repayNext,
+    ],
+    form.ready,
+  );
   const [showDatePicker, setShowDatePicker] = useState(false);
+  const [showRepayPicker, setShowRepayPicker] = useState(false);
+  // F116: at large text the date goes under the balance; beside it, it had half the row and cut its year.
+  const largeText = useLargeText();
 
   return (
     <PrimaryView colors={colors}>
-      <ScrollView
-        keyboardShouldPersistTaps="handled"
-        // iOS: the page makes room for the keyboard, so Add can be scrolled to while it is up (IOS-5).
-        automaticallyAdjustKeyboardInsets={Platform.OS === 'ios'}
-        showsVerticalScrollIndicator={false}
-        contentContainerStyle={gs.pb80}>
-        <View style={[gs.mb10, gs.mt20]}>
-          <AppHeader
-            onPress={goBack}
+      <AppBar
+        variant="form"
+        // A13: "A person" makes a person, and the form says so.
+        title={
+          form.isEditing ? t('accounts.editTitle') : form.person ? t('accounts.addPersonTitle') : t('accounts.addTitle')
+        }
+        leading="back"
+        onLeading={goBack}
+      />
+      {/* F95b (I-098): the form's body is FormScroll, as on every other form: Add is pinned above the
+          keyboard, and a tap outside a field closes it. */}
+      <FormScroll
+        footer={
+          <PrimaryButton
+            onPress={() => logRejection(form.save())}
             colors={colors}
-            text={form.isEditing ? t('accounts.editTitle') : t('accounts.addTitle')}
+            buttonTitle={form.isEditing ? t('common.update') : t('accounts.addButton')}
+            disabled={!form.isValid || form.saving || !form.ready}
           />
-        </View>
-
+        }>
         <CustomInput
           colors={colors}
           input={form.name}
           setInput={form.setName}
-          placeholder={t('accounts.namePlaceholder')}
+          // A13, A18: the example fits what is being made.
+          placeholder={
+            form.person
+              ? t('accounts.personNamePlaceholder')
+              : form.side === 'owed'
+                ? t('accounts.namePlaceholderOwed')
+                : t('accounts.namePlaceholderHeld')
+          }
           label={t('accounts.nameLabel')}
           maxLength={ACCOUNT_NAME_MAX}
           autoCapitalize="words"
@@ -99,11 +128,11 @@ export const AccountFormScreen = () => {
           externalError={form.isDuplicate ? t('validation.duplicateDebtor') : undefined}
         />
 
-        <PrimaryText size={12} color={colors.secondaryText} style={gs.mb6}>
+        <PrimaryText token="meta" color={colors.secondaryText} style={gs.mb6}>
           {t('accounts.itIs')}
         </PrimaryText>
-        <Segments
-          choices={[
+        <SegmentedControl
+          options={[
             {key: 'held', label: t('accounts.itIsHeld')},
             {key: 'owed', label: t('accounts.itIsOwed')},
           ]}
@@ -117,7 +146,6 @@ export const AccountFormScreen = () => {
             hint={t('debts.meansPerson')}
             value={form.person}
             onChange={form.setPerson}
-            colors={colors}
             testID="is-person"
           />
         ) : null}
@@ -126,25 +154,19 @@ export const AccountFormScreen = () => {
 
         {/* A person is only a name and a heading: their lends and borrows go on their screen. */}
         {form.person ? null : (
-          <View style={[gs.rowBetweenCenter, gs.h45, gs.mt10]}>
-            <PrimaryText size={14} weight="medium">
-              {t('accounts.hasBalance')}
-            </PrimaryText>
-            <Switch
-              value={form.hasBalance}
-              onValueChange={form.setHasBalance}
-              accessibilityLabel={t('accounts.hasBalance')}
-              testID="has-balance"
-              trackColor={{false: colors.inputBorder, true: colors.accentGreen}}
-            />
-          </View>
+          <ToggleRow
+            title={t('accounts.hasBalance')}
+            value={form.hasBalance}
+            onValueChange={form.setHasBalance}
+            testID="has-balance"
+          />
         )}
         {form.hasBalance && !form.person ? (
           <>
             {form.side === 'owed' ? (
               <View style={gs.mb8}>
-                <Segments
-                  choices={[
+                <SegmentedControl
+                  options={[
                     {key: 'iOwe', label: t('accounts.iOwe')},
                     {key: 'owedToMe', label: t('accounts.owedToMe')},
                   ]}
@@ -153,20 +175,19 @@ export const AccountFormScreen = () => {
                 />
               </View>
             ) : null}
-            <View style={[gs.row, gs.gap8]}>
-              <View style={gs.flex1}>
-                <CustomInput
-                  colors={colors}
-                  input={form.balance}
-                  setInput={form.setBalance}
-                  placeholder={t('accounts.balance')}
-                  // Both sides: a keyboard with a Done key (iOS's number pad has none, IOS-5). On
-                  // Owed a minus is dropped as typed; I owe / Owed to me says which way it runs.
-                  keyboardType="numbers-and-punctuation"
+            <View testID="balance-row" style={[largeText ? gs.col : gs.row, gs.gap8]}>
+              <View style={largeText ? undefined : gs.flex1}>
+                {/* K1: Held may be below zero (an overdrawn bank), on a keyboard with a minus. Owed has no
+                  sign (I owe / Owed to me says which way it runs): the decimal pad, with Done on iOS (IOS-5). */}
+                <AmountInput
+                  value={form.balance}
+                  onChangeText={form.setBalance}
+                  label={form.balanceLabel}
+                  allowNegative={form.side === 'held'}
                   returnKeyType="done"
                 />
               </View>
-              <View style={gs.flex1}>
+              <View style={largeText ? undefined : gs.flex1}>
                 <DatePicker
                   setShowDatePicker={setShowDatePicker}
                   createdAt={`${form.asOf}T09:00:00`}
@@ -177,48 +198,115 @@ export const AccountFormScreen = () => {
                 />
               </View>
             </View>
-            <PrimaryText size={11} color={colors.secondaryText} style={[gs.px3, gs.mt5]}>
-              {t('accounts.openingSentence')}
-            </PrimaryText>
+            <View style={[gs.px3, gs.mt5]}>
+              <HintDisclosure id="accounts.openingBalanceSentence" text={t('accounts.openingBalanceSentence')} />
+            </View>
           </>
         ) : null}
 
         {form.side === 'held' ? (
-          <SwitchLine
-            label={t('accounts.pricedLabel')}
-            hint={t('accounts.pricedHint')}
-            value={form.priced}
-            onChange={form.setPriced}
-            disabled={form.pricedLocked}
-            colors={colors}
-            testID="priced"
-          />
+          <>
+            {form.pricedLocked ? (
+              // A10: fixed once made, so on Edit it is said with its reason, not shown as a dead switch.
+              <FixedLine
+                title={t('accounts.pricedLabel')}
+                reason={form.priced ? t('accounts.pricedFixedYes') : t('accounts.pricedFixedNo')}
+                testID="priced-fixed"
+              />
+            ) : (
+              <ToggleRow
+                title={t('accounts.pricedLabel')}
+                value={form.priced}
+                onValueChange={form.setPriced}
+                testID="priced"
+              />
+            )}
+            {/* P5-A2: priced is fixed once made, so on create its line is always said in full; on edit it
+                teaches for three views, then sits behind an (i) like the other explainers. */}
+            {form.isEditing ? (
+              <HintDisclosure id="accounts.pricedHint" text={t('accounts.pricedHint')} />
+            ) : (
+              <PrimaryText token="meta" color={colors.secondaryText}>
+                {t('accounts.pricedHint')}
+              </PrimaryText>
+            )}
+          </>
         ) : null}
         {form.person ? null : (
-          <SwitchLine
-            label={t('accounts.paysLabel')}
-            hint={t('accounts.paysHint')}
-            value={form.paysWith}
-            onChange={form.setPaysWith}
-            disabled={form.paysLocked}
-            colors={colors}
-            testID="pays-with"
-          />
+          <>
+            {form.paysLocked ? (
+              // A10: the default account always pays; a priced one never does.
+              <FixedLine
+                title={t('accounts.paysLabel')}
+                reason={form.loaded?.isDefault ? t('accounts.paysFixedDefault') : t('accounts.paysFixedPriced')}
+                testID="pays-fixed"
+              />
+            ) : (
+              <ToggleRow
+                title={t('accounts.paysLabel')}
+                value={form.paysWith}
+                onValueChange={form.setPaysWith}
+                testID="pays-with"
+              />
+            )}
+            {/* A11: on Owed the switch is what makes a card (pays) or a loan (does not). */}
+            {form.side === 'owed' ? (
+              <HintDisclosure key="owed" id="accounts.paysHintOwed" text={t('accounts.paysHintOwed')} />
+            ) : (
+              <HintDisclosure key="held" id="accounts.paysHint" text={t('accounts.paysHint')} />
+            )}
+          </>
         )}
 
-        <View style={gs.mt15}>
-          <PrimaryButton
-            onPress={() => logRejection(form.save())}
-            colors={colors}
-            buttonTitle={form.isEditing ? t('common.update') : t('accounts.addButton')}
-            disabled={!form.isValid || form.saving || !form.ready}
-          />
-        </View>
+        {form.repayOffered ? (
+          // A12, ruling D-O W3: a repayment repeats as a move from the default account (Coming up).
+          <View style={gs.mt15} testID="repayment">
+            <PrimaryText token="meta" color={colors.secondaryText} style={gs.mb6}>
+              {t('accounts.repayLabel')}
+            </PrimaryText>
+            <AmountInput
+              value={form.repayAmount}
+              onChangeText={form.setRepayAmount}
+              accessibilityLabel={t('accounts.repayLabel')}
+              error={form.repayError}
+              returnKeyType="done"
+            />
+            {form.repayAmount.trim() !== '' ? (
+              <>
+                <PrimaryText token="meta" color={colors.secondaryText} style={[gs.mt10, gs.mb6]}>
+                  {t('accounts.repayOften')}
+                </PrimaryText>
+                <ChoiceChips
+                  choices={[
+                    {key: 'week', label: t('accounts.everyWeek')},
+                    {key: 'twoWeeks', label: t('accounts.everyTwoWeeks')},
+                    {key: 'month', label: t('accounts.everyMonth')},
+                  ]}
+                  value={form.repayEvery}
+                  onChange={form.setRepayEvery}
+                />
+                <View style={gs.mt10}>
+                  <DatePicker
+                    setShowDatePicker={setShowRepayPicker}
+                    createdAt={`${form.repayNext}T09:00:00`}
+                    showDatePicker={showRepayPicker}
+                    setCreatedAt={value => form.setRepayNext(toDayKey(value))}
+                    label={t('accounts.repayNext')}
+                    minDate={new Date()}
+                  />
+                </View>
+              </>
+            ) : null}
+            <PrimaryText token="meta" color={colors.secondaryText} style={[gs.px3, gs.mt5]}>
+              {t('accounts.repayHint')}
+            </PrimaryText>
+          </View>
+        ) : null}
 
         {form.loaded ? (
           <ListSection style={gs.mt20}>
             {form.canMakeDefault ? (
-              <ListRow
+              <Row
                 icon="star"
                 title={t('accounts.makeDefault')}
                 subtitle={t('accounts.makeDefaultSubtitle')}
@@ -227,7 +315,7 @@ export const AccountFormScreen = () => {
               />
             ) : null}
             {form.loaded.isDefault ? null : (
-              <ListRow
+              <Row
                 icon="archive"
                 title={form.loaded.active ? t('accounts.closeAccount') : t('accounts.reopenAccount')}
                 onPress={() => logRejection(form.toggleClosed())}
@@ -236,7 +324,7 @@ export const AccountFormScreen = () => {
             )}
           </ListSection>
         ) : null}
-      </ScrollView>
+      </FormScroll>
     </PrimaryView>
   );
 };

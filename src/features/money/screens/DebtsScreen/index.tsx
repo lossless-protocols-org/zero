@@ -1,51 +1,69 @@
-import {ScrollView, TouchableOpacity, View} from 'react-native';
+import {ScrollView, View} from 'react-native';
 import React, {useCallback, useMemo} from 'react';
 import {useTranslation} from 'react-i18next';
 import {AddFab} from '../../../../ui/atoms/AddFab';
-import {HeaderContainer} from '../../../../ui/molecules/HeaderContainer';
+import {useShownParts} from '../../../../ui/hooks/useShownParts';
+import {AppBar} from '../../../../ui/molecules/AppBar';
+import {SummaryFigure} from '../../../../ui/molecules/SummaryFigure';
+import {HintDisclosure} from '../../../../ui/molecules/HintDisclosure';
 import {AccountHeadingList, type AccountHeading} from '../../../../ui/molecules/AccountHeadingList';
 import {navigate} from '../../../../platform/navigationUtils';
 import {logRejection} from '../../../../platform/errorLog';
 import {formatDisplayDate} from '../../../../platform/dateFormat';
 import {PrimaryView} from '../../../../ui/atoms/PrimaryView';
-import {PrimaryText} from '../../../../ui/atoms/PrimaryText';
-import {Amount} from '../../../../ui/atoms/Amount';
 import {EmptyState} from '../../../../ui/atoms/EmptyState';
 import {DataErrorBanner} from '../../../../ui/atoms/DataErrorBanner';
 import {useFormatAmount} from '../../../../ui/hooks/useFormatAmount';
-import {useThemeColors, type ThemeColors} from '../../../../ui/hooks/useThemeColors';
+import {useThemeColors} from '../../../../ui/hooks/useThemeColors';
+import {useFabScroll} from '../../../../ui/hooks/useFabScroll';
 import {useDataError} from '../../../../ui/hooks/useDataError';
 import {useAccountRowActions} from '../../../../ui/hooks/useAccountRowActions';
-import {formatBalance, standingWords} from '../../../../ui/accountWords';
+import type {RowExtraAction} from '../../../../ui/hooks/useRowActions';
+import {standingWords, toneOf} from '../../../../ui/accountWords';
 import {fromMoneyUnits} from '../../../../domain/money';
-import {todayIsoDay} from '../../../../domain/dates';
+import {useToday} from '../../../../ui/hooks/useFreshWhileFocused';
 import {usePersonRowActions} from '../../hooks/usePersonRowActions';
 import {useEditHeadings} from '../../hooks/useEditHeadings';
-import {useDebts, type DebtsHeading, type DebtsRow} from './useDebts';
+import {useDebts, type DebtsRow} from './useDebts';
+import {headingSubtotalOf} from '../../headingSubtotal';
+import {EditHeadingsLink} from '../../components/EditHeadingsLink';
 import {gs} from '../../../../ui/globalStyles';
 
 /** Thunk domains the Debts tab loads from. */
 const DEBTS_DOMAINS = ['debtor', 'debt', 'user'];
 
-/** Red is what you owe, green what is owed to you (as the thesis signs a balance: below zero, you owe). */
-const toneOf = (balance: number, colors: ThemeColors): string | undefined =>
-  balance < 0 ? colors.accentRed : balance > 0 ? colors.accentGreen : undefined;
+/**
+ * The net figure's label from the net in units (above zero, owed to you):
+ * P5-L2, D-B the label says which way; C31 at zero, neither way is said.
+ */
+const owedLabelKey = (netUnits: number) =>
+  netUnits === 0
+    ? 'debtsTab.nothingOwedNetToday'
+    : netUnits > 0
+      ? 'debtsTab.owedToYouNetToday'
+      : 'debtsTab.youOweNetToday';
 
 /**
- * The Debts tab (boards a-debts, a-free-debts). With Pro: Owed today, with
- * its two parts (thesis S5), then the owed accounts and the people together
- * under the owner's headings, each heading with its subtotal in words
- * ("Cards you owe ₹2,82,750"). Without Pro: no net worth and no accounts
- * (§1A.2), "You owe" and "Owed to you" as two tiles, the people under their
- * headings, and the sentence that says why there is no net worth. Rows add
- * up to their heading, headings to the figure above. Tap opens a row; swipe
+ * The Debts tab (boards a-debts, a-free-debts; design audit 2026-12 D19,
+ * P4-H17, P5-D1, P5-D2, P5-L2). With Pro: one SummaryFigure, what you owe
+ * net (or what is owed to you net: the label says which, the figure is
+ * positive, ruling D-B) with its two parts as the split (thesis S5), then
+ * the owed accounts and the people together under the owner's headings,
+ * each heading with its subtotal in words ("Cards you owe ₹2,82,750").
+ * Without Pro: no net worth and no accounts (§1A.2), the split only, the
+ * people under their headings, and why there is no net worth as a required
+ * chip (D-I). Rows add up to their heading, headings to the figure above. Tap opens a row; swipe
  * right edits, left deletes (asks first). The plus adds to Debts.
  */
 export const DebtsScreen = () => {
   const {t} = useTranslation();
   const colors = useThemeColors();
+  const fabScroll = useFabScroll();
   const formatAmount = useFormatAmount();
+  const shown = useShownParts(); // FMT-005: subtotal parts that add up as shown
   const {pro, ready, headings, above, below, empty} = useDebts();
+  // "With people, 7 Dec": today, moved at midnight and on a return on a new day (F109b).
+  const today = useToday();
   const accountActions = useAccountRowActions();
   const personActions = usePersonRowActions();
   // A failed load is not "no debts yet": the banner says so.
@@ -64,32 +82,16 @@ export const DebtsScreen = () => {
   const owedToYou = fromMoneyUnits(above);
   const owed = fromMoneyUnits(-(above + below));
 
-  /** A heading's subtotal in words: one part, or both when its rows have both signs (S5). */
-  const subtotalOf = useCallback(
-    (heading: DebtsHeading): {text: string; color?: string} => {
-      if (heading.below !== 0 && heading.above !== 0) {
-        return {
-          text: t('accounts.owedParts', {
-            owe: formatAmount(fromMoneyUnits(-heading.below)),
-            owed: formatAmount(fromMoneyUnits(heading.above)),
-          }),
-        };
-      }
-      if (heading.below !== 0) {
-        return {
-          text: t('accounts.youOweLower', {amount: formatAmount(fromMoneyUnits(-heading.below))}),
-          color: colors.accentRed,
-        };
-      }
-      if (heading.above !== 0) {
-        return {
-          text: t('debtsTab.owedToYouLower', {amount: formatAmount(fromMoneyUnits(heading.above))}),
-          color: colors.accentGreen,
-        };
-      }
-      return {text: formatAmount(0)};
-    },
-    [t, formatAmount, colors],
+  const settleAction = useCallback(
+    (debtorId: string): RowExtraAction[] => [
+      {
+        name: 'settle',
+        label: t('debtsTab.settleUp'),
+        icon: 'handshake',
+        onPress: () => navigate('SettleScreen', {debtorId}),
+      },
+    ],
+    [t],
   );
 
   const rowOf = useCallback(
@@ -102,9 +104,18 @@ export const DebtsScreen = () => {
         iconColor: row.color || undefined,
         title: row.name,
         subtitle: row.subtitle,
+        tag: row.tag,
         amount,
         amountColor: toneOf(row.balance, colors),
-        accessibilityLabel: [row.name, row.subtitle, standingWords(formatAmount, 'owed', row.balance, t)].join(', '),
+        amountNote: row.direction,
+        accessibilityLabel: [
+          row.name,
+          row.subtitle,
+          row.tag?.label,
+          standingWords(formatAmount, 'owed', row.balance, t),
+        ]
+          .filter(Boolean)
+          .join(', '),
         onPress: () => {
           if (account) {
             navigate('AccountScreen', {accountId: account.accountId});
@@ -123,16 +134,19 @@ export const DebtsScreen = () => {
           ),
         editLabel: t('common.edit'),
         deleteLabel: t('common.delete'),
+        // P5-J3: a person with something standing settles from the row's menu (3 taps); swipes stay edit/delete.
+        extraActions: row.kind === 'person' && row.balance !== 0 ? settleAction(row.id) : [],
         testID: `debts-${row.key}`,
       };
     },
-    [formatAmount, colors, t, pro, accountActions, personActions],
+    [formatAmount, colors, t, pro, accountActions, personActions, settleAction],
   );
 
   const listed = useMemo(
     (): AccountHeading[] =>
       headings.map(heading => {
-        const subtotal = subtotalOf(heading);
+        // In words: one part, or both when its rows have both signs (S5).
+        const subtotal = headingSubtotalOf('owed', shown(heading), t, formatAmount, colors);
         return {
           key: heading.key,
           label: heading.label,
@@ -141,7 +155,7 @@ export const DebtsScreen = () => {
           rows: heading.rows.map(rowOf),
         };
       }),
-    [headings, subtotalOf, rowOf],
+    [headings, t, formatAmount, colors, rowOf, shown],
   );
 
   const openEditHeadings = () =>
@@ -149,121 +163,84 @@ export const DebtsScreen = () => {
       headings.map(heading => ({
         key: heading.key,
         label: heading.label,
-        count: heading.rows.length,
         rows: {accountIds: heading.accountIds, debtorIds: heading.debtorIds},
       })),
     );
 
-  const partsLine =
-    youOwe !== 0 && owedToYou !== 0
-      ? t('debtsTab.owedSentence')
-      : youOwe !== 0
-        ? t('accounts.nothingAboveZero')
-        : owedToYou !== 0
-          ? t('accounts.nothingBelowZero')
-          : t('debtsTab.nothingEitherWay');
-  const owedLabel = t('debtsTab.owedToday', {date: formatDisplayDate(todayIsoDay(), 'dayMonth')});
-  const owedFigure = formatBalance(formatAmount, owed);
-  const owedColor = owed > 0 ? colors.accentRed : owed < 0 ? colors.accentGreen : colors.primaryText;
+  const date = formatDisplayDate(today, 'dayMonth');
+  // P5-L2, D-B: the label says which way (none at zero, C31); the figure is positive either way.
+  const owedLabel = t(owedLabelKey(above + below), {date});
+  // Owed is the sign-turned total, so its tone is the tone of what is held against it.
+  const owedColor = toneOf(-owed, colors);
+  // The two parts (thesis S5), the same on both tiers; P5-D1: no sentence that asks the reader to subtract.
+  const split = {
+    start: {
+      label: t('accounts.lineYouOwe'),
+      amount: formatAmount(youOwe),
+      color: youOwe !== 0 ? colors.owed : undefined,
+    },
+    end: {
+      label: t('accounts.lineOwedToYou'),
+      amount: formatAmount(owedToYou),
+      color: owedToYou !== 0 ? colors.positive : undefined,
+    },
+  };
 
   return (
     <PrimaryView colors={colors} useBottomPadding={false} useSidePadding={false}>
-      <View style={[gs.px16, gs.mb15]}>
-        <HeaderContainer headerText={t('debts.title')} />
-      </View>
       <View style={gs.px16}>
+        <AppBar variant="tab" title={t('debts.title')} />
         <DataErrorBanner domains={DEBTS_DOMAINS} />
       </View>
-      <ScrollView contentContainerStyle={[gs.px16, gs.pb100]} showsVerticalScrollIndicator={false}>
+      <ScrollView
+        testID="debts-scroll"
+        contentContainerStyle={[gs.px16, gs.pb100]}
+        showsVerticalScrollIndicator={false}
+        onScroll={fabScroll.onScroll}
+        scrollEventThrottle={fabScroll.scrollEventThrottle}>
         {ready && !empty && pro ? (
-          <View
-            accessible
-            accessibilityLabel={[
-              owedLabel,
-              owedFigure,
-              youOwe !== 0 ? t('debtsTab.youOwePart', {amount: formatAmount(youOwe)}) : '',
-              owedToYou !== 0 ? t('debtsTab.owedToYouPart', {amount: formatAmount(owedToYou)}) : '',
-              partsLine,
-            ]
-              .filter(Boolean)
-              .join(', ')}
+          <SummaryFigure
             testID="debts-owed"
-            style={[gs.rounded12, gs.px14, gs.py12, {backgroundColor: colors.containerColor}]}>
-            <PrimaryText size={11} color={colors.secondaryText}>
-              {owedLabel}
-            </PrimaryText>
-            <Amount size={20} weight="bold" color={owedColor}>
-              {owedFigure}
-            </Amount>
-            {youOwe !== 0 || owedToYou !== 0 ? (
-              <View style={[gs.rowBetweenCenter, gs.mt8, gs.gap8]}>
-                {youOwe !== 0 ? (
-                  <PrimaryText size={12} weight="semibold">
-                    {t('debtsTab.youOwePart', {amount: formatAmount(youOwe)})}
-                  </PrimaryText>
-                ) : (
-                  <View />
-                )}
-                {owedToYou !== 0 ? (
-                  <PrimaryText size={12} weight="semibold" color={colors.accentGreen}>
-                    {t('debtsTab.owedToYouPart', {amount: formatAmount(owedToYou)})}
-                  </PrimaryText>
-                ) : null}
-              </View>
-            ) : null}
-            <PrimaryText size={11} color={colors.secondaryText} style={gs.mt2}>
-              {partsLine}
-            </PrimaryText>
-          </View>
+            label={owedLabel}
+            figure={formatAmount(Math.abs(owed))}
+            figureColor={owedColor}
+            split={split}
+          />
         ) : null}
         {ready && !empty && !pro ? (
-          <View
-            testID="debts-tiles"
-            style={[gs.rowBetweenCenter, gs.rounded12, gs.px14, gs.py12, {backgroundColor: colors.containerColor}]}>
-            <View accessible accessibilityLabel={t('debts.youOweA11y', {amount: formatAmount(youOwe)})}>
-              <PrimaryText size={11} color={colors.secondaryText}>
-                {t('accounts.lineYouOwe')}
-              </PrimaryText>
-              <Amount size={20} weight="bold" color={youOwe !== 0 ? colors.accentRed : colors.primaryText}>
-                {formatAmount(youOwe)}
-              </Amount>
-            </View>
-            <View
-              accessible
-              accessibilityLabel={t('debts.owedToYouA11y', {amount: formatAmount(owedToYou)})}
-              style={gs.itemsEnd}>
-              <PrimaryText size={11} color={colors.secondaryText}>
-                {t('accounts.lineOwedToYou')}
-              </PrimaryText>
-              <Amount size={20} weight="bold" color={owedToYou !== 0 ? colors.accentGreen : colors.primaryText}>
-                {formatAmount(owedToYou)}
-              </Amount>
-            </View>
-          </View>
+          // P4-H17: without Pro, the split only: no net figure (no net worth in Free).
+          <SummaryFigure testID="debts-people" label={t('debtsTab.withPeopleToday', {date})} split={split} />
         ) : null}
         <AccountHeadingList headings={listed} />
-        {!empty ? (
-          <View style={[gs.row, gs.justifyEnd, gs.mt8]}>
-            <TouchableOpacity
-              onPress={openEditHeadings}
-              accessibilityRole="button"
-              accessibilityLabel={t('debtsTab.editHeadings')}
-              testID="edit-headings"
-              style={gs.minTouch}>
-              <PrimaryText size={12} weight="medium">
-                {t('debtsTab.editHeadings')}
-              </PrimaryText>
-            </TouchableOpacity>
+        {!empty ? <EditHeadingsLink onPress={openEditHeadings} /> : null}
+        {!empty && !pro ? (
+          // P5-D2, ruling D-I: the honesty note in full on the first views, then a chip that stays.
+          <View style={gs.px3}>
+            <HintDisclosure
+              id="debts-no-net-worth"
+              mode="required"
+              text={t('debtsTab.noNetWorth')}
+              short={t('debtsTab.noNetWorthShort')}
+            />
           </View>
         ) : null}
-        {!empty && !pro ? (
-          <PrimaryText size={11} color={colors.secondaryText} style={gs.px3}>
-            {t('debtsTab.noNetWorth')}
-          </PrimaryText>
+        {empty && ready && !dataError ? (
+          // D18: who goes here, and the one thing to do from here.
+          <EmptyState
+            colors={colors}
+            type="Debts"
+            message={pro ? t('debtsTab.emptyPro') : t('debtsTab.emptyFree')}
+            action={{label: pro ? t('common.add') : t('debtor.addTitle'), onPress: add}}
+          />
         ) : null}
-        {empty && ready && !dataError ? <EmptyState colors={colors} type={'Debts'} /> : null}
       </ScrollView>
-      <AddFab kind="person" onPress={add} label={t('debts.addToDebts')} colors={colors} />
+      <AddFab
+        kind="person"
+        onPress={add}
+        label={t('debts.addToDebts')}
+        colors={colors}
+        scrolledAway={fabScroll.fabAway}
+      />
     </PrimaryView>
   );
 };

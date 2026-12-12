@@ -30,25 +30,27 @@ const history = [
   point('2026-07', 1000, {received: 1250, byCategory: {food: 500, fuel: 300, rent: 200}}),
 ];
 
-it('shares come first: kept, kept against its usual, the biggest category; then spending against usual', () => {
+it('shares come first: kept against its usual, the biggest category; then spending against usual', () => {
   const month = point('2026-08', 1250, {received: 2000, byCategory: {food: 700, fuel: 150, rent: 400}});
   const tiles = tilesOf(month, history);
+  // T5 (design audit 2026-12): the kept change leads with the share itself ("38% kept, usually
+  // 20%"), so the plain kept tile would repeat its figure: the change takes its place.
   expect(tiles.map(tile => tile.kind)).toEqual([
-    'keptShare',
     'keptShareChange',
     'biggestCategory',
     'spendingAgainstUsual',
     'highestSpending',
     'categoryAgainstUsual',
+    'categoryAgainstUsual',
   ]);
   // 750 of 2000 kept is 38%; the months before kept 250 of 1250, 20%.
-  expect(tiles[0]).toMatchObject({kind: 'keptShare', value: 38});
-  expect(tiles[1]).toEqual({kind: 'keptShareChange', value: 18, direction: 'up', share: 38, usual: 20});
-  expect(tiles[2]).toMatchObject({kind: 'biggestCategory', value: 56, categoryId: 'food'});
-  expect(tiles[3]).toMatchObject({kind: 'spendingAgainstUsual', value: 25, direction: 'up'});
-  expect(tiles[4]).toMatchObject({kind: 'highestSpending', value: 4});
-  // Six at most: the category that fell (fuel) is the seventh fact and is left out.
-  expect(tiles[5]).toMatchObject({kind: 'categoryAgainstUsual', value: 40, direction: 'up', categoryId: 'food'});
+  expect(tiles[0]).toEqual({kind: 'keptShareChange', value: 18, direction: 'up', share: 38, usual: 20});
+  expect(tiles[1]).toMatchObject({kind: 'biggestCategory', value: 56, categoryId: 'food'});
+  expect(tiles[2]).toMatchObject({kind: 'spendingAgainstUsual', value: 25, direction: 'up'});
+  expect(tiles[3]).toMatchObject({kind: 'highestSpending', value: 4});
+  expect(tiles[4]).toMatchObject({kind: 'categoryAgainstUsual', value: 40, direction: 'up', categoryId: 'food'});
+  // With the kept tile gone, the category that fell (fuel) is the sixth fact.
+  expect(tiles[5]).toMatchObject({kind: 'categoryAgainstUsual', value: 50, direction: 'down', categoryId: 'fuel'});
   expect(tiles).toHaveLength(6);
 });
 
@@ -93,7 +95,8 @@ it('no kept change without money in, with fewer than two earlier months of money
   expect(kept(point('2026-08', 1000, {received: 2000}), thin)).toEqual(['keptShare']);
   // The same share as usual (20%) is not news.
   expect(kept(point('2026-08', 1000, {received: 1250}), history)).toEqual(['keptShare']);
-  expect(kept(point('2026-08', 1000, {received: 2000}), history)).toEqual(['keptShare', 'keptShareChange']);
+  // T5: a share that moved is told once, by the change, never as two tiles with one figure.
+  expect(kept(point('2026-08', 1000, {received: 2000}), history)).toEqual(['keptShareChange']);
 });
 
 it('a month with nothing to say has no tiles', () => {

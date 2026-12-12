@@ -8,7 +8,7 @@ import {setStoredMonthStartDay} from '../../../../../src/pro/monthStart';
 import {autoBackupLastAtPreference, autoBackupOnPreference} from '../../../../../src/platform/backupPreferences';
 
 jest.mock('react-i18next', () => require('../../../../harness/mocks/reactI18next'));
-jest.mock('../../../../../src/ui/atoms/CustomBottomSheet', () => require('../../../../harness/mocks/bottomSheet'));
+jest.mock('../../../../../src/ui/molecules/CustomBottomSheet', () => require('../../../../harness/mocks/bottomSheet'));
 
 beforeEach(() => {
   jest.spyOn(SheetManager, 'hide').mockResolvedValue(undefined);

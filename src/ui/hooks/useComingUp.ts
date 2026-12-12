@@ -3,8 +3,16 @@ import {useTranslation} from 'react-i18next';
 import {useAppSelector} from '../../store/hooks';
 import {selectUserId} from '../../store/slices/userIdSlice';
 import {selectCategoryData, selectIncomeCategories} from '../../store/slices/categoryDataSlice';
-import {getRules, payOccurrence, skipOccurrence, type RuleData} from '../../data/services/recurringService';
+import {
+  getRules,
+  payOccurrence,
+  skipOccurrence,
+  undoPaid,
+  type PaidOccurrence,
+  type RuleData,
+} from '../../data/services/recurringService';
 import type {Due} from '../../domain/commitments';
+import {sideOfType} from '../../domain/accounts';
 import {getAccounts} from '../../data/services/accountService';
 import type {WatchedTable} from '../../data/services/tableChanges';
 import {getISODateTime, shiftIsoDay, todayIsoDay} from '../../domain/dates';
@@ -14,6 +22,8 @@ import {formatDisplayDate} from '../../platform/dateFormat';
 import {appendErrorLog} from '../../platform/errorLog';
 import {rerunProducers} from '../../pro/producers';
 import {useDialog} from '../context/DialogContext';
+import {useUndo} from '../context/UndoContext';
+import {useFormatAmount} from './useFormatAmount';
 import {useFreshWhileFocused} from './useFreshWhileFocused';
 
 const TABLES: readonly WatchedTable[] = ['recurring_rules', 'accounts'];
@@ -22,12 +32,16 @@ const NO_RULES: readonly RuleData[] = [];
 /** One occurrence still to come, with what a row needs to show it. */
 export interface ComingUpRow<D extends Due = Due> {
   due: D;
+  /** What the row is called: the rule's title, else its category (owner ruling C30), as Home names it. */
+  title: string;
   /** The rule's category as a row draws it; undefined for a move. */
   category: CategoryRef | undefined;
   /** The account it is paid from or comes into ('' when unknown). */
   account: string;
   /** A move's other end ('' for anything else). */
   toAccount: string;
+  /** The move goes into a card or a loan: it pays that bill (P5-L4, D-J "Pay X bill"). */
+  paysBill: boolean;
   /** "tomorrow", "24 Nov". */
   when: string;
   /**
@@ -50,6 +64,7 @@ export const useComingUp = <D extends Due>(due: readonly D[], enabled: boolean) 
   const incomeCategories = useAppSelector(selectIncomeCategories);
   const [rules, setRules] = useState<readonly RuleData[]>(NO_RULES);
   const [names, setNames] = useState<ReadonlyMap<string, string>>(new Map());
+  const [owedIds, setOwedIds] = useState<ReadonlySet<string>>(new Set());
   const request = useRef(0);
 
   const read = useCallback(() => {
@@ -62,6 +77,9 @@ export const useComingUp = <D extends Due>(due: readonly D[], enabled: boolean) 
         if (mine === request.current) {
           setRules(foundRules);
           setNames(new Map(accounts.map(account => [account.id, displayAccountName(account.name, t)])));
+          setOwedIds(
+            new Set(accounts.filter(account => sideOfType(account.type) === 'owed').map(account => account.id)),
+          );
         }
       })
       .catch((error: unknown) => appendErrorLog(error, false));
@@ -80,6 +98,8 @@ export const useComingUp = <D extends Due>(due: readonly D[], enabled: boolean) 
     [expenseCategories, incomeCategories, t],
   );
   const accountName = useCallback((accountId: string | null): string => names.get(accountId ?? '') ?? '', [names]);
+  /** A card or a loan: a move into it pays its bill (P5-L4). */
+  const isOwedAccount = useCallback((accountId: string | null): boolean => owedIds.has(accountId ?? ''), [owedIds]);
 
   const today = todayIsoDay();
   const rows = useMemo((): Array<ComingUpRow<D>> => {
@@ -87,11 +107,15 @@ export const useComingUp = <D extends Due>(due: readonly D[], enabled: boolean) 
     const tomorrow = shiftIsoDay(today, 1);
     return due.map(item => {
       const rule = byId.get(item.ruleId);
+      const category = rule && item.target !== 'transfer' ? categoryOf(rule.categoryId) : undefined;
       return {
         due: item,
-        category: rule && item.target !== 'transfer' ? categoryOf(rule.categoryId) : undefined,
+        // C30 (F121): categoryOf's name is already the one shown (displayCategoryName).
+        title: item.title || (category?.name ?? ''),
+        category,
         account: rule ? accountName(rule.accountId) : '',
         toAccount: rule && item.target === 'transfer' ? accountName(rule.toAccountId) : '',
+        paysBill: rule !== undefined && item.target === 'transfer' && isOwedAccount(rule.toAccountId),
         when:
           item.day === today
             ? t('recurring.whenTodayLower')
@@ -101,9 +125,9 @@ export const useComingUp = <D extends Due>(due: readonly D[], enabled: boolean) 
         actionable: rule !== undefined && rule.nextIndex === item.index && item.amount !== null,
       };
     });
-  }, [due, rules, categoryOf, accountName, today, t]);
+  }, [due, rules, categoryOf, accountName, isOwedAccount, today, t]);
 
-  return {rules, rows, categoryOf, accountName};
+  return {rules, rows, categoryOf, accountName, isOwedAccount};
 };
 
 /**
@@ -125,26 +149,45 @@ export const useComingUpActions = () => {
     [showAlert, t],
   );
 
+  // R1, owner ruling D-N: Paid is a write, not a deferred delete, so its Undo reverses it (the
+  // entry goes and the rule waits on this occurrence again).
+  const {offer} = useUndo();
+  const formatAmount = useFormatAmount();
   const paid = useCallback(
     async (row: ComingUpRow) => {
+      let made: PaidOccurrence;
       try {
         // One instant: the entry's day and its time of day come from the same reading of the clock.
         const now = getISODateTime();
         // getISODateTime is local YYYY-MM-DDTHH:mm:ss: its first ten characters are the calendar day.
-        await payOccurrence(row.due.ruleId, row.due.index, now.slice(0, 10) as IsoDay, now.slice(11));
+        made = await payOccurrence(row.due.ruleId, row.due.index, now.slice(0, 10) as IsoDay, now.slice(11));
         await rerunProducers();
       } catch (error) {
         await fail(error);
+        return;
       }
+      // A Paid row is actionable only with a fixed amount, so `amount` is a number here; 0 never shows.
+      const named = {title: row.title, amount: formatAmount(row.due.amount ?? 0)};
+      offer({
+        message: t('recurring.paidUndo', named),
+        undoLabel: t('recurring.undoPaying', named),
+        announce: t('recurring.paidAnnounce', named),
+        undo: async () => {
+          await undoPaid(made);
+          await rerunProducers();
+        },
+        onFailed: fail,
+      });
     },
-    [fail],
+    [fail, offer, formatAmount, t],
   );
 
   const skip = useCallback(
     async (row: ComingUpRow) => {
       const confirmed = await showDialog({
         type: 'warning',
-        message: t('recurring.skipConfirm', {title: row.due.title, date: formatDisplayDate(row.due.day, 'dayMonth')}),
+        message: t('recurring.skipConfirm', {title: row.title, date: formatDisplayDate(row.due.day, 'dayMonth')}),
+        okLabel: t('recurring.skipOk'),
       });
       if (!confirmed) {
         return;

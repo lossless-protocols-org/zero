@@ -8,6 +8,8 @@ import {act, waitFor} from '@testing-library/react-native';
 import * as accountService from '../../../../../src/data/services/accountService';
 import {AccountRuleError, getAccountById, getAccounts} from '../../../../../src/data/services/accountService';
 import {getAllDebtsByUserId} from '../../../../../src/data/services/debtService';
+import * as recurringService from '../../../../../src/data/services/recurringService';
+import {getRules} from '../../../../../src/data/services/recurringService';
 import {getAllDebtorsByUserId} from '../../../../../src/data/services/debtorService';
 import {goBack} from '../../../../../src/platform/navigationUtils';
 import {getAccountBalance, getNetWorth} from '../../../../../src/data/services/netWorthService';
@@ -231,5 +233,145 @@ describe('"From the start" (left over from B, H2)', () => {
     await waitFor(() => expect(result.current.ready).toBe(true));
     await act(async () => result.current.setHasBalance(true));
     expect(result.current.fromStart).toBe(false);
+  });
+});
+
+describe('A11: a preset heading sets the marks it means (new account)', () => {
+  const addOn = async (side: 'held' | 'owed', heading: string, name: string) => {
+    const seed = await seedAccounts();
+    const view = await renderHookInApp(() => useAccountForm(undefined, side));
+    await waitFor(() => expect(view.result.current.ready).toBe(true));
+    await act(async () => view.result.current.setName(name));
+    await act(async () => view.result.current.setHeading(heading));
+    return {seed, view};
+  };
+  const savedType = async (userId: string, name: string) =>
+    (await getAccounts(userId)).find(account => account.name === name)?.type;
+
+  it('Loans, saved with the defaults, is stored as a loan, not a card', async () => {
+    const {seed, view} = await addOn('owed', 'accounts.headLoans', 'Car loan');
+    expect(view.result.current.paysWith).toBe(false);
+    await act(async () => view.result.current.save());
+    expect(await savedType(seed.userId, 'Car loan')).toBe('loan');
+  });
+
+  it('Cards is paid with, so it is stored as a card', async () => {
+    const {seed, view} = await addOn('owed', 'accounts.headLoans', 'Visa');
+    await act(async () => view.result.current.setHeading('accounts.headCards'));
+    expect(view.result.current.paysWith).toBe(true);
+    await act(async () => view.result.current.save());
+    expect(await savedType(seed.userId, 'Visa')).toBe('card');
+  });
+
+  it('Funds is priced, so it is stored as an investment', async () => {
+    const {seed, view} = await addOn('held', 'accounts.kindFunds', 'Index fund 2');
+    expect(view.result.current.priced).toBe(true);
+    expect(view.result.current.paysWith).toBe(false);
+    await act(async () => view.result.current.save());
+    expect(await savedType(seed.userId, 'Index fund 2')).toBe('investment');
+  });
+
+  it('the switches can still be flipped after, and an own word sets nothing', async () => {
+    const {view} = await addOn('owed', 'accounts.headLoans', 'Odd one');
+    await act(async () => view.result.current.setPaysWith(true));
+    expect(view.result.current.paysWith).toBe(true);
+    await act(async () => view.result.current.setHeading('Family IOUs'));
+    expect(view.result.current.paysWith).toBe(true);
+  });
+
+  it('opening an old loan stored as a card keeps it a card (a load is not a pick)', async () => {
+    const seed = await seedAccounts(); // Amex: a card
+    const {result} = await renderHookInApp(() => useAccountForm(seed.card));
+    await waitFor(() => expect(result.current.ready).toBe(true));
+    expect(result.current.paysWith).toBe(true);
+  });
+});
+
+describe('A12, ruling D-O W3: a repayment on a new loan or card makes its repeating move', () => {
+  beforeEach(() => {
+    resetDialogs();
+    jest.mocked(goBack).mockClear();
+  });
+  afterEach(() => jest.restoreAllMocks());
+
+  const newOwed = async (heading: string, name: string) => {
+    const seed = await seedAccounts();
+    const view = await renderHookInApp(() => useAccountForm(undefined, 'owed'));
+    await waitFor(() => expect(view.result.current.ready).toBe(true));
+    await act(async () => view.result.current.setName(name));
+    await act(async () => view.result.current.setHeading(heading));
+    return {seed, view};
+  };
+
+  it('a loan with 12,000 every month: one transfer rule from the default account to the new loan', async () => {
+    const {seed, view} = await newOwed('accounts.headLoans', 'Car loan');
+    expect(view.result.current.repayOffered).toBe(true);
+    await act(async () => view.result.current.setRepayAmount('12000'));
+    await act(async () => view.result.current.setRepayEvery('month'));
+    const next = view.result.current.repayNext;
+    expect(next).toBe(shiftIsoDay(todayIsoDay(), 30));
+    await act(async () => view.result.current.save());
+    const loan = (await getAccounts(seed.userId)).find(account => account.name === 'Car loan');
+    const rules = await getRules(seed.userId);
+    expect(rules).toHaveLength(1);
+    expect(rules[0]).toMatchObject({
+      target: 'transfer',
+      accountId: seed.cash,
+      toAccountId: loan?.id,
+      amount: 12000,
+      cadence: 'monthly',
+      interval: 1,
+      startDate: next,
+      title: 'accounts.repayTitle',
+    });
+    expect(goBack).toHaveBeenCalled();
+  });
+
+  it('a card with a repayment every 2 weeks: weekly, every second week', async () => {
+    const {seed, view} = await newOwed('accounts.headCards', 'Visa');
+    await act(async () => view.result.current.setRepayAmount('500'));
+    await act(async () => view.result.current.setRepayEvery('twoWeeks'));
+    await act(async () => view.result.current.save());
+    const rules = await getRules(seed.userId);
+    expect(rules).toHaveLength(1);
+    expect(rules[0]).toMatchObject({cadence: 'weekly', interval: 2, amount: 500});
+  });
+
+  it('no amount, no rule; and none is offered on Held or for a person', async () => {
+    const {seed, view} = await newOwed('accounts.headLoans', 'Car loan');
+    await act(async () => view.result.current.save());
+    expect(await getRules(seed.userId)).toHaveLength(0);
+    const held = await renderHookInApp(() => useAccountForm(undefined, 'held'));
+    await waitFor(() => expect(held.result.current.ready).toBe(true));
+    expect(held.result.current.repayOffered).toBe(false);
+    await act(async () => view.result.current.setPerson(true));
+    expect(view.result.current.repayOffered).toBe(false);
+  });
+
+  it('if the rule cannot be written, the loan stays and the owner is told; the form still closes', async () => {
+    const {seed, view} = await newOwed('accounts.headLoans', 'Car loan');
+    jest.spyOn(recurringService, 'createRule').mockRejectedValueOnce(new Error('disk full'));
+    await act(async () => view.result.current.setRepayAmount('12000'));
+    await act(async () => view.result.current.save());
+    expect((await getAccounts(seed.userId)).some(account => account.name === 'Car loan')).toBe(true);
+    expect(dialogsSaid().some(said => said.includes('accounts.repayNotSet'))).toBe(true);
+    expect(goBack).toHaveBeenCalled();
+  });
+});
+
+/** Owner A3 (manual-2026-12 F163 part 2): the day defaults to today, and the field says so. */
+describe('the opening balance says which day it is for', () => {
+  it('reads "Balance today" while the day is today, and "Balance" once another day or the start is shown', async () => {
+    const seed = await seedAccounts(); // HDFC 5,000 from the start
+    const {result} = await renderHookInApp(() => useAccountForm(undefined, 'held'));
+    await waitFor(() => expect(result.current.ready).toBe(true));
+    await act(async () => result.current.setHasBalance(true));
+    expect(result.current.balanceLabel).toBe('accounts.balanceTodayLabel');
+    await act(async () => result.current.setAsOf(shiftIsoDay(todayIsoDay(), -1)));
+    expect(result.current.balanceLabel).toBe('accounts.balance');
+
+    const edit = await renderHookInApp(() => useAccountForm(seed.bank));
+    await waitFor(() => expect(edit.result.current.fromStart).toBe(true));
+    expect(edit.result.current.balanceLabel).toBe('accounts.balance');
   });
 });

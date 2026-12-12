@@ -55,7 +55,8 @@ export interface SettleInput {
  *   through the default account, and on the default account one expense
  *   (they owed you: Spent rises, net worth falls) or one money in (you owed
  *   them: Money in rises, net worth rises) under the chosen category. The
- *   person moves by the amount, the default account nets to nothing.
+ *   person moves by the amount, the default account nets to nothing. The
+ *   debt row names the expense or money in (`flowId`, ruling D-M).
  * Refused (SettleRuleError, nothing written) when nothing stands between
  * you, when the amount is not above zero or is more than stands, or when the
  * account or category is not one the user can use.
@@ -112,15 +113,6 @@ export const settlePerson = async (userId: string, input: SettleInput): Promise<
       throw new SettleRuleError('notACategory');
     }
     const {accountId, prepared} = await resolveDefaultAccount(userId);
-    const debt = database.get<Debt>('debts').prepareCreate(d => {
-      d.description = input.description;
-      d.amount = input.amount;
-      d.debtorId = person.id;
-      d.userId = userId;
-      d.date = input.date;
-      d.type = type;
-      d.accountId = accountId;
-    });
     const flow = theyOwe
       ? database.get<Expense>('expenses').prepareCreate(e => {
           e.title = input.title;
@@ -139,6 +131,17 @@ export const settlePerson = async (userId: string, input: SettleInput): Promise<
           i.date = toDayKey(input.date);
           i.note = input.title;
         });
+    const debt = database.get<Debt>('debts').prepareCreate(d => {
+      d.description = input.description;
+      d.amount = input.amount;
+      d.debtorId = person.id;
+      d.userId = userId;
+      d.date = input.date;
+      d.type = type;
+      d.accountId = accountId;
+      // D-M: the pair is one fact; an edit or delete of either moves both (settlementPair.ts).
+      d.flowId = flow.id;
+    });
     await database.batch(...prepared, debt, flow);
   });
 };

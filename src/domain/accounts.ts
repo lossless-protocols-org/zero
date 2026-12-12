@@ -19,6 +19,7 @@ export type AccountType = (typeof ACCOUNT_TYPES)[number];
  * - save: money put away (investments, deposits);
  * - card: borrowed each time it pays, and can pay;
  * - loan: borrowed once and paid off, and cannot pay.
+ * @internal Exported so tests can walk every class.
  */
 export const ACCOUNT_CLASSES = ['spend', 'save', 'card', 'loan'] as const;
 export type AccountClass = (typeof ACCOUNT_CLASSES)[number];
@@ -38,6 +39,15 @@ export const sideOf = (accountClass: AccountClass): AccountSide =>
 
 /** True for a card or a loan: its balance is what is owed, stored below zero. */
 export const isOwedType = (type: AccountType): boolean => sideOf(classOf(type)) === 'owed';
+
+/**
+ * Whether an account is listed: every open one, and a closed one that still
+ * holds or owes money. The totals count every account, closed ones too
+ * (netWorthService), so the rows on screen must add up to them (round three,
+ * the thesis: every figure is the sum of rows you can see).
+ */
+export const isListed = (account: {readonly active: boolean; readonly balance: number}): boolean =>
+  account.active || account.balance !== 0;
 
 /**
  * An expense can be paid from money to spend or from a card; never from a
@@ -86,15 +96,6 @@ export const accountKindKey = (kind: string): string => cleanAccountKind(kind).t
 
 /** Empty, or one short label. */
 export const isValidAccountKind = (kind: string): boolean => cleanAccountKind(kind).length <= ACCOUNT_KIND_MAX;
-
-/** The built-in kind a stored type stands for when the user gave none, or null when it has none. */
-export type BuiltInKind = 'cash' | 'bank' | 'wallet' | 'credit';
-export const builtInKindOf = (type: AccountType): BuiltInKind | null => {
-  if (type === 'cash' || type === 'bank' || type === 'wallet') {
-    return type;
-  }
-  return type === 'card' ? 'credit' : null;
-};
 
 /**
  * The stored type for a new or edited account of `accountClass` whose kind
@@ -227,6 +228,38 @@ export const headingPresetOf = (type: AccountType): HeadingPreset => {
  */
 export const personBalanceUnits = (rows: ReadonlyArray<{units: number; borrow: boolean}>): number =>
   rows.reduce((sum, row) => sum + (row.borrow ? -row.units : row.units), 0);
+
+/** One person as they stand at the end of a day: balance in units, the day of their last row, how many rows. */
+export interface PersonStanding {
+  units: number;
+  /** 'YYYY-MM-DD', or '' when no row is on or before the day. */
+  last: string;
+  entries: number;
+}
+
+/**
+ * Every person's standing at the end of `asOf`, by debtor id (NEW-17): the
+ * one reading Debts and Net worth share, so their Owed agree. A row dated
+ * after `asOf` (only a restore can bring one) is not counted yet.
+ */
+export const personStandingsOf = (
+  rows: ReadonlyArray<{debtorId: string; units: number; borrow: boolean; day: string}>,
+  asOf: string,
+): Map<string, PersonStanding> => {
+  const byPerson = new Map<string, PersonStanding>();
+  for (const row of rows) {
+    if (row.day > asOf) {
+      continue;
+    }
+    const found = byPerson.get(row.debtorId) ?? {units: 0, last: '', entries: 0};
+    byPerson.set(row.debtorId, {
+      units: found.units + personBalanceUnits([row]),
+      last: row.day > found.last ? row.day : found.last,
+      entries: found.entries + 1,
+    });
+  }
+  return byPerson;
+};
 
 /**
  * A person over the days after `after` up to `to` (thesis F7, a person is

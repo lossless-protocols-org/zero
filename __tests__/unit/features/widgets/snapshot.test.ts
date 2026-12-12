@@ -2,6 +2,11 @@
  * The widget snapshot (2.8 Phase 3): what the native widget is allowed to
  * show. The privacy rule is tested on the serialised JSON, because that is
  * what reaches the widget's storage.
+ *
+ * manual-2026-12: F34 "Add again" carries the repeated entry's account; F35
+ * with amounts hidden the spoken summary says so instead of reading the mask
+ * (ruling C7); F89 (native follow-up) a figure that rounds to zero is never
+ * money back, over budget or over what came in.
  */
 import {moneyFormatSpec} from '../../../../src/platform/moneyFormatSpec';
 import {buildWidgetSnapshot, setupSnapshot, WIDGET_SNAPSHOT_VERSION} from '../../../../src/features/widgets/snapshot';
@@ -18,6 +23,7 @@ const text: WidgetText = {
   addExpense: 'Add expense',
   addIncome: 'Money in',
   hidden: '••••',
+  hiddenSummary: '%@ spending hidden',
   left: amount => `${amount} left`,
   over: amount => `${amount} over budget`,
   incomeLine: (received, kept, keptText) =>
@@ -82,10 +88,17 @@ describe('buildWidgetSnapshot', () => {
   it('offers "add again" entries as finished text, never an archived category', () => {
     const s = buildWidgetSnapshot(figures(), text);
     expect(s.again).toEqual([
-      {title: 'Chai', categoryId: 'c1', categoryName: 'Food', amount: 20, amountText: '₹20'},
-      {title: 'Transport', categoryId: 'c2', categoryName: 'Transport', amount: 15, amountText: '₹15'},
+      {title: 'Chai', categoryId: 'c1', categoryName: 'Food', amount: 20, amountText: '₹20', accountId: null},
+      {title: 'Transport', categoryId: 'c2', categoryName: 'Transport', amount: 15, amountText: '₹15', accountId: null},
     ]);
-    expect(s.last).toEqual({title: 'Chai', categoryId: 'c1', categoryName: 'Food', amount: 20, amountText: '₹20'});
+    expect(s.last).toEqual({
+      title: 'Chai',
+      categoryId: 'c1',
+      categoryName: 'Food',
+      amount: 20,
+      amountText: '₹20',
+      accountId: null,
+    });
   });
 
   it('leaves "add again" out with amounts hidden', () => {
@@ -158,6 +171,33 @@ describe('buildWidgetSnapshot', () => {
     for (const figure of ['45,029', '120', '80,000', '34,971', '30,000', '15,029']) {
       expect({figure, stored: stored.includes(figure)}).toEqual({figure, stored: false});
     }
+  });
+
+  it("carries the repeated entry's account to Add again and Repeat last", () => {
+    const milk = {title: 'Milk', amount: 60, categoryId: 'c1', accountId: 'bank_a'};
+    const s = buildWidgetSnapshot(figures({again: [milk], last: milk}), text);
+    expect(s.again.map(entry => entry.accountId)).toEqual(['bank_a']);
+    expect(s.last?.accountId).toBe('bank_a');
+  });
+
+  it('speaks amounts hidden instead of the mask when amounts are hidden', () => {
+    const s = buildWidgetSnapshot(figures({hideAmounts: true}), text);
+    expect(s.labels.summary).toBe('November spending hidden');
+    // The words again for a new month's name, for the native side after a rollover.
+    expect(s.labels.hiddenSummary).toBe('%@ spending hidden');
+    expect(buildWidgetSnapshot(figures(), text).labels.hiddenSummary).toBe('');
+  });
+
+  it('reads a figure that rounds to zero as zero, never as money back, over budget or over what came in', () => {
+    const cents = (amount: number): string => `₹${amount.toFixed(2)}`;
+    const rounding: WidgetText = {...text, money: cents, spend: a => (a < 0 ? `${cents(-a)} back` : cents(a))};
+    const s = buildWidgetSnapshot(
+      figures({spentMonth: 100.004, spentToday: -0.004, budget: 100, received: 100}),
+      rounding,
+    );
+    expect(s.spentToday).toBe('₹0.00');
+    expect(s.budget).toMatchObject({over: false, text: '₹0.00 left'});
+    expect(s.incomeLine).toBe('Received ₹100.00 · Kept ₹0.00');
   });
 
   it('gives the picker preview made-up figures in the user money format, never theirs', () => {

@@ -22,8 +22,12 @@ export type ExportOutcome = 'saved' | 'cancelled' | 'failed';
 export interface ExportDeps {
   /** Reads the database NOW; null when the read failed (already logged). */
   getAllData: () => Promise<ExportDraft | null>;
-  /** `message` replaces the generic failure text when the cause is actionable; shown verbatim. */
-  handleExportResult: (success: boolean, message?: string) => Promise<void>;
+  /**
+   * `message` replaces the generic failure text when the cause is actionable; shown verbatim.
+   * `savedAs` is the file's name when zero chose where it went (Android: Downloads), so the
+   * success can say where to find it (BK4); on iOS the share sheet chose, and it is left out.
+   */
+  handleExportResult: (success: boolean, message?: string, savedAs?: string) => Promise<void>;
   /** Wraps "expenses row 4712 (…), amount: …" in the screen's copy (M2/L7). */
   invalidRowMessage: (detail: string) => string;
   requestStoragePermission: () => Promise<boolean>;
@@ -99,7 +103,7 @@ const writeAndShareFile = async (
     }
     const path = `${RNFS.DownloadDirectoryPath}/${fileName}`;
     await RNFS.writeFile(path, serialize(), 'utf8');
-    await deps.handleExportResult(true);
+    await deps.handleExportResult(true, undefined, fileName);
     return 'saved';
   } catch (error) {
     appendErrorLog(

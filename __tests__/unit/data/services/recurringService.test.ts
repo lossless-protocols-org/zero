@@ -19,6 +19,8 @@ import {
   getUpcoming,
   materialiseDue,
   payOccurrence,
+  prepareReopenPaid,
+  undoPaid,
   setRulePaused,
   skipOccurrence,
   startFromToday,
@@ -26,10 +28,12 @@ import {
   type RuleFields,
 } from '../../../../src/data/services/recurringService';
 import {setAccountArchived} from '../../../../src/data/services/accountService';
+import {getAccountBalance} from '../../../../src/data/services/netWorthService';
 import {defaultIncomeCategoryId} from '../../../../src/data/database/defaultIncomeCategory';
 import {seedAccounts, type AccountsSeed} from '../../../harness/accountsSeed';
 import * as services from '../../../harness/services';
 import type {IsoDay} from '../../../../src/domain/types';
+import type {Expense} from '../../../../src/data/database/models/Expense';
 
 let seed: AccountsSeed;
 beforeEach(async () => {
@@ -58,6 +62,10 @@ const ruleError = (write: Promise<unknown>) =>
     (error: unknown) => (error instanceof RecurringRuleError ? error.rule : String(error)),
   );
 const d = (day: string) => day as IsoDay; // the tests' days are written as YYYY-MM-DD
+/** The device clock at noon on a day: a pause is stamped with it (setRulePaused reads when it was paused). */
+const pauseClockAt = (year: number, month: number, day: number) =>
+  jest.useFakeTimers({now: new Date(year, month - 1, day, 12).getTime(), advanceTimers: true});
+afterEach(() => jest.useRealTimers());
 
 describe('the write path', () => {
   it('starts at the first occurrence on or after today: no entries for days before it was set up', async () => {
@@ -189,15 +197,17 @@ describe('materialiseDue', () => {
 
   it('a paused rule, or one whose account was archived, makes nothing and says why', async () => {
     const paused = await createRule(seed.userId, rent(), d('2026-11-01'));
+    pauseClockAt(2026, 11, 1);
     await setRulePaused(paused, true);
     const waiting = await createRule(seed.userId, rent({title: 'Card', accountId: seed.card}), d('2026-11-01'));
     await setAccountArchived(seed.card, true);
     expect((await materialiseDue(seed.userId, d('2026-11-01'))).written).toBe(0);
     expect((await getRuleById(paused))?.status).toBe('paused');
     expect((await getRuleById(waiting))?.status).toBe('needsAccount');
-    // Resumed later: what it missed is asked about, not made silently.
-    await setRulePaused(paused, false);
-    expect((await materialiseDue(seed.userId, d('2026-12-02'))).behind.map(b => b.ruleId)).toEqual([paused]);
+    // Resumed later, it starts from that day: the paused days were not missed (RULE-026).
+    await setRulePaused(paused, false, d('2026-12-02'));
+    expect((await materialiseDue(seed.userId, d('2026-12-02'))).behind).toEqual([]);
+    expect(await getRuleById(paused)).toMatchObject({status: 'active', nextRun: '2027-01-01'});
   });
 
   it('a rule whose category was archived waits for a category, and saving it unchanged leaves it waiting', async () => {
@@ -298,6 +308,8 @@ describe('getDueThrough', () => {
     });
     // Only the bill pays down what is owed: the Debts tab's "next due".
     expect(due.filter(u => u.paysDebt).map(u => u.title)).toEqual(['Card bill']);
+    // A transfer into a card is a card bill: Coming up says how much of Still to pay it is (D-L).
+    expect(due.filter(u => u.paysCard).map(u => u.title)).toEqual(['Card bill']);
   });
 });
 
@@ -355,5 +367,125 @@ describe('audit 2026-11-29', () => {
     expect(await getRuleById(id)).toMatchObject({nextRun: '2027-01-20'});
     expect((await materialiseDue(seed.userId, d('2026-11-20'))).written).toBe(0);
     expect(await raw('expenses')).toHaveLength(1);
+  });
+});
+
+/**
+ * Owner ruling D-O (swipe) and D-N (design audit 2026-12): a Paid swipe on a
+ * coming-up row has a named undo. Paid is a write, so undo reverses it: the
+ * entry goes and the rule waits on that occurrence again, in one write.
+ */
+describe('undoing a Paid', () => {
+  it('takes the entry back and the rule waits on the same day again', async () => {
+    const id = await createRule(seed.userId, rent({startDate: '2026-11-20'}), d('2026-11-10'));
+    const paid = await payOccurrence(id, 0, d('2026-11-10'), '10:00:00');
+    expect(await raw('expenses')).toHaveLength(1);
+    await undoPaid(paid);
+    expect(await raw('expenses')).toEqual([]);
+    expect(await getRuleById(id)).toMatchObject({nextIndex: 0, nextRun: '2026-11-20'});
+  });
+
+  it('puts the account back as it was before Paid (H13: the undo is whole)', async () => {
+    const bankOn = async () => (await getAccountBalance(seed.userId, seed.bank, '2026-11-30')).balance;
+    const before = await bankOn();
+    const id = await createRule(seed.userId, rent({startDate: '2026-11-20'}), d('2026-11-10'));
+    const paid = await payOccurrence(id, 0, d('2026-11-10'), '10:00:00');
+    expect(await bankOn()).toBe(before - 18000);
+    await undoPaid(paid);
+    expect(await bankOn()).toBe(before);
+  });
+
+  it('refuses once the rule has moved on since, and changes nothing', async () => {
+    const id = await createRule(seed.userId, rent({startDate: '2026-11-20'}), d('2026-11-10'));
+    const paid = await payOccurrence(id, 0, d('2026-11-10'), '10:00:00');
+    await skipOccurrence(id, 1);
+    await expect(undoPaid(paid)).rejects.toThrow(RecurringRuleError);
+    expect(await raw('expenses')).toHaveLength(1);
+  });
+});
+
+/**
+ * Owner ruling A11 (F138): deleting the entry a Paid made puts the occurrence back, as a
+ * delete service does it: the row and the rule's rewind in one batch.
+ */
+describe('resuming a paused rule', () => {
+  it("resumes from today with nothing counted as missed, and makes today's if it falls today", async () => {
+    const tea = await createRule(
+      seed.userId,
+      rent({title: 'Tea', amount: 10, cadence: 'everyNDays', startDate: '2026-11-01'}),
+      d('2026-11-01'),
+    );
+    await materialiseDue(seed.userId, d('2026-11-01'));
+    pauseClockAt(2026, 11, 1);
+    await setRulePaused(tea, true);
+    expect((await materialiseDue(seed.userId, d('2026-11-05'))).written).toBe(0);
+    await setRulePaused(tea, false, d('2026-11-05'));
+    const run = await materialiseDue(seed.userId, d('2026-11-05'));
+    expect(run.behind).toEqual([]);
+    expect(run.written).toBe(1);
+    expect((await raw('expenses')).map(row => String(row['date']).slice(0, 10))).toEqual(['2026-11-01', '2026-11-05']);
+  });
+
+  // Review fix P4-CRV4: what was already overdue when the rule was paused was missed, not paused, so
+  // a resume still asks about it. One cursor cannot skip the paused days after it: they are asked
+  // about with it (the user picks "add them" or "start from today").
+  it('still asks about what was already overdue when it was paused', async () => {
+    pauseClockAt(2026, 10, 1);
+    const rule = await createRule(seed.userId, rent({startDate: '2026-10-01'}), d('2026-10-01'));
+    pauseClockAt(2026, 11, 10);
+    await setRulePaused(rule, true);
+    await setRulePaused(rule, false, d('2026-12-05'));
+    expect((await materialiseDue(seed.userId, d('2026-12-05'))).behind).toEqual([
+      {ruleId: rule, title: 'Rent', missed: 3},
+    ]);
+  });
+
+  it('asks rather than drops when the stamp it reads the pause day from moved later (an edit while paused)', async () => {
+    pauseClockAt(2026, 11, 10);
+    const rule = await createRule(seed.userId, rent({startDate: '2026-11-20'}), d('2026-11-10'));
+    await setRulePaused(rule, true);
+    pauseClockAt(2026, 12, 1);
+    await updateRule(rule, {title: 'Flat rent'}, d('2026-12-01'));
+    await setRulePaused(rule, false, d('2026-12-05'));
+    expect((await getRuleById(rule))?.nextRun).toBe('2026-11-20');
+  });
+});
+
+describe('deleting the entry a Paid made', () => {
+  const deleteExpense = async (id: string, today: IsoDay) =>
+    database.write(async () => {
+      const row = await database.get<Expense>('expenses').find(id);
+      await database.batch([row.prepareDestroyPermanently(), ...(await prepareReopenPaid(row, today))]);
+    });
+
+  it('puts the rule back on that occurrence', async () => {
+    const id = await createRule(seed.userId, rent({startDate: '2026-11-20'}), d('2026-11-10'));
+    const paid = await payOccurrence(id, 0, d('2026-11-10'), '10:00:00');
+    await deleteExpense(paid.entryId, d('2026-11-12'));
+    expect(await raw('expenses')).toEqual([]);
+    expect(await getRuleById(id)).toMatchObject({nextIndex: 0, nextRun: '2026-11-20'});
+  });
+
+  it('leaves an entry made on its day deleted: the producers do not make it again', async () => {
+    const id = await createRule(seed.userId, rent(), d('2026-11-01'));
+    await materialiseDue(seed.userId, d('2026-11-01'));
+    const [made] = await raw('expenses');
+    await deleteExpense(String(made?.['id']), d('2026-11-02'));
+    expect(await getRuleById(id)).toMatchObject({nextRun: '2026-12-01'});
+    expect((await materialiseDue(seed.userId, d('2026-11-02'))).written).toBe(0);
+    expect(await raw('expenses')).toEqual([]);
+  });
+
+  it('leaves the rule where it is once it has moved on since (a Skip after the Paid)', async () => {
+    const id = await createRule(seed.userId, rent({startDate: '2026-11-20'}), d('2026-11-10'));
+    const paid = await payOccurrence(id, 0, d('2026-11-10'), '10:00:00');
+    jest.useFakeTimers({now: Date.now() + 5000, advanceTimers: true});
+    try {
+      await skipOccurrence(id, 1);
+    } finally {
+      jest.useRealTimers();
+    }
+    await deleteExpense(paid.entryId, d('2026-11-12'));
+    expect(await getRuleById(id)).toMatchObject({nextIndex: 2});
   });
 });

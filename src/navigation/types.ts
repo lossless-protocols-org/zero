@@ -20,12 +20,15 @@ export type HomeStackParamList = {
   TabStack: NavigatorScreenParams<TabParamList>;
   SettingsScreen: undefined;
   DiagnosticsScreen: undefined;
+  /** What leaves this device (P5-B1): a pushed page from Settings, once a dialog. */
+  WhatLeavesScreen: undefined;
   /** "What's new in 3.0": opened once by the app itself, on an install that updated from before 3.0. */
   WhatsNewScreen: undefined;
   AddTransactionsScreen: undefined;
   /** The quick-add sheet over the app (zero://quick): which entry, and a widget chip's category. */
   /** `amount` and `title`: "Add again" opens the sheet filled in (validated in linking.ts). */
-  QuickAddScreen: {kind?: 'expense' | 'income'; categoryId?: string; amount?: string; title?: string} | undefined;
+  QuickAddScreen:
+    {kind?: 'expense' | 'income'; categoryId?: string; amount?: string; title?: string; accountId?: string} | undefined;
   UpdateTransactionScreen: {expenseId: string};
   /** Records (no refundId) or edits money that came back on an expense. */
   RefundScreen: {expenseId: string; refundId?: string};
@@ -47,14 +50,11 @@ export type HomeStackParamList = {
   /** Settle up with a person (board a-settle): paid back, or let go. Free and Pro. */
   SettleScreen: {debtorId: string};
   // Pro (3.0, plan P8). Mounted only while Pro is applied (ProStack.tsx, L8); names also in proLinks.ts.
-  AccountsScreen: undefined;
   /** One account, or one person (a `debtors` row) read as an account (boards a-account, a-person). */
   AccountScreen: {accountId: string} | {debtorId: string};
   /** No accountId: a new account. `side`: Held (from Money) or Owed (from Debts) chosen at the start. */
   /** `accountClass` (older callers): read as its side. */
   AccountFormScreen: {accountId?: string; side?: AccountSide; accountClass?: AccountClass} | undefined;
-  /** Renames one group of accounts (Categories tab, Accounts): the class it is in and its key (accountKindKey). */
-  GroupFormScreen: {accountClass: AccountClass; groupKey: string};
   /** No transferId: a new move (board a-move), From and To filled from the ids given. */
   /** A person in From or To (`fromDebtorId`, `toDebtorId`) makes it a borrow or a lend through the account. */
   /** `toAccountId` and `amount`: paying a card's bill starts with the card and what is owed filled in. */
@@ -66,9 +66,12 @@ export type HomeStackParamList = {
         fromDebtorId?: string;
         toDebtorId?: string;
         amount?: number;
+        /** D6: a lend or borrow with a person, edited here (Pro; UpdateDebtScreen stays Free's form). */
+        debtId?: string;
       }
     | undefined;
-  ReconcileScreen: {accountId: string};
+  /** `checkpointId`: open that check to edit it, with Remove this check at the foot (A1). */
+  ReconcileScreen: {accountId: string; checkpointId?: string};
   NetWorthScreen: undefined;
   // Pro (3.0, plan P9).
   RecurringScreen: undefined;
@@ -84,7 +87,6 @@ export type HomeStackParamList = {
 };
 
 export type OnboardingStackParamList = {
-  SplashScreen: undefined;
   WelcomeScreen: undefined;
   ExistingUserScreen: undefined;
   PersonalizeScreen: undefined;

@@ -43,7 +43,9 @@ const CATEGORY_KEYS: ReadonlyMap<string, ParseKeys> = new Map<string, ParseKeys>
 
 const DEBT_ACCOUNT_KEYS: ReadonlyMap<string, ParseKeys> = new Map<string, ParseKeys>([
   ['Credit Card', 'defaultDebtAccounts.creditCard'],
-  ['Person', 'defaultDebtAccounts.person'],
+  // A 2.8 person's stored type, shown as the heading every person without one gets ("People", D8): one heading,
+  // in every language. The stored value is unchanged.
+  ['Person', 'debtsTab.noHeading'],
   ['Emi', 'defaultDebtAccounts.emi'],
   ['Loan', 'defaultDebtAccounts.loan'],
   ['Other', 'defaultDebtAccounts.other'],

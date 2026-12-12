@@ -7,6 +7,8 @@ import {selectCurrencyCode} from '../../../store/slices/currencyDataSlice';
 import {selectActiveCategories, selectIncomeCategories} from '../../../store/slices/categoryDataSlice';
 import {canPayFrom} from '../../../domain/accounts';
 import {getAccounts, type AccountSummary} from '../../../data/services/accountService';
+import {quickWindowStart, rankQuickCategories} from '../../../data/services/categoryService';
+import {getExpenseRowsSince} from '../../../data/services/expenseService';
 import {
   RecurringRuleError,
   createRule,
@@ -20,12 +22,13 @@ import {
 import {createAmountSchema, expenseDescriptionSchema} from '../../../i18n/validationSchema';
 import {isCalendarDay, toDayKey, todayIsoDay} from '../../../domain/dates';
 import {MAX_INTERVAL, type Cadence, type RuleTarget} from '../../../domain/recurrence';
-import {goBack} from '../../../platform/navigationUtils';
+import {leaveSaved} from '../../../ui/hooks/useDiscardGuard';
 import {appendErrorLog} from '../../../platform/errorLog';
 import {rerunProducers} from '../../../pro/producers';
 import {reminderPermission, requestReminderPermission} from '../../../pro/reminders';
 import {remindersAskedPreference} from '../../../platform/proNotices';
 import {useDialog} from '../../../ui/context/DialogContext';
+import {accountPickerGroups} from '../../../ui/accountPickerGroups';
 
 /**
  * Add or edit a recurring rule (3.0, plan P9). An edit sends only what
@@ -45,6 +48,8 @@ export const useRuleForm = (ruleId?: string, fromEntryId?: string) => {
   const incomeCategories = useAppSelector(selectIncomeCategories);
   const [loaded, setLoaded] = useState<RuleData | null>(null);
   const [accounts, setAccounts] = useState<AccountSummary[]>([]);
+  /** The accounts (and an edited rule) are read: the form holds its opening values (F143). */
+  const [ready, setReady] = useState(false);
   const [target, setTargetState] = useState<RuleTarget>('expense');
   const [title, setTitle] = useState('');
   const [amount, setAmount] = useState('');
@@ -58,6 +63,17 @@ export const useRuleForm = (ruleId?: string, fromEntryId?: string) => {
   const [endDate, setEndDate] = useState<string | null>(null);
   const [remindDaysBefore, setRemindDaysBefore] = useState<number | null>(null);
   const [saving, setSaving] = useState(false);
+  // C9 (manual-2026-12 F42): reminders off for zero in the phone's settings, said on the Reminder
+  // field on every visit, not once per install. Refused, or asked before and still not allowed
+  // (Android cannot tell "no" from "never asked"); never asked is not off.
+  const [remindersOff, setRemindersOff] = useState(false);
+  const readRemindersOff = useCallback(async () => {
+    const permission = await reminderPermission();
+    setRemindersOff(permission === 'denied' || (permission !== 'granted' && remindersAskedPreference.get()));
+  }, []);
+  useEffect(() => {
+    readRemindersOff().catch((error: unknown) => appendErrorLog(error, false));
+  }, [readRemindersOff]);
 
   useEffect(() => {
     if (!userId) {
@@ -70,6 +86,7 @@ export const useRuleForm = (ruleId?: string, fromEntryId?: string) => {
           return;
         }
         setAccounts(found);
+        setReady(true);
         if (rule) {
           setLoaded(rule);
           setTargetState(rule.target);
@@ -97,14 +114,33 @@ export const useRuleForm = (ruleId?: string, fromEntryId?: string) => {
     };
   }, [userId, ruleId]);
 
+  // CU8: an expense rule offers its categories most used first, as Add spent does (the last 90 days of
+  // spending); an income rule its income categories in the user's order. Each kind only its own.
+  const [usedCategoryIds, setUsedCategoryIds] = useState<readonly string[]>([]);
+  useEffect(() => {
+    if (!userId) {
+      return;
+    }
+    let live = true;
+    getExpenseRowsSince(userId, quickWindowStart(new Date()))
+      .then(rows => {
+        if (live) {
+          setUsedCategoryIds(rows.map(row => row.categoryId));
+        }
+      })
+      .catch((error: unknown) => appendErrorLog(error, false));
+    return () => {
+      live = false;
+    };
+  }, [userId]);
   const categories = useMemo(
     () =>
       target === 'income'
         ? incomeCategories.filter(category => category.categoryStatus)
         : target === 'expense'
-          ? expenseCategories
+          ? rankQuickCategories(expenseCategories, usedCategoryIds)
           : [],
-    [target, incomeCategories, expenseCategories],
+    [target, incomeCategories, expenseCategories, usedCategoryIds],
   );
   const active = useMemo(() => accounts.filter(account => account.active), [accounts]);
 
@@ -124,16 +160,18 @@ export const useRuleForm = (ruleId?: string, fromEntryId?: string) => {
 
   const pickAccount = useCallback(
     (which: 'from' | 'to') => {
+      // A repeating expense is paid from money to spend or a card, as any expense; a transfer may name any.
+      const offered = target === 'expense' ? active.filter(account => canPayFrom(account.type)) : active;
       void SheetManager.show('account-picker-sheet', {
         payload: {
-          // A repeating expense is paid from money to spend or a card, as any expense; a transfer may name any.
-          accounts: target === 'expense' ? active.filter(account => canPayFrom(account.type)) : active,
+          accounts: offered,
           selectedId: which === 'from' ? accountId : (toAccountId ?? undefined),
           onSelect: id => (which === 'from' ? setAccountId(id) : setToAccountId(id)),
+          groups: accountPickerGroups(offered, t),
         },
       });
     },
-    [active, accountId, toAccountId, target],
+    [active, accountId, toAccountId, target, t],
   );
 
   const amountSchema = useMemo(() => createAmountSchema(currencyCode), [currencyCode]);
@@ -141,6 +179,9 @@ export const useRuleForm = (ruleId?: string, fromEntryId?: string) => {
   const amountOk = varies || amountSchema.issues(amountValue).length === 0;
   const startDate = toDayKey(startPicker);
   const titleOk = expenseDescriptionSchema.isValid(title) && (target !== 'expense' || title.trim().length > 0);
+  // B21: an amount typed but not allowed says so under its field, as Add spent's does.
+  const amountError = varies || amount.trim() === '' ? undefined : amountSchema.issues(amountValue)[0]?.message;
+  const endOk = endDate === null || endDate >= startDate;
   const isValid =
     (!ruleId || loaded !== null) &&
     titleOk &&
@@ -148,9 +189,33 @@ export const useRuleForm = (ruleId?: string, fromEntryId?: string) => {
     (target === 'transfer' ? toAccountId !== null && toAccountId !== accountId : categoryId !== '') &&
     accountId !== '' &&
     isCalendarDay(startDate) &&
-    (endDate === null || endDate >= startDate) &&
+    endOk &&
     interval >= 1 &&
     interval <= MAX_INTERVAL;
+
+  /**
+   * B21 (manual-2026-12 F142): Save is never off with nothing said. The first thing still
+   * missing or wrong, in the form's order, shown over the Save button; null while Save is on.
+   */
+  const whyOff: string | null = isValid
+    ? null
+    : target === 'expense' && title.trim().length === 0
+      ? t('recurring.needName')
+      : !expenseDescriptionSchema.isValid(title)
+        ? // I-456 (F83, C24): in the words of the field on screen, "Name", as its own error says.
+          (expenseDescriptionSchema.issues(title, t('recurring.titleLabel'))[0]?.message ?? null)
+        : !varies && amount.trim() === ''
+          ? t('recurring.needAmount')
+          : (amountError ??
+            (target !== 'transfer' && categoryId === ''
+              ? t('transaction.pickCategory')
+              : accountId === '' || (target === 'transfer' && toAccountId === null)
+                ? t('recurring.statusNeedsAccount')
+                : target === 'transfer' && toAccountId === accountId
+                  ? t('accounts.sameAccount')
+                  : !endOk
+                    ? t('recurring.endBeforeStart')
+                    : null));
 
   const fields = (): RuleFields => ({
     target,
@@ -178,6 +243,7 @@ export const useRuleForm = (ruleId?: string, fromEntryId?: string) => {
     if ((await requestReminderPermission()) !== 'granted') {
       await showAlert({type: 'info', message: t('recurring.permissionOff')});
     }
+    await readRemindersOff();
   };
 
   const save = async (): Promise<void> => {
@@ -197,7 +263,12 @@ export const useRuleForm = (ruleId?: string, fromEntryId?: string) => {
         }
         await updateRule(ruleId, patch, todayIsoDay(), {fromEntryId});
       } else {
-        await createRule(userId, next, todayIsoDay());
+        // B4 (manual-2026-12 F144): one behaviour with the add form's Repeat (saveRepeating): a
+        // back-dated First on starts there, and the days up to today are written with the rule.
+        if (!isCalendarDay(next.startDate)) {
+          throw new Error(`rule form: not a day: ${next.startDate}`); // isValid already refused it
+        }
+        await createRule(userId, next, next.startDate, {makeDueThrough: todayIsoDay()});
       }
       await rerunProducers();
       if (next.remindDaysBefore !== null) {
@@ -212,7 +283,7 @@ export const useRuleForm = (ruleId?: string, fromEntryId?: string) => {
       return;
     }
     setSaving(false);
-    goBack();
+    leaveSaved();
   };
 
   const togglePaused = async (): Promise<void> => {
@@ -227,11 +298,19 @@ export const useRuleForm = (ruleId?: string, fromEntryId?: string) => {
       await showAlert({type: 'error', message: t('recurring.saveFailed')});
       return;
     }
-    goBack();
+    leaveSaved();
   };
 
   const remove = async (): Promise<void> => {
-    if (!loaded || !(await showDialog({type: 'warning', message: t('recurring.deleteConfirm')}))) {
+    if (
+      !loaded ||
+      !(await showDialog({
+        type: 'warning',
+        tone: 'danger',
+        message: t('recurring.deleteConfirm'),
+        okLabel: t('recurring.deleteOk'),
+      }))
+    ) {
       return;
     }
     try {
@@ -242,12 +321,13 @@ export const useRuleForm = (ruleId?: string, fromEntryId?: string) => {
       await showAlert({type: 'error', message: t('recurring.saveFailed')});
       return;
     }
-    goBack();
+    leaveSaved();
   };
 
   return {
     isEditing: Boolean(ruleId),
     loaded,
+    ready,
     target,
     setTarget,
     title,
@@ -272,6 +352,10 @@ export const useRuleForm = (ruleId?: string, fromEntryId?: string) => {
     setEndDate,
     remindDaysBefore,
     setRemindDaysBefore,
+    /** Reminders are off for zero in the phone's settings (C9): said on the Reminder field. */
+    remindersOff,
+    amountError,
+    whyOff,
     isValid,
     saving,
     save,

@@ -78,7 +78,14 @@ it('says what is kept, by kind, offers a backup first, then asks once more; Ravi
   const list = '3 accounts, 1 moves';
   expect(dialogsShown()).toEqual([
     {type: 'info', message: `Pro data kept: ${list}.`, okLabel: 'settings.export', cancelLabel: 'common.skip'},
-    {type: 'warning', message: `Remove ${list}?`, okLabel: 'pro.keptRemove', cancelLabel: 'common.cancel'},
+    // X1: removing data is a danger dialog that names its verb.
+    {
+      type: 'warning',
+      tone: 'danger',
+      message: `Remove ${list}?`,
+      okLabel: 'pro.keptRemove',
+      cancelLabel: 'common.cancel',
+    },
     {type: 'success', message: 'pro.keptRemoved'},
   ]);
   expect(exportData).toHaveBeenCalledTimes(1);
@@ -103,6 +110,15 @@ it('Skip the backup, then Cancel: nothing removed and nothing exported', async (
   answerDialogs([false, false]);
   await act(async () => result.current.removeKept(exportData));
   expect(dialogsShown().map(said => said.type)).toEqual(['info', 'warning']);
+  expect(exportData).not.toHaveBeenCalled();
+  expect(await accountsLeft()).toBe(4);
+});
+
+it('a dismiss of the backup question is not Skip: nothing removed, no confirm (X1)', async () => {
+  const {result} = await open();
+  answerDialogs(['dismissed']);
+  await act(async () => result.current.removeKept(exportData));
+  expect(dialogsShown().map(said => said.type)).toEqual(['info']);
   expect(exportData).not.toHaveBeenCalled();
   expect(await accountsLeft()).toBe(4);
 });

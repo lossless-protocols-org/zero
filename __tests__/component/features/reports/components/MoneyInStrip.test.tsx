@@ -1,6 +1,8 @@
 /**
  * Reports' Money-in card (round two, item 2): one bar the size of what came
  * in, split into spent and kept; spending past it is a red end, said in words.
+ * Phase 2 (B1 spec C): colours are asserted by role (attention, owed,
+ * positiveFill), no longer by hue name.
  */
 import React from 'react';
 import {screen} from '@testing-library/react-native';
@@ -36,7 +38,7 @@ it('spending past what came in is a red end on the bar, named in words', async (
   expect(
     StyleSheet.flatten(screen.getByTestId('money-in-end', {includeHiddenElements: true}).props['style'])
       .backgroundColor,
-  ).toBe(lightColors.accentRed);
+  ).toBe(lightColors.owed);
   expect(screen.getByText('reports.overCameIn')).toBeTruthy();
   expect(screen.getByText(/30,000/)).toBeTruthy();
   expect(screen.queryByText('reports.kept')).toBeNull();
@@ -70,4 +72,37 @@ it('without Pro the card ends at Kept', async () => {
   await renderInApp(<MoneyInStrip colors={lightColors} received={90_000} spent={27_000} refunded={0} />);
   expect(screen.queryByTestId('money-in-gaps')).toBeNull();
   expect(screen.queryByText('reports.netWorthChanged')).toBeNull();
+});
+
+// P5-R1 (design audit 2026-12, D-D): with no value change and no check gap at all (gross 0 too),
+// the three zero lines are one line; the change in net worth (here Kept alone) stays.
+it('P5-R1 all three gap figures at zero read as one line, and net worth changed stays', async () => {
+  await renderInApp(
+    <MoneyInStrip
+      colors={lightColors}
+      received={90_000}
+      spent={27_000}
+      refunded={0}
+      gaps={{revaluations: 0, adjustments: 0, grossAdjustments: 0, netWorthChange: 63_000}}
+    />,
+  );
+  expect(screen.getByText('reports.gapNone')).toBeTruthy();
+  expect(screen.queryByText('reports.valueChange')).toBeNull();
+  expect(screen.queryByText('reports.unexplained')).toBeNull();
+  expect(screen.queryByText('reports.grossGaps')).toBeNull();
+  expect(screen.getByText('reports.netWorthChanged')).toBeTruthy();
+});
+
+it('P5-R1 gaps that cancel out (+300, −300) are still shown in full', async () => {
+  await renderInApp(
+    <MoneyInStrip
+      colors={lightColors}
+      received={90_000}
+      spent={27_000}
+      refunded={0}
+      gaps={{revaluations: 0, adjustments: 0, grossAdjustments: 600, netWorthChange: 63_000}}
+    />,
+  );
+  expect(screen.queryByText('reports.gapNone')).toBeNull();
+  expect(screen.getByText('reports.grossGaps')).toBeTruthy();
 });

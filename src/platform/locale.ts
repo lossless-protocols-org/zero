@@ -1,4 +1,4 @@
-import {getLocales} from 'react-native-localize';
+import {getCurrencies, getLocales} from 'react-native-localize';
 import {createMmkvPreference, optionalString} from './mmkvPreference';
 import {appendErrorLog} from './errorLog';
 
@@ -46,6 +46,20 @@ export const getDeviceLocaleInfo = (): DeviceLocaleInfo => {
     isRTL: false,
   };
   return cachedLocaleInfo;
+};
+
+/**
+ * The currency the device is set to (ISO 4217), or null when the OS lists
+ * none or the native call fails (logged). A local read, sent nowhere: the
+ * currency pickers put it first (design audit 2026-12, O6).
+ */
+export const getDeviceCurrencyCode = (): string | null => {
+  try {
+    return getCurrencies()[0] ?? null;
+  } catch (error) {
+    appendErrorLog(error, false);
+    return null;
+  }
 };
 
 /** Drops the cached device locale and the cached override; the next read goes to the OS and MMKV. @internal test */

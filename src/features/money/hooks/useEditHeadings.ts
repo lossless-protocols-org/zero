@@ -8,16 +8,15 @@ import {AccountRuleError} from '../../../data/services/accountService';
 import {appendErrorLog} from '../../../platform/errorLog';
 import {useDialog} from '../../../ui/context/DialogContext';
 
-/** One heading as the sheet lists it: its word, how many accounts are under it, and which. */
+/** One heading as the sheet lists it: its word and the rows under it (the sheet counts them by kind, D8). */
 export interface EditableHeading {
   key: string;
   label: string;
-  count: number;
   rows: HeadingRows;
 }
 
 /**
- * Opens Edit headings (board a-headings) over the headings Debts shows.
+ * Opens Edit headings (board a-headings) over the headings Money or Debts shows (M3).
  * A rename writes every row under the heading in one batch (headingService);
  * "New heading" runs `onNew` (the add form, where a new word is typed).
  */

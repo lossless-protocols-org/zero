@@ -3,7 +3,8 @@
  * screen"). Every screen PRO_SCREENS registers, by its real route name, is
  * absent from a free user's navigator and cannot be opened, and exists and
  * opens with Pro. The real HomeStack, ProStack and proLinks; only the screens'
- * bodies are stubs, so the suite is about which routes exist.
+ * bodies are stubs, so the suite is about which routes exist. 12 screens since
+ * X23 deleted the unreached AccountsScreen and GroupFormScreen.
  */
 import React from 'react';
 import {Text} from 'react-native';
@@ -19,18 +20,12 @@ jest.mock('react-i18next', () => require('../../harness/mocks/reactI18next'));
 jest.mock('../../../src/pro/entitlementStore', () => require('../../harness/mocks/entitlement').entitlementStoreMock());
 jest.mock('../../../src/navigation/ProAnnouncements', () => ({ProAnnouncements: () => null}));
 // The real Pro screens' modules, each a stub that says its name.
-jest.mock('../../../src/features/accounts/screens/AccountsScreen', () => ({
-  AccountsScreen: () => require('react').createElement(require('react-native').Text, null, 'AccountsScreen (stub)'),
-}));
 jest.mock('../../../src/features/accounts/screens/AccountScreen', () => ({
   AccountScreen: () => require('react').createElement(require('react-native').Text, null, 'AccountScreen (stub)'),
 }));
 jest.mock('../../../src/features/accounts/screens/AccountFormScreen', () => ({
   AccountFormScreen: () =>
     require('react').createElement(require('react-native').Text, null, 'AccountFormScreen (stub)'),
-}));
-jest.mock('../../../src/features/accounts/screens/GroupFormScreen', () => ({
-  GroupFormScreen: () => require('react').createElement(require('react-native').Text, null, 'GroupFormScreen (stub)'),
 }));
 jest.mock('../../../src/features/accounts/screens/TransferScreen', () => ({
   TransferScreen: () => require('react').createElement(require('react-native').Text, null, 'TransferScreen (stub)'),
@@ -73,13 +68,15 @@ jest.mock('../../../src/features/categories/screens/CategoryScreen', () => ({Cat
 jest.mock('../../../src/features/settings/screens/SettingsScreen', () => ({SettingsScreen: () => null}));
 jest.mock('../../../src/features/settings/screens/DiagnosticsScreen', () => ({DiagnosticsScreen: () => null}));
 jest.mock('../../../src/features/pro/screens/WhatsNewScreen', () => ({WhatsNewScreen: () => null}));
-jest.mock('../../../src/features/spending/screens/AddTransactionsScreen', () => ({AddTransactionsScreen: () => null}));
 jest.mock('../../../src/features/widgets/screens/QuickAddScreen', () => ({QuickAddScreen: () => null}));
 jest.mock('../../../src/features/spending/screens/UpdateTransactionScreen', () => ({
   UpdateTransactionScreen: () => null,
 }));
 jest.mock('../../../src/features/spending/screens/RefundScreen', () => ({RefundScreen: () => null}));
-jest.mock('../../../src/features/money/screens/AddIncomeScreen', () => ({AddIncomeScreen: () => null}));
+jest.mock('../../../src/navigation/AddEntryScreen', () => ({
+  AddTransactionsScreen: () => null,
+  AddIncomeScreen: () => null,
+}));
 jest.mock('../../../src/features/money/screens/UpdateIncomeScreen', () => ({UpdateIncomeScreen: () => null}));
 jest.mock('../../../src/features/categories/screens/AddCategoryScreen', () => ({AddCategoryScreen: () => null}));
 jest.mock('../../../src/features/categories/screens/UpdateCategoryScreen', () => ({UpdateCategoryScreen: () => null}));
@@ -115,8 +112,8 @@ afterEach(async () => {
   await act(async () => resetEntitlement());
 });
 
-it('the registry is the real one: 14 screens, the same names as PRO_ROUTES', () => {
-  expect(names).toHaveLength(14);
+it('the registry is the real one: 12 screens, the same names as PRO_ROUTES', () => {
+  expect(names).toHaveLength(12);
   expect([...names].sort()).toEqual([...PRO_ROUTES].sort());
 });
 

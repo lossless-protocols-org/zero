@@ -97,44 +97,118 @@ class BackupFormatTest {
   }
 }
 
-/** Which files the folder keeps after a write (docs/BACKUP_FORMAT.md, "Files in the folder"). */
+/**
+ * Which files the folder keeps after a write (docs/BACKUP_FORMAT.md, "Files in the folder").
+ * F15 (owner ruling A5, 2026-12-08): every name carries this install's tag, and a write prunes,
+ * replaces and tidies only its own; another install's backups and untagged (pre-tag) files stay.
+ */
 class BackupFilesTest {
+  private val tag = "a1b2"
+
   @Test
-  fun `keeps the newest days, removes partial files, never touches anything else`() {
+  fun `keeps the newest days of this install, removes its partial files, never touches anything else`() {
     val names =
         listOf(
-            "zero-backup-2026-11-09.zbak",
-            "zero-backup-2026-11-11.zbak",
-            "zero-backup-2026-11-10.zbak",
-            "zero-backup-2026-11-08.partial",
-            "zero-backup-2026-11-07 (1).partial",
-            "zero-backup-2026-11-06.replaced",
-            "zero-backup-2026-11-11 (1).zbak",
+            "zero-backup-2026-11-09-a1b2.zbak",
+            "zero-backup-2026-11-11-a1b2.zbak",
+            "zero-backup-2026-11-10-a1b2.zbak",
+            "zero-backup-2026-11-08-a1b2.partial",
+            "zero-backup-2026-11-07-a1b2 (1).partial",
+            "zero-backup-2026-11-06-a1b2.replaced",
+            "zero-backup-2026-11-11-a1b2 (1).zbak",
             "holiday.jpg",
             "zero_v6_20261101.json",
         )
     assertEquals(
         listOf(
-            "zero-backup-2026-11-09.zbak",
-            "zero-backup-2026-11-08.partial",
-            "zero-backup-2026-11-07 (1).partial",
-            "zero-backup-2026-11-06.replaced",
+            "zero-backup-2026-11-09-a1b2.zbak",
+            "zero-backup-2026-11-08-a1b2.partial",
+            "zero-backup-2026-11-07-a1b2 (1).partial",
+            "zero-backup-2026-11-06-a1b2.replaced",
         ),
-        BackupFiles.toDelete(names, 2))
-    assertEquals(3, BackupFiles.toDelete(names, 14).size)
+        BackupFiles.toDelete(names, 2, tag))
+    assertEquals(3, BackupFiles.toDelete(names, 14, tag).size)
     // Never everything: at least the newest stays, whatever `keep` says.
-    assertEquals(2, BackupFiles.toDelete(names, 0).count(BackupFiles::isBackup))
+    assertEquals(2, BackupFiles.toDelete(names, 0, tag).count(BackupFiles::isBackup))
   }
 
   @Test
-  fun `names a day's file and its partial`() {
-    assertEquals("zero-backup-2026-11-11.zbak", BackupFiles.fileName("2026-11-11"))
-    assertEquals("zero-backup-2026-11-11.partial", BackupFiles.partialName("2026-11-11"))
+  fun `toDelete never lists a backup written by another install`() {
+    val names =
+        listOf(
+            "zero-backup-2026-11-01-c3d4.zbak",
+            "zero-backup-2026-11-02-c3d4.zbak",
+            "zero-backup-2026-11-03-c3d4.partial",
+            "zero-backup-2026-11-04-c3d4.replaced",
+            "zero-backup-2026-11-11-a1b2.zbak",
+        )
+    assertEquals(emptyList<String>(), BackupFiles.toDelete(names, 1, tag))
+  }
+
+  @Test
+  fun `untagged files from before the tag are never deleted and do not count against the days kept`() {
+    val names =
+        listOf(
+            "zero-backup-2026-11-01.zbak",
+            "zero-backup-2026-11-02.zbak",
+            "zero-backup-2026-11-03.partial",
+            "zero-backup-2026-11-04.replaced",
+            "zero-backup-2026-11-10-a1b2.zbak",
+            "zero-backup-2026-11-11-a1b2.zbak",
+        )
+    assertEquals(emptyList<String>(), BackupFiles.toDelete(names, 2, tag))
+    assertEquals(listOf("zero-backup-2026-11-10-a1b2.zbak"), BackupFiles.toDelete(names, 1, tag))
+  }
+
+  @Test
+  fun `names a day's file and its partial with the install's tag`() {
+    assertEquals("zero-backup-2026-11-11-a1b2.zbak", BackupFiles.fileName("2026-11-11", tag))
+    assertEquals("zero-backup-2026-11-11-a1b2.partial", BackupFiles.partialName("2026-11-11", tag))
+    assertEquals("zero-backup-2026-11-11-a1b2.replaced", BackupFiles.replacedName("2026-11-11", tag))
+    for ((day, badTag) in listOf("../../x" to tag, "2026-11-11" to "../x", "2026-11-11" to "")) {
+      try {
+        BackupFiles.fileName(day, badTag)
+        fail("a path was accepted as a day or a tag: $day $badTag")
+      } catch (e: IllegalArgumentException) {
+        // refused
+      }
+    }
+  }
+
+  @Test
+  fun `counts every zero backup in the folder, whoever wrote it`() {
+    for (name in listOf("zero-backup-2026-11-11.zbak", "zero-backup-2026-11-11-a1b2.zbak", "zero-backup-2026-11-11-c3d4.zbak")) {
+      assertEquals(name, true, BackupFiles.isBackup(name))
+    }
+    for (name in listOf("zero-backup-2026-11-11-a1b2.partial", "zero-backup-2026-11-11-a1b2 (1).zbak", "holiday.jpg")) {
+      assertEquals(name, false, BackupFiles.isBackup(name))
+    }
+  }
+
+  @Test
+  fun `a new tag is four lowercase hex characters, and tags differ`() {
+    val tags = (1..20).map { BackupFiles.newTag() }
+    for (t in tags) {
+      assertEquals(t, true, BackupFiles.isTag(t))
+    }
+    assertEquals(true, tags.toSet().size > 1)
+  }
+
+  @Test
+  fun `keeps a stored tag, and stores a new one only when there is none`() {
+    assertEquals(tag, BackupFiles.installTag(tag) { fail("a kept tag was replaced"); false })
+    var stored: String? = null
+    val made = BackupFiles.installTag(null) { stored = it; true }
+    assertEquals(stored, made)
+  }
+
+  @Test
+  fun `a new tag that cannot be stored fails the write instead of being used and forgotten`() {
     try {
-      BackupFiles.fileName("../../x")
-      fail("a path was accepted as a day")
-    } catch (e: IllegalArgumentException) {
-      // refused
+      BackupFiles.installTag(null) { false }
+      fail("an unsaved tag was used")
+    } catch (e: java.io.IOException) {
+      // the write fails, and the JS side logs it
     }
   }
 }

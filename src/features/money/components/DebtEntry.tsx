@@ -1,7 +1,7 @@
 import React, {useState, memo, useRef} from 'react';
 import {View, TouchableOpacity, TextInput} from 'react-native';
 import {useTranslation} from 'react-i18next';
-import {AppHeader} from '../../../ui/atoms/AppHeader';
+import {AppBar} from '../../../ui/molecules/AppBar';
 import {CustomInput} from '../../../ui/atoms/CustomInput';
 import {PrimaryButton} from '../../../ui/atoms/PrimaryButton';
 import {PrimaryView} from '../../../ui/atoms/PrimaryView';
@@ -16,6 +16,7 @@ import {gs} from '../../../ui/globalStyles';
 import {AmountInput} from '../../../ui/atoms/AmountInput';
 import {useDebtForm, type EditedDebt} from '../hooks/useDebtForm';
 import {AccountRow} from '../../../ui/molecules/AccountRow';
+import {useDiscardGuard} from '../../../ui/hooks/useDiscardGuard';
 
 interface DebtEntryProps {
   debtor: {debtorId: string; debtorName: string};
@@ -45,16 +46,27 @@ const DebtEntryComponent: React.FC<DebtEntryProps> = ({debtor, editing}) => {
     save,
     account,
   } = useDebtForm(debtor.debtorId, editing);
+  useDiscardGuard([debtName, debtAmount, createdAt, debtsType, account.chosen]); // F143 (A4): Back asks before dropping a change
 
   return (
     <PrimaryView colors={colors}>
-      <FormScroll contentStyle={gs.justifyBetween}>
+      <AppBar
+        variant="form"
+        title={editing ? t('debt.editTitle') : t('debt.addTitle')}
+        leading="back"
+        onLeading={goBack}
+      />
+      <FormScroll
+        footer={
+          <PrimaryButton
+            onPress={() => logRejection(save())}
+            colors={colors}
+            buttonTitle={editing ? t('common.update') : t('common.add')}
+            disabled={!isValid}
+          />
+        }>
         <View>
-          <View style={[gs.mb20, gs.mt20]}>
-            <AppHeader onPress={goBack} colors={colors} text={editing ? t('debt.editTitle') : t('debt.addTitle')} />
-          </View>
-
-          <PrimaryText size={12} color={colors.secondaryText} style={gs.mb8}>
+          <PrimaryText token="meta" color={colors.secondaryText} style={gs.mb8}>
             {debtorName}
           </PrimaryText>
           <View style={[gs.row, gs.gap8, gs.mb15]}>
@@ -63,9 +75,9 @@ const DebtEntryComponent: React.FC<DebtEntryProps> = ({debtor, editing}) => {
               const label = debtTypeOption === BORROW ? t('debts.borrowing') : t('debts.lending');
               let bgColor = colors.secondaryAccent;
               if (isSelected && debtTypeOption === BORROW) {
-                bgColor = colors.accentOrange;
+                bgColor = colors.owed;
               } else if (isSelected) {
-                bgColor = colors.accentGreen;
+                bgColor = colors.positiveFill;
               }
               return (
                 <TouchableOpacity
@@ -77,9 +89,15 @@ const DebtEntryComponent: React.FC<DebtEntryProps> = ({debtor, editing}) => {
                   accessibilityLabel={label}
                   style={[gs.py8, gs.minTouch, gs.px14, gs.rounded12, gs.center, {backgroundColor: bgColor}]}>
                   <PrimaryText
-                    size={13}
+                    token="meta"
                     weight={isSelected ? 'semibold' : 'regular'}
-                    color={isSelected ? colors.buttonText : colors.primaryText}>
+                    color={
+                      isSelected
+                        ? debtTypeOption === BORROW
+                          ? colors.onDanger
+                          : colors.onPositiveFill
+                        : colors.primaryText
+                    }>
                     {label}
                   </PrimaryText>
                 </TouchableOpacity>
@@ -98,7 +116,7 @@ const DebtEntryComponent: React.FC<DebtEntryProps> = ({debtor, editing}) => {
             onSubmitEditing={() => amountRef.current?.focus()}
           />
 
-          <PrimaryText size={12} color={colors.secondaryText} style={gs.mb5}>
+          <PrimaryText token="meta" color={colors.secondaryText} style={gs.mb5}>
             {t('transaction.amountLabel')}
           </PrimaryText>
           <AmountInput
@@ -114,7 +132,7 @@ const DebtEntryComponent: React.FC<DebtEntryProps> = ({debtor, editing}) => {
             <View style={gs.mb10}>
               {debtAmountError.map((error: {message: string}) => (
                 <View key={error.message}>
-                  <PrimaryText size={12} color={colors.accentRed}>
+                  <PrimaryText token="meta" color={colors.error}>
                     {error.message}
                   </PrimaryText>
                 </View>
@@ -132,15 +150,6 @@ const DebtEntryComponent: React.FC<DebtEntryProps> = ({debtor, editing}) => {
           />
 
           <AccountRow {...account} />
-        </View>
-
-        <View style={gs.mb10p}>
-          <PrimaryButton
-            onPress={() => logRejection(save())}
-            colors={colors}
-            buttonTitle={editing ? t('common.update') : t('common.add')}
-            disabled={!isValid}
-          />
         </View>
       </FormScroll>
     </PrimaryView>

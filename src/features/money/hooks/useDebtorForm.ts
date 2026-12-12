@@ -1,23 +1,22 @@
-import {useCallback, useMemo, useRef, useState} from 'react';
+import {useCallback, useEffect, useMemo, useRef, useState} from 'react';
 import {useTranslation} from 'react-i18next';
 import {useAppSelector} from '../../../store/hooks';
 import {selectUserId} from '../../../store/slices/userIdSlice';
 import {selectDebtorData} from '../../../store/slices/debtorDataSlice';
 import {createDebtor, updateDebtorById} from '../../../data/services/debtorService';
+import {getAccounts} from '../../../data/services/accountService';
+import {appendErrorLog} from '../../../platform/errorLog';
 import type {DebtorData} from '../../../domain/types';
 import {accountKindKey, cleanAccountKind, isValidAccountKind} from '../../../domain/accounts';
 import {nameSchema} from '../../../i18n/validationSchema';
 import {displayDebtAccountName} from '../../../i18n/displayNames';
-import {goBack} from '../../../platform/navigationUtils';
+import {leaveSaved} from '../../../ui/hooks/useDiscardGuard';
 import {useReportSaveFailure} from '../../../ui/hooks/useReportFailure';
 import type {HeadingChoice} from '../../../ui/molecules/HeadingPicker';
+import {DEFAULT_PERSON_COLOR, PERSON_ICON} from '../../../domain/people';
 
 /** The debtor being edited, as read from the database (M19). */
 export type EditedDebtor = DebtorData;
-
-/** A new person's tile, as the free app has always drawn a person. */
-const PERSON_ICON = 'user';
-const PERSON_COLOR = '#3A85B5';
 
 /**
  * The person form (free and Pro): their name and the heading they are listed
@@ -57,6 +56,27 @@ export const useDebtorForm = (editing?: EditedDebtor) => {
     editing ? cleanAccountKind(displayDebtAccountName(editing.type, t)) : '',
   );
 
+  // Account names are taken too (B20), as on Add person (useAccountForm): one name would stand for
+  // a person and an account in every picker. Read once; the form is open for one edit. Null until
+  // read: a failed read must not switch the rule off, so Save reads them again (fails closed).
+  const [accountNames, setAccountNames] = useState<readonly string[] | null>(null);
+  useEffect(() => {
+    if (!userId) {
+      return;
+    }
+    let live = true;
+    getAccounts(userId)
+      .then(accounts => {
+        if (live) {
+          setAccountNames(accounts.map(account => account.name));
+        }
+      })
+      .catch((error: unknown) => appendErrorLog(error, false));
+    return () => {
+      live = false;
+    };
+  }, [userId]);
+
   // Debtors are referenced by TITLE in backups; two active "Ravi"s merge on
   // import and their debts land on one person. Refuse the duplicate here (B2).
   const otherTitlesLower = useMemo(
@@ -69,7 +89,16 @@ export const useDebtorForm = (editing?: EditedDebtor) => {
     [debtors, editing?.id],
   );
   const trimmedTitle = debtorTitle.trim();
-  const isDuplicate = trimmedTitle.length > 0 && otherTitlesLower.has(trimmedTitle.toLowerCase());
+  const typedLower = trimmedTitle.toLowerCase();
+  // A name the person already has is never refused (a held account may share it, or an older
+  // build allowed it): only a new name must be free of accounts' names.
+  const keepsOwnName = editing !== undefined && typedLower === editing.title.trim().toLowerCase();
+  const takenByAccount = useCallback(
+    (names: readonly string[] | null) =>
+      !keepsOwnName && (names ?? []).some(name => name.trim().toLowerCase() === typedLower),
+    [keepsOwnName, typedLower],
+  );
+  const isDuplicate = trimmedTitle.length > 0 && (otherTitlesLower.has(typedLower) || takenByAccount(accountNames));
   const isValid = nameSchema.isValid(debtorTitle) && !isDuplicate && isValidAccountKind(heading);
 
   const reportSaveFailure = useReportSaveFailure('debtor.saveFailed');
@@ -82,6 +111,23 @@ export const useDebtorForm = (editing?: EditedDebtor) => {
       return;
     }
     savingRef.current = true;
+    // The names were not read when the form opened (or not yet): read them now, never skip the rule.
+    // A person keeping their own name is never refused, so a failed read must not block that edit.
+    if (accountNames === null && trimmedTitle.length > 0 && !keepsOwnName) {
+      let names: readonly string[];
+      try {
+        names = (await getAccounts(userId)).map(account => account.name);
+      } catch (error) {
+        savingRef.current = false;
+        await reportSaveFailure(error);
+        return;
+      }
+      setAccountNames(names);
+      if (takenByAccount(names)) {
+        savingRef.current = false;
+        return; // the field now says the name is taken
+      }
+    }
     const word = cleanAccountKind(heading);
     // A heading in use keeps the word it is stored as; a new one is stored as typed.
     const type = inUse.get(accountKindKey(word))?.stored ?? word;
@@ -89,15 +135,26 @@ export const useDebtorForm = (editing?: EditedDebtor) => {
       if (editing) {
         await updateDebtorById(editing.id, trimmedTitle, type);
       } else {
-        await createDebtor(trimmedTitle, userId, PERSON_ICON, type, PERSON_COLOR);
+        await createDebtor(trimmedTitle, userId, PERSON_ICON, type, DEFAULT_PERSON_COLOR);
       }
     } catch (error) {
       savingRef.current = false;
       await reportSaveFailure(error);
       return;
     }
-    goBack(); // the screen underneath reads its debtors again on focus (useFreshWhileFocused)
-  }, [isValid, editing, heading, inUse, trimmedTitle, userId, reportSaveFailure]);
+    leaveSaved(); // the screen underneath reads its debtors again on focus (useFreshWhileFocused)
+  }, [
+    isValid,
+    accountNames,
+    keepsOwnName,
+    takenByAccount,
+    editing,
+    heading,
+    inUse,
+    trimmedTitle,
+    userId,
+    reportSaveFailure,
+  ]);
 
   return {
     debtorTitle,

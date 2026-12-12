@@ -39,7 +39,14 @@ internal data class WidgetSnapshot(
 ) {
   data class QuickCategory(val id: String, val name: String)
 
-  data class Again(val title: String, val categoryId: String, val amount: Double, val amountText: String)
+  /** [accountId]: the account the repeated entry was paid from, so the copy lands there too (F34); null when unknown. */
+  data class Again(
+      val title: String,
+      val categoryId: String,
+      val amount: Double,
+      val amountText: String,
+      val accountId: String? = null,
+  )
 
   data class Budget(val progress: Double, val over: Boolean, val text: String)
 
@@ -48,6 +55,8 @@ internal data class WidgetSnapshot(
       val addExpense: String,
       val addIncome: String,
       val summary: String,
+      /** With amounts hidden, the spoken summary with %@ for the month ("%@ spending hidden"); "" otherwise (C7). */
+      val hiddenSummary: String = "",
   )
 
   data class Preview(val spentMonth: String, val spentToday: String, val budgetText: String)
@@ -83,9 +92,23 @@ internal data class WidgetSnapshot(
 
   /** What a screen reader says for the figures. */
   fun spokenSummary(): String =
-      labels.summary.ifEmpty { "$monthLabel: $spentMonth. ${labels.today}: $spentToday." }
+      labels.summary.ifEmpty {
+        // Amounts hidden: say so for this (possibly new) month, never the mask (F35).
+        if (labels.hiddenSummary.isNotEmpty()) labels.hiddenSummary.replace("%@", monthLabel)
+        else "$monthLabel: $spentMonth. ${labels.today}: $spentToday."
+      }
 
   companion object {
+    /** An "add again" entry; its account is absent in snapshots written before F34 (null: the default). */
+    private fun againOf(o: JSONObject): Again =
+        Again(
+            o.getString("title"),
+            o.getString("categoryId"),
+            o.getDouble("amount"),
+            o.getString("amountText"),
+            if (o.isNull("accountId")) null else o.getString("accountId"),
+        )
+
     const val VERSION = 1
 
     fun parse(json: String?): WidgetSnapshot? {
@@ -128,6 +151,8 @@ internal data class WidgetSnapshot(
                     addExpense = labels.getString("addExpense"),
                     addIncome = labels.getString("addIncome"),
                     summary = labels.getString("summary"),
+                    // Absent before F35: the figures are spoken as they are.
+                    hiddenSummary = labels.optString("hiddenSummary", ""),
                 ),
             preview =
                 Preview(
@@ -141,14 +166,10 @@ internal data class WidgetSnapshot(
                 },
             again =
                 (0 until (again?.length() ?: 0)).mapNotNull { i ->
-                  again?.optJSONObject(i)?.let {
-                    Again(it.getString("title"), it.getString("categoryId"), it.getDouble("amount"), it.getString("amountText"))
-                  }
+                  again?.optJSONObject(i)?.let(::againOf)
                 },
             last =
-                last?.let {
-                  Again(it.getString("title"), it.getString("categoryId"), it.getDouble("amount"), it.getString("amountText"))
-                },
+                last?.let(::againOf),
         )
       } catch (e: JSONException) {
         null

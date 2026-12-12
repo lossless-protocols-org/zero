@@ -39,7 +39,7 @@ const V5_TABLE_NAMES = new Set(V5_TABLES.map(t => t.name));
 const V6_TABLE_NAMES = new Set(V6_TABLES.map(t => t.name));
 const V5_COLUMNS = new Set(['account_id', 'created_at', 'updated_at', 'kind', 'sort_order']);
 /** Columns v6 adds to tables that existed before it (debts' account_id is already above). */
-const V6_COLUMNS = new Set(['recurring_id', 'month_start_day']);
+const V6_COLUMNS = new Set(['recurring_id', 'month_start_day', 'flow_id']);
 
 /** The tables as they were at `version` (1 to 4), rebuilt from today's definitions. */
 const historicSchema = (version: Rebuilt) =>
@@ -337,7 +337,7 @@ describe('schema v6 (3.0): additive, and every debt row stamped with its account
     // Every row byte for byte, the new columns aside…
     expect(
       snapshot(db, tables, {
-        debts: ['account_id'],
+        debts: ['account_id', 'flow_id'],
         expenses: ['recurring_id'],
         incomes: ['recurring_id'],
         users: ['month_start_day'],
@@ -348,6 +348,8 @@ describe('schema v6 (3.0): additive, and every debt row stamped with its account
     // against (audit 2026-11-29 H1), so a later change of default moves nothing; no row came from a rule.
     expect(db.query('select id, account_id from debts').all()).toEqual([{id: 'db1', account_id: 'acct_u1'}]);
     expect(db.query('select recurring_id from expenses where recurring_id is not null').all()).toEqual([]);
+    // D-M: no released build wrote a let-go pair, so no debt is linked, and none is guessed.
+    expect(db.query('select id from debts where flow_id is not null').all()).toEqual([]);
     expect(db.query('select recurring_id from incomes where recurring_id is not null').all()).toEqual([]);
     // Held and owed (A2): no account before 3.0 had a kind of the user's own.
     expect(db.query('select kind from accounts where kind is not null').all()).toEqual([]);

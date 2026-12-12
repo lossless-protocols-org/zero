@@ -1,20 +1,17 @@
-import {View, type LayoutChangeEvent} from 'react-native';
-import React, {useCallback, useRef} from 'react';
+import {View} from 'react-native';
+import React, {useCallback} from 'react';
 import type {TFunction} from 'i18next';
 import {displayCategoryName} from '../../../i18n/displayNames';
 import type {ThemeColors} from '../../../ui/hooks/useThemeColors';
-import {Icon} from '../../../ui/atoms/Icons';
-import {PrimaryText} from '../../../ui/atoms/PrimaryText';
 import {SwipeableRow} from '../../../ui/atoms/SwipeableRow';
-import {Amount} from '../../../ui/atoms/Amount';
+import {Row, rowCardGap} from '../../../ui/molecules/Row';
 import {navigate} from '../../../platform/navigationUtils';
-import {gs} from '../../../ui/globalStyles';
 import type {RefundListItemRow} from '../listRows';
 
 interface RefundRowProps {
   refund: RefundListItemRow;
   colors: ThemeColors;
-  onDelete: (id: string, cardHeight: number) => void;
+  onDelete: (id: string) => void;
   openSwipeableRef: React.RefObject<{close: () => void} | null>;
   edgeToEdge: boolean;
   dayLabel: string;
@@ -51,45 +48,34 @@ export const RefundRow: React.FC<RefundRowProps> = React.memo(
     const handleEdit = useCallback(() => {
       navigate('RefundScreen', {expenseId: refund.expenseId, refundId: refund.id});
     }, [refund.expenseId, refund.id]);
-    const cardHeight = useRef(0);
-    const measure = useCallback((event: LayoutChangeEvent) => {
-      cardHeight.current = event.nativeEvent.layout.height;
-    }, []);
     const handleDelete = useCallback(() => {
-      onDelete(refund.id, cardHeight.current);
+      onDelete(refund.id);
     }, [onDelete, refund.id]);
 
     return (
-      <View style={gs.mb5}>
+      <View style={rowCardGap}>
         <SwipeableRow
           rowKey={refund.id}
+          onPress={handleEdit}
           onEdit={handleEdit}
           onDelete={handleDelete}
-          menuTitle={t('refund.editTitle')}
+          // R3: the menu names the refund it acts on ("Zepto · ₹40 · 14 Nov").
+          menuTitle={[refund.title || categoryName, back, dayLabel].filter(Boolean).join(' · ')}
           accessibilityLabel={t('refund.rowLabel', {title: refund.title, amount: back, date: dayLabel})}
           colors={colors}
           openSwipeableRef={openSwipeableRef}
           edgeToEdge={edgeToEdge}>
-          <View
-            onLayout={measure}
-            style={[gs.rounded12, gs.rowBetweenCenter, gs.px14, gs.py10, {backgroundColor: colors.containerColor}]}>
-            <View style={[gs.rowCenter, gs.flex1]}>
-              <View style={[gs.size36, gs.center, gs.rounded10, gs.mr10, {backgroundColor: colors.iconContainer}]}>
-                <Icon name="undo-2" size={18} color={refund.category?.color || colors.accentGreen} />
-              </View>
-              <View style={[gs.flex1, gs.gap2]}>
-                <PrimaryText weight="medium" numberOfLines={1}>
-                  {refund.title}
-                </PrimaryText>
-                <PrimaryText size={11} color={colors.secondaryText} numberOfLines={1}>
-                  {[t('refund.label'), categoryName, refund.note, dayLabel].filter(Boolean).join(' · ')}
-                </PrimaryText>
-              </View>
-            </View>
-            <View style={gs.ml10}>
-              <Amount color={colors.accentGreen}>{t('refund.back', {amount: back})}</Amount>
-            </View>
-          </View>
+          <Row
+            container="card"
+            gapBelow={false}
+            accessible={false}
+            icon="undo-2"
+            tint={refund.category?.color || colors.positive}
+            title={refund.title}
+            subtitle={[t('refund.label'), categoryName, refund.note, dayLabel].filter(Boolean).join(' · ')}
+            amount={t('refund.back', {amount: back})}
+            amountColor={colors.positive}
+          />
         </SwipeableRow>
       </View>
     );

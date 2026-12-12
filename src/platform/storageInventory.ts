@@ -1,3 +1,4 @@
+import {reloadAllPreferences} from './mmkvPreference';
 import {StorageService} from './storage';
 
 /**
@@ -58,6 +59,8 @@ export const CLEARED_PREFIXES: readonly string[] = [
   'available-expense-years',
   // the swipe hints, shown again to whoever uses the app next
   'swipe_tutorial_seen_',
+  // how often each explanatory hint was seen (HintDisclosure): it teaches again whoever uses the app next
+  'hint_seen_',
   // redux-persist's store from before 2.7.1; nothing reads it
   'persist:root',
   // P10: whether automatic backup is on, and its last result. A wipe turns it off: the next
@@ -69,11 +72,13 @@ export const CLEARED_PREFIXES: readonly string[] = [
   'widgetMergedCategories',
 ];
 
-/** Removes every key not in KEPT_KEYS; returns the removed keys (for tests and Diagnostics). */
+/** Removes every key not in KEPT_KEYS, and every preference reads storage again; returns the removed keys (for tests and Diagnostics). */
 export const wipeUserStorage = (): string[] => {
   const removed = StorageService.getAllKeys().filter(key => !KEPT_KEYS.has(key));
   for (const key of removed) {
     StorageService.removeItemSync(key);
   }
+  // A preference's cached value would outlive its key: automatic backup stayed on (A-312).
+  reloadAllPreferences();
   return removed;
 };

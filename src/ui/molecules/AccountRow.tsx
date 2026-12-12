@@ -37,14 +37,14 @@ export const AccountRow: React.FC<AccountRowProps> = ({shown, selected, pick, em
       accessibilityLabel={t('accounts.rowA11y', {name: t('accounts.rowLabel'), amount: name})}
       style={[gs.minTouch, gs.mb15]}>
       <View style={gs.rowBetweenCenter}>
-        <PrimaryText size={12} color={colors.secondaryText}>
+        <PrimaryText token="meta" color={colors.secondaryText}>
           {t('accounts.rowLabel')}
         </PrimaryText>
         <View style={[gs.rowCenter, gs.gap10]}>
           {selected ? (
             <Icon dynamicName={selected.icon} size={16} color={selected.color || colors.primaryText} />
           ) : null}
-          <PrimaryText size={14} weight="medium">
+          <PrimaryText token="body" weight="medium">
             {name}
           </PrimaryText>
           <Icon name="chevron-right" size={16} color={colors.secondaryText} />

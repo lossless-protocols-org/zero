@@ -7,7 +7,7 @@ import React from 'react';
 import {fireEvent, within} from '@testing-library/react-native';
 import {StyleSheet, type StyleProp, type ViewStyle} from 'react-native';
 import {MonthCalendarHeatmap} from '../../../../../src/features/reports/components/MonthCalendarHeatmap';
-import {renderWithTheme} from '../../../../harness/render';
+import {renderWithTheme, themeColors} from '../../../../harness/render';
 import {setMockTranslations} from '../../../../harness/mocks/reactI18next';
 import {periodFor} from '../../../../../src/domain/period';
 
@@ -87,6 +87,21 @@ it('days are drawn 36 pt tall but stay 44 pt to touch (the grid had grown to 44 
   }
 });
 
+// I-453 (REP-049, F78): at the largest text a 36 pt square under a seventh of the row held a full-size
+// number: "1"–"9" lost their bottom half and "10", "11", "12" ran into each other ("1011112"). The
+// number grows as far as the weekday names above it (1.3×) and stays on one line; the day's date and
+// spend are spoken in full, and its transactions are a tap away at any size.
+it('keeps every day number inside its square at the largest text: grown as the weekday names, on one line', async () => {
+  const view = await show('sunday');
+  for (const cell of view.getAllByRole('button')) {
+    const number = cell.children[0];
+    expect(number).toBeDefined();
+    if (number === undefined || typeof number === 'string') continue;
+    expect(number.props['maxFontSizeMultiplier']).toBe(1.3);
+    expect(number.props['numberOfLines']).toBe(1);
+  }
+});
+
 it('opens the tapped day', async () => {
   const view = await show('sunday', [{date: '2026-10-05T10:00:00', amount: 12}]);
   const fifth = view.getAllByRole('button')[4];
@@ -136,4 +151,30 @@ describe('a month from the 7th', () => {
     expect(mockNavigate).toHaveBeenCalledWith('EverydayTransactionScreen', {isDate: '2026-11-03'});
     expect(view.queryByLabelText(/₹999/)).toBeNull();
   });
+});
+
+/**
+ * RP4, NEW-11 (design audit 2026-12): the shades were alphas of one green, so
+ * neighbouring levels were 1.26–1.41:1 apart in light, and the legend drew five
+ * levels (from 0.1) where the days used four (from 0.3). Four solid steps per
+ * theme, and the legend draws exactly them, after "none".
+ */
+it('shades a day by one of four solid steps, and the legend shows none and the same four', async () => {
+  const colors = await themeColors();
+  const view = await show('sunday', [
+    {date: '2026-10-01T10:00:00', amount: 100},
+    {date: '2026-10-02T10:00:00', amount: 60},
+    {date: '2026-10-03T10:00:00', amount: 30},
+    {date: '2026-10-04T10:00:00', amount: 10},
+  ]);
+  const cells = view.getAllByRole('button');
+  expect(cells.slice(0, 5).map(cell => flat(cell.props['style']).backgroundColor)).toEqual([
+    colors.heat4,
+    colors.heat3,
+    colors.heat2,
+    colors.heat1,
+    colors.secondaryAccent,
+  ]);
+  const legend = byTestId(view, 'heat-legend-step').map(node => flat(node.props['style']).backgroundColor);
+  expect(legend).toEqual([colors.secondaryAccent, colors.heat1, colors.heat2, colors.heat3, colors.heat4]);
 });

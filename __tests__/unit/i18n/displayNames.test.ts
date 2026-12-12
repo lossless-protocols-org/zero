@@ -22,6 +22,7 @@ beforeAll(async () => {
     defaultCategories: {food: 'Essen', other: 'Sonstiges'},
     defaultDebtAccounts: {creditCard: 'Kreditkarte', other: 'Andere'},
     common: {unknown: 'Unbekannt', defaultUserName: 'Nutzer'},
+    debtsTab: {noHeading: 'Leute'},
     debts: {settlementDescription: 'Ausgeglichen'},
     accounts: {cash: 'Bargeld'},
   });
@@ -60,6 +61,10 @@ describe('displayDebtAccountName', () => {
     expect(displayDebtAccountName('Credit Card', t)).toBe('Kreditkarte');
     expect(displayDebtAccountName('Other', t)).toBe('Andere');
     expect(displayDebtAccountName('Savings', t)).toBe('Savings');
+  });
+
+  it('shows a 2.8 person stored as "Person" under the heading people get, "People" (D8)', () => {
+    expect(displayDebtAccountName('Person', t)).toBe('Leute');
   });
 });
 

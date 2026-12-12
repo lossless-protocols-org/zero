@@ -26,6 +26,11 @@ export interface Due {
    * accounts do not.
    */
   leaves: boolean;
+  /**
+   * A transfer into a card: a card bill. It leaves money in hand (owner ruling
+   * D-L), and Coming up says how much of Still to pay it is. Absent: not one.
+   */
+  paysCard?: boolean;
 }
 
 export interface StillToPay {
@@ -37,7 +42,11 @@ export interface StillToPay {
   varies: string[];
 }
 
-/** The occurrences that take money out of what the user can spend, and their sum. */
+/**
+ * The occurrences that take money out of what the user can spend, and their sum.
+ *
+ * @internal Used by `commitmentParts`; tests pin it on its own.
+ */
 export const stillToPay = (upcoming: readonly Due[]): StillToPay => {
   const items = upcoming.filter(due => due.leaves);
   const units = items.reduce((sum, due) => sum + (due.amount === null ? 0 : toMoneyUnits(due.amount)), 0);
@@ -57,10 +66,36 @@ export const billsInBudget = (upcoming: readonly Due[]): number =>
     ),
   );
 
+/** The fixed amounts of the occurrences that pass `keep`, summed exactly. */
+const sumOf = (upcoming: readonly Due[], keep: (due: Due) => boolean): number =>
+  fromMoneyUnits(
+    upcoming.reduce((sum, due) => sum + (keep(due) && due.amount !== null ? toMoneyUnits(due.amount) : 0), 0),
+  );
+
+/** What is still to come, in every set a screen names (H3, NEW-9): no screen sums these by hand. */
+export interface CommitmentParts {
+  /** The recurring expenses (billsInBudget): Home's meter and "Spending bills". */
+  bills: number;
+  /** What leaves money in hand (stillToPay): Coming up's hero. */
+  still: StillToPay;
+  /** The expenses charged to a card: bills, but not in `still` until the card bill is paid. */
+  charged: number;
+  /** The card bills inside `still` (D-L): "includes card bills ₹X". */
+  cardBills: number;
+}
+
+/** Every set at once, from one read of what is due. */
+export const commitmentParts = (upcoming: readonly Due[]): CommitmentParts => ({
+  bills: billsInBudget(upcoming),
+  still: stillToPay(upcoming),
+  charged: sumOf(upcoming, due => due.target === 'expense' && !due.leaves),
+  cardBills: sumOf(upcoming, due => due.leaves && due.paysCard === true),
+});
+
 /** An account type whose balance is money in hand: spend accounts only. Cards, loans and savings are not. */
 export const isSpendable = (type: AccountType): boolean => classOf(type) === 'spend';
 
-/** `amount` less `less`, exact. */
+/** `amount` less `less`, exact. @internal Exported so a test pins the exact sum. */
 export const lessOf = (amount: number, less: number): number =>
   fromMoneyUnits(toMoneyUnits(amount) - toMoneyUnits(less));
 

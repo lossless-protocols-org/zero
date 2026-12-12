@@ -1,0 +1,94 @@
+/**
+ * A field's hint at large text (A-401, R6): a single-line input cannot wrap
+ * its placeholder, so at font size 2.0 a long hint was cut ("Savings plan,
+ * card bi…" on Move, "Rent, salary, savings…" on the rule form). At large
+ * text a field wraps instead and its box grows (FieldFrame's minHeight);
+ * return still saves or moves on, never starts a new line, and a pasted line
+ * break becomes a space. At normal sizes nothing changes.
+ */
+import React from 'react';
+import {act, fireEvent, screen} from '@testing-library/react-native';
+import {DeviceEventEmitter, Dimensions} from 'react-native';
+import {CustomInput} from '../../../../src/ui/atoms/CustomInput';
+import {renderWithTheme, themeColors} from '../../../harness/render';
+
+jest.mock('react-i18next', () => require('../../../harness/mocks/reactI18next'));
+
+const HINT = 'Savings plan, card bill, cash from an ATM…';
+
+const textSize = (fontScale: number) =>
+  act(() => {
+    const pixels = {width: 1080, height: 2400, scale: 2.625, fontScale, densityDpi: 420};
+    DeviceEventEmitter.emit('didUpdateDimensions', {windowPhysicalPixels: pixels, screenPhysicalPixels: pixels});
+  });
+
+// React Native loads Dimensions lazily, and it subscribes to the native event only then.
+beforeAll(() => {
+  Dimensions.get('window');
+});
+
+afterAll(() => textSize(1));
+
+const field = () => screen.getByLabelText('Note');
+
+const renderField = async (props: Partial<React.ComponentProps<typeof CustomInput>> = {}) => {
+  const colors = await themeColors();
+  const setInput = jest.fn();
+  await renderWithTheme(
+    <CustomInput colors={colors} input="" setInput={setInput} label="Note" placeholder={HINT} {...props} />,
+  );
+  return setInput;
+};
+
+it('wraps a long hint at large text instead of cutting it, and return still saves', async () => {
+  await textSize(2);
+  await renderField();
+  expect(field().props['multiline']).toBe(true);
+  expect(field().props['placeholder']).toBe(HINT);
+  expect(field().props['submitBehavior']).toBe('blurAndSubmit');
+});
+
+it('keeps return moving on to the next field when the field wraps', async () => {
+  await textSize(2);
+  await renderField({returnKeyType: 'next'});
+  expect(field().props['submitBehavior']).toBe('submit');
+});
+
+it('turns a pasted line break into a space in a field that wraps only for the text size', async () => {
+  await textSize(2);
+  const setInput = await renderField();
+  await fireEvent.changeText(field(), 'Card\nbill');
+  expect(setInput).toHaveBeenCalledWith('Card bill');
+});
+
+it('stays a single line at normal text size', async () => {
+  await textSize(1);
+  await renderField();
+  expect(field().props['multiline']).toBe(false);
+});
+
+it('never wraps a hidden entry', async () => {
+  await textSize(2);
+  await renderField({secureTextEntry: true});
+  expect(field().props['multiline']).toBe(false);
+});
+
+it('keeps line breaks in a field the caller made multiline', async () => {
+  await textSize(2);
+  const setInput = await renderField({multiline: true});
+  expect(field().props['submitBehavior']).toBeUndefined();
+  await fireEvent.changeText(field(), 'Card\nbill');
+  expect(setInput).toHaveBeenCalledWith('Card\nbill');
+});
+
+it('keeps what was typed when the text size grows past large while the form is open', async () => {
+  await textSize(1);
+  const colors = await themeColors();
+  await renderWithTheme(
+    <CustomInput colors={colors} input="Lent for trip" setInput={jest.fn()} label="Note" placeholder={HINT} />,
+  );
+  expect(field().props['multiline']).toBe(false);
+  await textSize(2);
+  expect(field().props['multiline']).toBe(true);
+  expect(field().props['value']).toBe('Lent for trip');
+});

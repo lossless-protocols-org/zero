@@ -1,4 +1,5 @@
 import {createExpense} from '../../data/services/expenseService';
+import {EntryAccountError} from '../../data/services/accountService';
 import {getAllUsers} from '../../data/services/userService';
 import {getCurrencyByUserId} from '../../data/services/currencyService';
 import {getAllCategoriesByUserId} from '../../data/services/categoryService';
@@ -30,6 +31,8 @@ interface PendingEntry {
   title: string;
   /** Local date-time 'YYYY-MM-DDTHH:mm:ss' when it was made. */
   date: string;
+  /** "Add again" / "Repeat last": the account the repeated entry was paid from (F34); absent = the default. */
+  accountId?: string;
 }
 
 /** An expense title is 1–25 characters; a blank one takes the category's name (as the quick-add sheet). */
@@ -61,7 +64,8 @@ export const parsePendingEntries = (json: string): PendingEntry[] => {
       typeof e.categoryId === 'string' &&
       typeof e.title === 'string' &&
       typeof e.date === 'string' &&
-      LOCAL_DATE_TIME.test(e.date);
+      LOCAL_DATE_TIME.test(e.date) &&
+      (e.accountId === undefined || typeof e.accountId === 'string');
     if (!ok) {
       appendErrorLog(new Error('pending entry dropped: malformed'), false);
     }
@@ -162,7 +166,22 @@ const drain = async (): Promise<string[]> => {
             0,
             TITLE_MAX,
           );
-          await createExpense(user.id, title, entry.amount, '', category.id, entry.date, {id: entry.id});
+          const accountId = entry.accountId || undefined;
+          try {
+            await createExpense(user.id, title, entry.amount, '', category.id, entry.date, {id: entry.id, accountId});
+          } catch (error) {
+            // The repeated entry's account was archived or deleted since: the default takes it, so it
+            // is saved rather than queued (and counted on the widget) for ever.
+            if (!(accountId && error instanceof EntryAccountError)) {
+              throw error;
+            }
+            await createExpense(user.id, title, entry.amount, '', category.id, entry.date, {id: entry.id});
+            // Saved in the background with no one to tell: Diagnostics shows the switch (no amount, no names).
+            appendErrorLog(
+              new Error('add again: its account can no longer be paid from; saved on the default account'),
+              false,
+            );
+          }
           ensureYearInCache(user.id, Number.parseInt(entry.date.slice(0, 4), 10));
         }
         settle(entry.id);

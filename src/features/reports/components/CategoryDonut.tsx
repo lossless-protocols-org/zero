@@ -4,6 +4,7 @@ import {useTranslation} from 'react-i18next';
 import {displayCategoryName} from '../../../i18n/displayNames';
 import {DonutChart} from './DonutChart';
 import {PieChartLabels} from './PieChartLabels';
+import {HintDisclosure} from '../../../ui/molecules/HintDisclosure';
 import {useThemeColors} from '../../../ui/hooks/useThemeColors';
 import {useFormatAmount} from '../../../ui/hooks/useFormatAmount';
 import {navigate} from '../../../platform/navigationUtils';
@@ -125,8 +126,10 @@ export const CategoryDonut: React.FC<CategoryDonutProps> = ({
         colors={colors}
         formatValue={formatAmount}
         onSelectionChange={setActiveSlice}
-        accessibilityLabel={t('reports.title')}
+        accessibilityLabel={t('reports.donutLabel')}
       />
+      {/* RP6: nothing visible said what the eye does; said while it teaches, then an (i). */}
+      <HintDisclosure id="reports.eyeHint" text={t('reports.eyeHint')} />
       <PieChartLabels
         slices={pieChartData}
         colors={colors}

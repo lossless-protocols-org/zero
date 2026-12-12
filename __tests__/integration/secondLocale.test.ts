@@ -53,13 +53,13 @@ describe('German', () => {
   });
 
   it('puts the amount inside the translated sentence', () => {
-    expect(i18n.t('home.amountLeft', {amount: '400 €'})).toBe('⟪400 € left⟫');
-    expect(i18n.t('home.todayAmount', {amount: '12 €'})).toBe('⟪Today: 12 €⟫');
+    expect(i18n.t('home.meterLeftOf', {amount: '400 €', budget: '500 €'})).toBe('⟪400 € left of 500 €⟫');
+    expect(i18n.t('accounts.youOweLower', {amount: '12 €'})).toBe('⟪you owe 12 €⟫');
   });
 
   it('picks the plural form by count', () => {
-    expect(i18n.t('home.transactionCount', {count: 1})).toBe('⟪1 transaction⟫');
-    expect(i18n.t('home.transactionCount', {count: 5})).toBe('⟪5 transactions⟫');
+    expect(i18n.t('transaction.entryCount', {count: 1})).toBe('⟪1 entry⟫');
+    expect(i18n.t('transaction.entryCount', {count: 5})).toBe('⟪5 entries⟫');
   });
 
   it('switches dayjs and the calendar labels with it', () => {
@@ -79,12 +79,12 @@ describe('Arabic', () => {
     [3, 'few'],
     [11, 'many'],
   ])('a count of %d takes the "%s" form', (count, form) => {
-    expect(i18n.t('home.transactionCount', {count})).toBe(`⟪${form}: ${count} transactions⟫`);
+    expect(i18n.t('transaction.entryCount', {count})).toBe(`⟪${form}: ${count} entries⟫`);
   });
 
   it('a count of 1 takes the "one" form, and 100 "other"', () => {
-    expect(i18n.t('home.transactionCount', {count: 1})).toBe('⟪1 transaction⟫');
-    expect(i18n.t('home.transactionCount', {count: 100})).toBe('⟪100 transactions⟫');
+    expect(i18n.t('transaction.entryCount', {count: 1})).toBe('⟪1 entry⟫');
+    expect(i18n.t('transaction.entryCount', {count: 100})).toBe('⟪100 entries⟫');
   });
 
   it('switches dayjs to Arabic month names', () => {
@@ -111,7 +111,8 @@ describe('en.json', () => {
         return (
           !keys.has(`${base}_one`) ||
           !keys.has(`${base}_other`) ||
-          (key.endsWith('_other') && !value.includes('{{count}}'))
+          // `countText` is the count grouped the locale's way ("12,000", I-450); `count` still picks the form.
+          (key.endsWith('_other') && !/\{\{count(Text)?\}\}/.test(value))
         );
       })
       .map(([key]) => key);

@@ -233,14 +233,28 @@ export const selectMonthRefunds = (state: RootState, yearMonth: string) => selec
 export const selectRefundedByExpense = (state: RootState, yearMonth: string) =>
   selectPeriod(state, yearMonth).refundedByExpense;
 
+const NOTHING_HIDDEN: ReadonlySet<string> = new Set();
+
 /**
  * `yearMonth`'s spending (net of the refunds dated in it, R2), its expense
  * count, the part dated `today` (YYYY-MM-DD, by local day so a row stored
  * with a zone suffix still counts), and what came back.
+ *
+ * `hidden` (the undo host's ids, ui/context/UndoContext): an expense whose
+ * delete waits on the undo strip is out of every figure at once, and so are
+ * its refunds (owner ruling A6), so Spent and the meter agree with the list.
+ * Pass the context's set itself: it is the same object until it changes.
  */
 export const selectMonthTotals = createSelector(
-  [selectPeriod, (_state: RootState, _yearMonth: string, today: string) => today],
-  ({expenses, refunds}, today) => {
+  [
+    selectPeriod,
+    (_state: RootState, _yearMonth: string, today: string) => today,
+    (_state: RootState, _yearMonth: string, _today: string, hidden: ReadonlySet<string> = NOTHING_HIDDEN) => hidden,
+  ],
+  ({expenses: allExpenses, refunds: allRefunds}, today, hidden) => {
+    const expenses = hidden.size === 0 ? allExpenses : allExpenses.filter(e => !hidden.has(String(e.id)));
+    const refunds =
+      hidden.size === 0 ? allRefunds : allRefunds.filter(r => !hidden.has(r.id) && !hidden.has(r.expenseId));
     // spendingOf / onDay: the same rule periodSummaryService applies to the database (audit §4.1).
     const month = spendingOf(expenses, refunds);
     return {

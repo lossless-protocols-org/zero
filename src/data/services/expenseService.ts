@@ -1,6 +1,7 @@
 import {Q} from '@nozbe/watermelondb';
 import type {Clause} from '@nozbe/watermelondb/QueryDescription';
 import {database} from '../database/database';
+import {prepareReopenPaid} from './recurringService';
 import {Expense} from '../database/models/Expense';
 import {EXPENSE_YEARS_SQL, parseExpenseYears, type ExpenseYearRow} from './expenseYearsQuery';
 import {assertUserId} from './assertUserId';
@@ -10,6 +11,7 @@ import {dayDateClauses, periodClauses} from './expenseDateRange';
 import type {Period} from '../../domain/period';
 import {assertPayingAccount, resolveDefaultAccount} from './accountService';
 import {assertExpenseEditKeepsRefunds, prepareDestroyRefundsOf} from './refundService';
+import {findSettlementOf} from './settlementPair';
 import {isUsersCategoryOfKind} from './categoryKind';
 import {categoryRefsOf} from './categoryRefs';
 import {toMoneyUnits} from '../../domain/money';
@@ -62,6 +64,8 @@ interface RecentExpenseRow {
   categoryId: string;
   /** ISO date or date-time. */
   date: string;
+  /** The account it was paid from, so "Add again" repeats it there (manual-2026-12 F34). */
+  accountId: string | null;
 }
 
 /**
@@ -78,6 +82,7 @@ export const getExpenseRowsSince = async (userId: string, sinceDay: string): Pro
     amount: Number(row.amount),
     categoryId: String(row.category_id ?? ''),
     date: String(row.date ?? ''),
+    accountId: row.account_id ?? null,
   }));
 };
 
@@ -241,7 +246,28 @@ export const updateExpenseById = async (
         date: newDate ?? expense.date,
       });
     }
-    await expense.update(exp => {
+    // D-M: a let-go settlement's row moves with its expense (amount, date, account).
+    const settlement =
+      newAmount !== undefined || newDate !== undefined || newAccountId !== undefined
+        ? await findSettlementOf(expenseId)
+        : null;
+    const pairedUpdate =
+      settlement === null
+        ? []
+        : [
+            settlement.prepareUpdate(d => {
+              if (newAmount !== undefined) {
+                d.amount = newAmount;
+              }
+              if (newDate !== undefined) {
+                d.date = newDate;
+              }
+              if (newAccountId !== undefined) {
+                d.accountId = newAccountId;
+              }
+            }),
+          ];
+    const updated = expense.prepareUpdate(exp => {
       if (newTitle !== undefined) {
         exp.title = newTitle;
       }
@@ -261,17 +287,25 @@ export const updateExpenseById = async (
         exp.accountId = newAccountId;
       }
     });
+    await database.batch(updated, ...pairedUpdate);
   });
 };
 
 /**
  * Deletes an expense and its refunds in one batch: a refund never outlives
- * its expense (the only cascade in the database).
+ * its expense. A let-go settlement's expense takes its debt row with it (D-M).
  */
 export const deleteExpenseById = async (expenseId: string): Promise<void> => {
   await database.write(async () => {
     const expense = await database.get<Expense>('expenses').find(expenseId);
-    await database.batch([...(await prepareDestroyRefundsOf(expenseId)), expense.prepareDestroyPermanently()]);
+    const settlement = await findSettlementOf(expenseId);
+    await database.batch([
+      ...(await prepareDestroyRefundsOf(expenseId)),
+      expense.prepareDestroyPermanently(),
+      ...(settlement === null ? [] : [settlement.prepareDestroyPermanently()]),
+      // Ruling A11: the entry a Paid made takes the Paid back with it.
+      ...(await prepareReopenPaid(expense, todayIsoDay())),
+    ]);
   });
 };
 

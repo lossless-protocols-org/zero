@@ -35,10 +35,14 @@ export const HeadingPicker: React.FC<{
 
   return (
     <>
-      <PrimaryText size={12} color={colors.secondaryText} style={[gs.mt15, gs.mb6]}>
+      <PrimaryText token="meta" color={colors.secondaryText} style={[gs.mt15, gs.mb6]}>
         {t('accounts.listUnder')}
       </PrimaryText>
-      <View style={[gs.row, gs.wrap, gs.gap8]}>
+      <View
+        // 10 under the chips (owner walk 2026-12-12): with a switch row's own 6, the next row sits 16 down.
+        style={[gs.row, gs.wrap, gs.gap8, gs.mb10]}
+        accessibilityRole="radiogroup"
+        accessibilityLabel={t('accounts.listUnder')}>
         {headings.map(choice => {
           const selected = !typing && choice.key === headingKey;
           return (
@@ -48,20 +52,21 @@ export const HeadingPicker: React.FC<{
                 setTypingHeading(false);
                 onChange(selected ? '' : choice.label);
               }}
-              accessibilityRole="button"
-              accessibilityState={{selected}}
+              accessibilityRole="radio"
+              accessibilityState={{checked: selected}}
               accessibilityLabel={choice.label}
               style={[
-                gs.h45,
+                gs.minH45,
+                gs.py8,
                 gs.px14,
                 gs.rounded12,
                 gs.center,
                 {backgroundColor: selected ? colors.primaryText : colors.containerColor},
               ]}>
               <PrimaryText
-                size={13}
+                token="meta"
                 weight={selected ? 'semibold' : 'regular'}
-                color={selected ? colors.buttonText : colors.primaryText}>
+                color={selected ? colors.onInk : colors.primaryText}>
                 {choice.label}
               </PrimaryText>
             </TouchableOpacity>
@@ -74,31 +79,33 @@ export const HeadingPicker: React.FC<{
               onChange('');
             }
           }}
-          accessibilityRole="button"
-          accessibilityState={{selected: typing}}
+          accessibilityRole="radio"
+          accessibilityState={{checked: typing}}
           accessibilityLabel={t('accounts.headingNew')}
           testID="heading-new"
           style={[
-            gs.h45,
+            gs.minH45,
+            gs.py8,
             gs.px14,
             gs.rounded12,
             gs.rowCenter,
             gs.gap6,
             gs.border1,
-            styles.dashed,
+            // A16: picked, it is a solid ink chip like a chosen heading; until then a dashed outline.
+            typing ? styles.solid : styles.dashed,
             {
-              borderColor: colors.inputBorder,
+              borderColor: typing ? colors.primaryText : colors.inputBorder,
               backgroundColor: typing ? colors.primaryText : colors.primaryBackground,
             },
           ]}>
-          <Icon name="plus" size={14} color={typing ? colors.buttonText : colors.primaryText} />
-          <PrimaryText size={13} color={typing ? colors.buttonText : colors.primaryText}>
+          <Icon name="plus" size={14} color={typing ? colors.onInk : colors.primaryText} />
+          <PrimaryText token="meta" color={typing ? colors.onInk : colors.primaryText}>
             {t('accounts.headingNew')}
           </PrimaryText>
         </TouchableOpacity>
       </View>
       {typing ? (
-        <View style={gs.mt10}>
+        <View>
           <CustomInput
             colors={colors}
             input={heading}
@@ -116,4 +123,5 @@ export const HeadingPicker: React.FC<{
 
 const styles = StyleSheet.create({
   dashed: {borderStyle: 'dashed'},
+  solid: {borderStyle: 'solid'},
 });

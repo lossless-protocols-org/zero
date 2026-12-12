@@ -5,14 +5,20 @@ import {fetchCategories, selectCategoryData, selectIncomeCategories} from '../..
 import {createCategory, updateCategoryById} from '../../../data/services/categoryService';
 import type {CategoryChoice, CategoryData, CategoryKind} from '../../../domain/types';
 import {useTranslation} from 'react-i18next';
-import {categorySchema} from '../../../i18n/validationSchema';
+import {categorySchema, type FieldRules} from '../../../i18n/validationSchema';
 import {displayCategoryName} from '../../../i18n/displayNames';
 import {DEFAULTS} from '../../../domain/sanitize';
-import {goBack} from '../../../platform/navigationUtils';
+import {leaveSaved} from '../../../ui/hooks/useDiscardGuard';
 import {useReportFailure, useReportSaveFailure} from '../../../ui/hooks/useReportFailure';
 import {CategoryRuleError} from '../../../data/services/categoryService';
 import defaultCategories from '../../../../assets/jsons/defaultCategories.json';
 import {MORE_SUGGESTIONS} from '../moreSuggestions';
+
+/** The name field's rules while chips are picked: a blank name is fine, a typed one is checked. */
+const BLANK_OR_VALID: FieldRules<string> = {
+  issues: (value, field) => (value.trim() === '' ? [] : categorySchema.issues(value, field)),
+  isValid: value => value.trim() === '' || categorySchema.isValid(value),
+};
 
 /** The category being edited, as read from the database (M19). */
 export type EditedCategory = CategoryData;
@@ -110,7 +116,7 @@ export const useCategoryForm = (editing?: EditedCategory, kind: CategoryKind = '
       await reportSaveFailure(error);
       return;
     }
-    goBack(); // the new or changed category shows through the session follower
+    leaveSaved(); // the new or changed category shows through the session follower
   }, [trimmedName, userId, selectedIcon, selectedColor, effectiveKind, reportSaveFailure]);
 
   const handleAddFromDefaultCategory = useCallback(async () => {
@@ -125,7 +131,7 @@ export const useCategoryForm = (editing?: EditedCategory, kind: CategoryKind = '
       await reportSaveFailure(error);
       return;
     }
-    goBack(); // the new or changed category shows through the session follower
+    leaveSaved(); // the new or changed category shows through the session follower
   }, [selectedCategories, userId, reportSaveFailure]);
 
   const handleUpdateCategory = useCallback(async () => {
@@ -138,7 +144,7 @@ export const useCategoryForm = (editing?: EditedCategory, kind: CategoryKind = '
       await reportSaveFailure(error);
       return;
     }
-    goBack(); // the new or changed category shows through the session follower
+    leaveSaved(); // the new or changed category shows through the session follower
   }, [editing, trimmedName, selectedIcon, selectedColor, reportSaveFailure]);
 
   /** Creates the picked default chips AND the typed name, in one pass. */
@@ -152,7 +158,7 @@ export const useCategoryForm = (editing?: EditedCategory, kind: CategoryKind = '
       await reportSaveFailure(error);
       return;
     }
-    goBack(); // the new or changed category shows through the session follower
+    leaveSaved(); // the new or changed category shows through the session follower
   }, [selectedCategories, trimmedName, userId, selectedIcon, selectedColor, reportSaveFailure]);
 
   /**
@@ -163,6 +169,10 @@ export const useCategoryForm = (editing?: EditedCategory, kind: CategoryKind = '
    * name is created alongside them.
    */
   const save = useCallback(async () => {
+    // The name is checked as it is saved (B04): only picked chips may go without a valid one.
+    if (isDuplicate || (!isValid && (editing || selectedCategories.length === 0))) {
+      return;
+    }
     if (editing) {
       await handleUpdateCategory();
       return;
@@ -183,6 +193,7 @@ export const useCategoryForm = (editing?: EditedCategory, kind: CategoryKind = '
     await handleAddFromDefaultCategory();
   }, [
     editing,
+    isDuplicate,
     trimmedName,
     isValid,
     selectedCategories.length,
@@ -204,8 +215,12 @@ export const useCategoryForm = (editing?: EditedCategory, kind: CategoryKind = '
     [selectedCategoryNames],
   );
 
+  // C19: picked default chips are added on their own, so a blank name beside them is no error.
+  const nameSchema = selectedCategories.length > 0 ? BLANK_OR_VALID : categorySchema;
+
   return {
     kind: effectiveKind,
+    nameSchema,
     categoryName,
     setCategoryName,
     selectedIcon,

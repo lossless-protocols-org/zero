@@ -16,3 +16,10 @@ export const tabBarLayout = (
   const paddingBottom = os === 'ios' ? bottomInset : Math.max(bottomInset, 8);
   return {height: TAB_CONTENT_HEIGHT[os] + PADDING_TOP + paddingBottom, paddingTop: PADDING_TOP, paddingBottom};
 };
+
+/**
+ * Where the undo strip sits from the screen's bottom edge (R2, R5): just above the tab bar on a
+ * tab screen, and just above the home indicator on a screen without one (an edit or detail screen).
+ */
+export const undoBarBottom = (bottomInset: number, os: 'ios' | 'android', tabBarShown: boolean): number =>
+  tabBarShown ? tabBarLayout(bottomInset, os).height + 8 : bottomInset + 16;

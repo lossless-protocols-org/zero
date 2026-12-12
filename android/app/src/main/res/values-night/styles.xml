@@ -1,0 +1,9 @@
+<resources>
+
+    <!-- F9 (design audit 2026-12): as values/styles.xml. The datetimepicker library sets this
+         style's window to #424242 at night; the app's own night copy wins over the library's. -->
+    <style name="SpinnerDatePickerDialog" parent="SpinnerDatePickerDialogBase">
+        <item name="android:windowBackground">@drawable/date_dialog_surface</item>
+    </style>
+
+</resources>

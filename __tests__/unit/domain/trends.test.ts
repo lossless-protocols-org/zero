@@ -2,6 +2,7 @@
  * Trends (plan P12): the months to show, how a figure stands against another,
  * and the facts said about a month, against fixtures. Every fact names the
  * numbers it rests on, and none is said that the numbers do not carry.
+ * T1 (design audit 2026-12): a category's range total is its months' exact sum.
  */
 import {periodFor} from '../../../src/domain/period';
 import {
@@ -9,6 +10,7 @@ import {
   categorySeries,
   changeOf,
   insightsOf,
+  rangeTotal,
   topCategories,
   trendColumns,
   trendMonths,
@@ -63,6 +65,19 @@ describe('comparing figures', () => {
     const october = point('2026-10', 900, {byCategory: {food: 500, fuel: 400}});
     const november = point('2026-11', 1000, {byCategory: {food: 650, rent: 350}});
     expect(categorySeries([october, november], 'fuel')).toEqual([400, 0]);
+  });
+
+  it('a category’s range total is the exact sum of its months, refunds included', () => {
+    const points = [
+      point('2026-09', 0.3, {byCategory: {food: 0.1, fuel: 0.2}}),
+      point('2026-10', 0.2, {byCategory: {food: 0.2}}),
+      // A month of refunds alone: below zero, and the sum says so.
+      point('2026-11', -50, {byCategory: {food: -50.05}}),
+    ];
+    expect(rangeTotal(points, 'food')).toBe(-49.75);
+    expect(rangeTotal(points, 'fuel')).toBe(0.2);
+    expect(rangeTotal(points, 'rent')).toBe(0);
+    expect(rangeTotal([], 'food')).toBe(0);
   });
 
   it('the top categories are the ones with the most spending over the months, largest first', () => {
@@ -166,7 +181,7 @@ describe('what is said about a month', () => {
       // Both food and rent rose by 200; by amount they tie, and the id decides, so the answer never flickers.
       {kind: 'categoryAboveAverage', categoryId: 'food', percent: 40, spent: 700, average: 500, months: 3},
       {kind: 'categoryBelowAverage', categoryId: 'fuel', percent: 50, spent: 150, average: 300, months: 3},
-      {kind: 'highestOfMonths', months: 4, spent: 1250},
+      {kind: 'highestOfMonths', months: 4, since: '2026-05', spent: 1250},
       {kind: 'biggestCategory', categoryId: 'food', percent: 56, spent: 700},
       {kind: 'keptShare', percent: 38, kept: 750, received: 2000},
     ]);
@@ -188,9 +203,25 @@ describe('what is said about a month', () => {
   it('says nothing a small difference does not carry', () => {
     const month = point('2026-08', 1040, {byCategory: {food: 520, fuel: 310, rent: 210}});
     expect(insightsOf(month, history)).toEqual([
-      {kind: 'highestOfMonths', months: 4, spent: 1040},
+      {kind: 'highestOfMonths', months: 4, since: '2026-05', spent: 1040},
       {kind: 'biggestCategory', categoryId: 'food', percent: 50, spent: 520},
     ]);
+  });
+
+  // T4 (design audit 2026-12): "of these 7 months" counted months the chart did not show. The
+  // stretch is named by its first month, the oldest month before with entries.
+  it('the highest or lowest of the stretch names the month it runs from, skipping months with no entries', () => {
+    const gappy = [
+      point('2026-03', 0),
+      point('2026-04', 900, {byCategory: {food: 900}}),
+      point('2026-05', 0),
+      point('2026-06', 1000, {byCategory: {food: 1000}}),
+      point('2026-07', 950, {byCategory: {food: 950}}),
+    ];
+    const lowest = insightsOf(point('2026-08', 500, {byCategory: {food: 500}}), gappy).find(
+      insight => insight.kind === 'lowestOfMonths',
+    );
+    expect(lowest).toEqual({kind: 'lowestOfMonths', months: 4, since: '2026-04', spent: 500});
   });
 
   it('a tiny category that doubled is not news', () => {

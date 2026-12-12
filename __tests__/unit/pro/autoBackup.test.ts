@@ -23,6 +23,7 @@ import {reconcile} from '../../../src/pro/reconcile';
 import type {Entitlement} from '../../../src/pro/schema';
 import type {BackupJson} from '../../../src/data/backup/export/exportFiles';
 import type {WriteResult} from '../../../src/data/backup/vault';
+import {wipeUserStorage} from '../../../src/platform/storageInventory';
 import {setEntitlement} from '../../harness/mocks/entitlement';
 
 jest.mock('../../../src/pro/entitlementStore', () => require('../../harness/mocks/entitlement').entitlementStoreMock());
@@ -155,6 +156,16 @@ describe('on leaving', () => {
     expect(mockWrite).not.toHaveBeenCalled();
     noteChange();
     await expect(onLeave()).resolves.toBe('written');
+  });
+});
+
+describe('after Delete all data', () => {
+  it('makes no backup after Delete all data', async () => {
+    // The wipe clears the auto_backup_ keys: backup is off until it is set up again.
+    wipeUserStorage();
+    await expect(onLeave()).resolves.toBe('skipped');
+    await expect(onOpen(entitlement('lifetime'), 10 * DAY)).resolves.toBe('skipped');
+    expect(mockWrite).not.toHaveBeenCalled();
   });
 });
 

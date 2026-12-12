@@ -17,7 +17,10 @@ export type TrendTile =
   | {kind: 'keptShare'; value: number; insight: InsightOf<'keptShare'>}
   /** The amount spent beyond what came in (in place of a kept share below zero). */
   | {kind: 'spentMoreThanReceived'; value: number; insight: InsightOf<'spentMoreThanReceived'>}
-  /** Points between the month's kept share and `usual`, the average kept share of the months before. */
+  /**
+   * Points between the month's kept share and `usual`, the average kept share of the months before.
+   * When it is emitted the plain `keptShare` tile is not: it leads with the same share (T5).
+   */
   | {kind: 'keptShareChange'; value: number; direction: Direction; share: number; usual: number}
   /** Percent of spending that was the biggest category. */
   | {kind: 'biggestCategory'; value: number; categoryId: string; insight: InsightOf<'biggestCategory'>}
@@ -75,6 +78,12 @@ export const trendTiles = (
     const share = Math.round(keptPercent(month));
     const usual = Math.round(earlier.reduce((total, point) => total + keptPercent(point), 0) / earlier.length);
     if (share !== usual) {
+      // T5 (design audit 2026-12): the change leads with the share itself ("74% kept, usually
+      // 16%"), so it takes the plain kept tile's place: one figure, told once.
+      const plain = tiles.findIndex(tile => tile.kind === 'keptShare');
+      if (plain !== -1) {
+        tiles.splice(plain, 1);
+      }
       tiles.push({
         kind: 'keptShareChange',
         value: Math.abs(share - usual),

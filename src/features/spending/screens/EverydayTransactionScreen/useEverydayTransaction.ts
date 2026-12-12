@@ -7,6 +7,8 @@ import {useCallback, useMemo} from 'react';
 import {fetchEverydayExpenses, selectFilteredPeriod} from '../../../../store/slices/expenseDataSlice';
 import type {HomeStackParamList} from '../../../../navigation/types';
 import {netSpent} from '../../../../domain/periodMath';
+import {useUndo} from '../../../../ui/context/UndoContext';
+import {shownSpending} from '../../../../ui/pendingView';
 
 export type EverydayTransactionRouteProp = RouteProp<HomeStackParamList, 'EverydayTransactionScreen'>;
 
@@ -30,11 +32,13 @@ export const useEverydayTransaction = (route: EverydayTransactionRouteProp) => {
     ['expenses', 'refunds', 'categories'],
   );
 
-  // Net of those refunds (R2).
-  const totalAmountForTheDay = useMemo(
-    () => netSpent(allEverydayTransactions, refunds),
-    [allEverydayTransactions, refunds],
-  );
+  // Net of those refunds (R2). A delete waiting out its undo window is out of the figure at once, as it is out
+  // of the list (ruling A6, I-400).
+  const {hidden} = useUndo();
+  const totalAmountForTheDay = useMemo(() => {
+    const shown = shownSpending(allEverydayTransactions, refunds, hidden);
+    return netSpent(shown.expenses, shown.refunds);
+  }, [allEverydayTransactions, refunds, hidden]);
 
   return {
     refunds,

@@ -3,7 +3,7 @@ import React, {useCallback, useMemo, useState} from 'react';
 import {useTranslation} from 'react-i18next';
 import {SheetManager, SheetProps, ScrollView} from 'react-native-actions-sheet';
 import {useThemeColors} from '../hooks/useThemeColors';
-import {CustomBottomSheet} from '../atoms/CustomBottomSheet';
+import {CustomBottomSheet} from '../molecules/CustomBottomSheet';
 import {PrimaryText} from '../atoms/PrimaryText';
 import {PrimaryButton} from '../atoms/PrimaryButton';
 import {getMonthNamesShort} from '../../platform/dateFormat';
@@ -28,12 +28,8 @@ export const MonthYearPickerSheet: React.FC<SheetProps<'month-year-picker-sheet'
   const [pickerYear, setPickerYear] = useState(selectedYear ?? currentYear);
   const [pickerMonthIndex, setPickerMonthIndex] = useState(selectedMonth ?? 0);
 
-  const years = availableYears && availableYears.length > 0 ? availableYears : [currentYear];
-
-  const handleConfirm = useCallback(() => {
-    onSelect?.(pickerMonthIndex, pickerYear);
-    void SheetManager.hide(props.sheetId);
-  }, [onSelect, pickerMonthIndex, pickerYear, props.sheetId]);
+  // C14 (F49): every year from the first entry's year to this year, an empty one between them included.
+  const years = yearsFrom(availableYears ?? [], currentYear);
 
   const isMonthDisabled = useCallback(
     (monthIndex: number) => {
@@ -48,6 +44,19 @@ export const MonthYearPickerSheet: React.FC<SheetProps<'month-year-picker-sheet'
     },
     [pickerYear, currentYear],
   );
+
+  // F51 (A-303, B18): a month picked in another year can be in the future once this year is chosen;
+  // Done then opens the latest month there is, never the disabled one.
+  // A past year disables nothing, so a disabled month is in this year or in a year after it, where
+  // every month is: either way the nearest month there is is this one.
+  const handleConfirm = useCallback(() => {
+    if (isMonthDisabled(pickerMonthIndex)) {
+      onSelect?.(monthIndexOfKey(monthKeyNow()), currentYear);
+    } else {
+      onSelect?.(pickerMonthIndex, pickerYear);
+    }
+    void SheetManager.hide(props.sheetId);
+  }, [onSelect, pickerMonthIndex, pickerYear, currentYear, isMonthDisabled, props.sheetId]);
 
   return (
     <CustomBottomSheet
@@ -66,23 +75,30 @@ export const MonthYearPickerSheet: React.FC<SheetProps<'month-year-picker-sheet'
             {years.map(year => (
               <TouchableOpacity
                 key={year}
-                onPress={() => setPickerYear(year)}
+                onPress={() => {
+                  setPickerYear(year);
+                  // The picked month snaps back to this month when it would be in the future (F51).
+                  const latest = monthIndexOfKey(monthKeyNow());
+                  if (year === currentYear && pickerMonthIndex > latest) {
+                    setPickerMonthIndex(latest);
+                  }
+                }}
                 accessibilityRole="button"
                 accessibilityState={{selected: year === pickerYear}}>
                 <View
                   style={[
                     gs.px12,
                     gs.py8,
-                    gs.minTouch,
+                    gs.minH48,
                     gs.rounded8,
                     {
-                      backgroundColor: year === pickerYear ? colors.accentGreen : colors.secondaryAccent,
+                      backgroundColor: year === pickerYear ? colors.positiveFill : colors.controlFill,
                     },
                   ]}>
                   <PrimaryText
-                    size={13}
+                    token="meta"
                     weight={year === pickerYear ? 'semibold' : 'regular'}
-                    color={year === pickerYear ? colors.buttonText : colors.primaryText}
+                    color={year === pickerYear ? colors.onPositiveFill : colors.primaryText}
                     variant="number">
                     {year}
                   </PrimaryText>
@@ -106,17 +122,18 @@ export const MonthYearPickerSheet: React.FC<SheetProps<'month-year-picker-sheet'
                 accessibilityLabel={month}
                 onPress={() => setPickerMonthIndex(index)}
                 style={[
-                  gs.py10,
+                  // 48 to touch: the cells wrap with an 8 gap, so the box is the target, not a slop.
+                  gs.minH48,
                   gs.rounded8,
                   gs.center,
                   styles.cell,
                   disabled ? gs.dimmed : undefined,
-                  {backgroundColor: isActive ? colors.accentGreen : colors.secondaryAccent},
+                  {backgroundColor: isActive ? colors.positiveFill : colors.controlFill},
                 ]}>
                 <PrimaryText
-                  size={13}
+                  token="meta"
                   weight={isActive ? 'semibold' : 'regular'}
-                  color={isActive ? colors.buttonText : colors.primaryText}>
+                  color={isActive ? colors.onPositiveFill : colors.primaryText}>
                   {month}
                 </PrimaryText>
               </TouchableOpacity>
@@ -143,6 +160,13 @@ export const MonthYearPickerSheet: React.FC<SheetProps<'month-year-picker-sheet'
     </CustomBottomSheet>
   );
 });
+
+/** The years from the earliest given (or this year) to the latest given (or this year), one each. */
+const yearsFrom = (withEntries: readonly number[], currentYear: number): number[] => {
+  const first = Math.min(currentYear, ...withEntries);
+  const last = Math.max(currentYear, ...withEntries);
+  return Array.from({length: last - first + 1}, (_, index) => first + index);
+};
 
 const styles = StyleSheet.create({
   cell: {width: '22.5%'},

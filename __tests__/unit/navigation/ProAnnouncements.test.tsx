@@ -169,4 +169,19 @@ describe('missed recurring entries (P9)', () => {
     await act(async () => setRecurringState({behind: [], asks: []}));
     await act(async () => resetEntitlement());
   });
+
+  it('a dismiss is not "See them": nothing opens (X1)', async () => {
+    resetDialogs();
+    navigate.mockClear();
+    await act(async () => setEntitlement({state: 'lifetime'}));
+    answerNextDialog('dismissed');
+    await act(async () => setRecurringState({behind: [{ruleId: 'r2', title: 'Gym', missed: 1}], asks: []}));
+    const view = await render(<ProAnnouncements />);
+    await act(() => Promise.resolve());
+    expect(dialogsSaid()).toEqual(['info: recurring.missedPrompt']);
+    expect(navigate).not.toHaveBeenCalledWith('RecurringScreen');
+    await view.unmount();
+    await act(async () => setRecurringState({behind: [], asks: []}));
+    await act(async () => resetEntitlement());
+  });
 });

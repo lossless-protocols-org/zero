@@ -105,16 +105,37 @@ export const formatNumber = (
 };
 
 /**
+ * X19: an amount that is zero once rounded to the currency's decimals is
+ * printed as plain 0 — never "-0" or "-₹0.00" (Intl keeps the sign of −0 and
+ * of tiny negatives). `signDisplay: 'negative'` is not used because Hermes
+ * support is unverified.
+ */
+const zeroIfRoundsToZero = (amount: number, maxDecimals: number): number => {
+  const factor = 10 ** maxDecimals;
+  return Math.round(Math.abs(amount) * factor) === 0 ? 0 : amount;
+};
+
+/**
+ * B15 (F89b): whether the amount is whole once rounded to the currency's
+ * decimals, as the formatter will print it (499.9997 INR prints "500", not "500.00").
+ */
+const isWholeOnceRounded = (amount: number, maxDecimals: number): boolean => {
+  const factor = 10 ** maxDecimals;
+  return Number.isInteger(Math.round(Math.abs(amount) * factor) / factor);
+};
+
+/**
  * Formats an amount with locale-aware grouping and currency-specific decimals.
  * Does NOT include symbol — use formatAmountWithSymbol for full currency display.
  */
-export const formatCurrency = (amount: number, currencyCode?: string, locale?: string): string => {
+export const formatCurrency = (rawAmount: number, currencyCode?: string, locale?: string): string => {
   const effectiveLocale = locale ?? getEffectiveLocaleForCurrency(currencyCode);
   const maxDecimals = getCurrencyDecimals(currencyCode);
 
-  if (!Number.isFinite(amount)) return '0';
+  if (!Number.isFinite(rawAmount)) return '0';
+  const amount = zeroIfRoundsToZero(rawAmount, maxDecimals);
 
-  const isWholeNumber = Number.isInteger(amount);
+  const isWholeNumber = isWholeOnceRounded(amount, maxDecimals);
   const minDecimals = maxDecimals === 3 ? 3 : isWholeNumber ? 0 : Math.min(2, maxDecimals);
 
   try {
@@ -126,7 +147,9 @@ export const formatCurrency = (amount: number, currencyCode?: string, locale?: s
     return formatter.format(amount);
   } catch {
     if (isWholeNumber) {
-      return amount.toString().replaceAll(/\B(?=(\d{3})+(?!\d))/g, ',');
+      return Math.round(amount)
+        .toString()
+        .replaceAll(/\B(?=(\d{3})+(?!\d))/g, ',');
     }
     return amount.toFixed(maxDecimals).replaceAll(/\B(?=(\d{3})+(?!\d))/g, ',');
   }
@@ -195,13 +218,14 @@ export const isCurrencySymbolSuffix = (currencyCode?: string, locale?: string): 
  *   en-IN + INR → "₹1,24,000"
  *   de-DE + EUR → "124.000 €"
  */
-export const formatAmountWithSymbol = (amount: number, currencyCode: string, locale?: string): string => {
+export const formatAmountWithSymbol = (rawAmount: number, currencyCode: string, locale?: string): string => {
   const effectiveLocale = locale ?? getEffectiveLocaleForCurrency(currencyCode);
 
-  if (!Number.isFinite(amount)) return '0';
+  if (!Number.isFinite(rawAmount)) return '0';
 
   const maxDecimals = getCurrencyDecimals(currencyCode);
-  const isWholeNumber = Number.isInteger(amount);
+  const amount = zeroIfRoundsToZero(rawAmount, maxDecimals);
+  const isWholeNumber = isWholeOnceRounded(amount, maxDecimals);
   const minDecimals = maxDecimals === 3 ? 3 : isWholeNumber ? 0 : Math.min(2, maxDecimals);
 
   try {

@@ -1,11 +1,12 @@
 import React from 'react';
-import {Pressable, StyleSheet, TouchableOpacity, View} from 'react-native';
+import {StyleSheet, View} from 'react-native';
 import {useTranslation} from 'react-i18next';
 import {PrimaryText} from '../atoms/PrimaryText';
 import {Icon} from '../atoms/Icons';
 import {useThemeColors} from '../hooks/useThemeColors';
 import {REPEAT_CHOICES, type RepeatChoice, type RepeatState} from '../hooks/useRepeat';
 import {formatDisplayDate} from '../../platform/dateFormat';
+import {ChoiceChips} from './ChoiceChips';
 import {EntryLine} from './EntryLine';
 import {gs} from '../globalStyles';
 import type {ParseKeys} from 'i18next';
@@ -19,8 +20,9 @@ const CHOICE_LABEL: Record<RepeatChoice, ParseKeys> = {
 
 /**
  * The add form's Repeat (boards a-add, a-add-repeat, a-add-in): a quiet
- * "Repeat  Never" line until tapped, then Never | Week | Month | Year and
- * what a repeat means: "Next on 22 Dec. Until its day it is a plan…".
+ * "Repeat  Never" line until tapped, then Never | Week | Month | Year, what
+ * a repeat means ("Next on 22 Dec. Until its day it is a plan…") and an
+ * "Ends  Never ›" row (F18).
  * Nothing when the user has no Pro (`repeat.shown`).
  */
 export const RepeatPicker: React.FC<{repeat: RepeatState}> = ({repeat}) => {
@@ -39,74 +41,43 @@ export const RepeatPicker: React.FC<{repeat: RepeatState}> = ({repeat}) => {
       />
     );
   }
-  const sentence =
-    repeat.cadence === null
-      ? null
-      : [
-          t('transaction.repeatNext', {date: formatDisplayDate(repeat.next ?? '', 'dayMonth')}),
-          repeat.endDate === null
-            ? t('transaction.repeatEndsNever')
-            : t('transaction.repeatEndsOn', {date: formatDisplayDate(repeat.endDate, 'date')}),
-        ].join(' ');
   return (
     <View style={[gs.mt6, gs.rounded12, styles.card, {backgroundColor: colors.containerColor}]}>
-      <View style={gs.rowBetweenCenter}>
+      <View style={[gs.rowBetweenCenter, gs.mb10]}>
         <View style={[gs.rowCenter, gs.gap8]}>
-          <Icon name="repeat" size={16} color={colors.accentGreen} />
-          <PrimaryText size={14} weight="medium">
+          <Icon name="repeat" size={16} color={colors.positive} />
+          <PrimaryText token="body" weight="medium">
             {t('transaction.repeatLabel')}
           </PrimaryText>
         </View>
-        <PrimaryText size={13} numberOfLines={1} style={[gs.flexShrink, gs.ml12]}>
+        <PrimaryText token="meta" numberOfLines={1} style={[gs.flexShrink, gs.ml12]}>
           {repeat.summary}
         </PrimaryText>
       </View>
-      <View style={[gs.row, gs.gap6, gs.mt10]} accessibilityRole="radiogroup">
-        {REPEAT_CHOICES.map(choice => {
-          const selected = choice === repeat.choice;
-          return (
-            <Pressable
-              key={choice}
-              onPress={() => repeat.setChoice(choice)}
-              accessibilityRole="radio"
-              accessibilityState={{checked: selected}}
-              accessibilityLabel={t(CHOICE_LABEL[choice])}
-              style={[
-                gs.rounded12,
-                gs.px14,
-                gs.center,
-                styles.chip,
-                {backgroundColor: selected ? colors.primaryText : colors.primaryBackground},
-              ]}>
-              <PrimaryText
-                size={13}
-                weight={selected ? 'semibold' : 'regular'}
-                color={selected ? colors.buttonText : colors.primaryText}>
-                {t(CHOICE_LABEL[choice])}
-              </PrimaryText>
-            </Pressable>
-          );
-        })}
-      </View>
-      {sentence ? (
-        <TouchableOpacity
-          onPress={repeat.toggleEnd}
-          activeOpacity={0.6}
-          accessibilityRole="button"
-          accessibilityLabel={sentence}
-          testID="repeat-ends"
-          style={gs.mt10}>
-          <PrimaryText size={11} color={colors.secondaryText} style={styles.sentence}>
-            {sentence}
+      {/* F21: the shared chips, 40 to look at (growing with the text) and 48 to touch, wrapping at large text. */}
+      <ChoiceChips
+        choices={REPEAT_CHOICES.map(choice => ({key: choice, label: t(CHOICE_LABEL[choice])}))}
+        value={repeat.choice}
+        onChange={repeat.setChoice}
+      />
+      {repeat.cadence === null ? null : (
+        <>
+          {/* F18: what a repeat is, a line of its own; the end day is a row that opens its picker. */}
+          <PrimaryText token="meta" color={colors.secondaryText}>
+            {t('transaction.repeatNext', {date: formatDisplayDate(repeat.next ?? '', 'dayMonth')})}
           </PrimaryText>
-        </TouchableOpacity>
-      ) : null}
+          <EntryLine
+            label={t('transaction.endsLabel')}
+            value={repeat.endDate === null ? t('transaction.endsNever') : formatDisplayDate(repeat.endDate, 'date')}
+            onPress={repeat.pickEnd}
+            testID="repeat-ends"
+          />
+        </>
+      )}
     </View>
   );
 };
 
 const styles = StyleSheet.create({
   card: {paddingVertical: 12, paddingHorizontal: 14},
-  chip: {height: 36},
-  sentence: {lineHeight: 15},
 });

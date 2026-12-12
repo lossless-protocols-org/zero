@@ -9,7 +9,9 @@
 
 import currencies from '../../../assets/jsons/currencies.json';
 import {formatAmountWithSymbol, isCurrencySymbolSuffix} from '../../../src/platform/numberFormat';
-import {getCurrencyDecimals} from '../../../src/platform/currencyLocale';
+import {getCurrencyDecimals, getEffectiveLocaleForCurrency} from '../../../src/platform/currencyLocale';
+import {invalidateLocaleCache, setLocaleOverride} from '../../../src/platform/locale';
+import {resetLocalizeMock, setMockCountry, setMockLocales} from '../../harness/mocks/localize';
 
 /** Codes ISO 4217 retired; existing users' stored rows are unaffected, but
  * the picker must not offer them for new selections. */
@@ -92,5 +94,54 @@ describe('users whose STORED currency was retired keep working', () => {
   it('getCurrencyDecimals falls back to 2 for unknown/retired codes', () => {
     expect(getCurrencyDecimals('HRK')).toBe(2);
     expect(getCurrencyDecimals('BGN')).toBe(2);
+  });
+});
+
+// F96 (I-015, B22): an iPhone set to English (US) with its Region set to India
+// (en_US@rg=in) reports the language tag "en-US"; the region is India.
+describe('getEffectiveLocaleForCurrency — the device region', () => {
+  afterEach(() => {
+    resetLocalizeMock();
+    invalidateLocaleCache();
+  });
+
+  const device = (languageTag: string, region: string) => {
+    const [languageCode = 'en', countryCode = ''] = languageTag.split('-');
+    setMockLocales([{languageTag, languageCode, countryCode, isRTL: false}]);
+    setMockCountry(region);
+    invalidateLocaleCache();
+  };
+
+  it('groups INR in lakhs when the region is India even with an en-US language tag', () => {
+    device('en-US', 'IN');
+    expect(getEffectiveLocaleForCurrency('INR')).toBe('en-IN');
+    expect(formatAmountWithSymbol(125000, 'INR')).toBe('₹1,25,000');
+  });
+
+  it("uses the region's own locale for each lakh currency it groups", () => {
+    device('en-US', 'PK');
+    expect(getEffectiveLocaleForCurrency('PKR')).toBe('en-PK');
+  });
+
+  it('keeps the language tag for a currency that is not grouped in lakhs', () => {
+    device('en-US', 'IN');
+    expect(getEffectiveLocaleForCurrency('USD')).toBe('en-US');
+    device('de-DE', 'IN');
+    expect(getEffectiveLocaleForCurrency('EUR')).toBe('de-DE');
+  });
+
+  it('keeps a US region on INR as the tag says', () => {
+    device('en-US', 'US');
+    expect(getEffectiveLocaleForCurrency('INR')).toBe('en-US');
+  });
+
+  it('follows a language chosen in Settings over the device region', () => {
+    device('en-US', 'IN');
+    setLocaleOverride('en-GB');
+    try {
+      expect(getEffectiveLocaleForCurrency('INR')).toBe('en-GB');
+    } finally {
+      setLocaleOverride(null);
+    }
   });
 });

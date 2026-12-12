@@ -3,69 +3,43 @@ import {useTranslation} from 'react-i18next';
 import {useAppSelector} from '../../../store/hooks';
 import {selectUserId} from '../../../store/slices/userIdSlice';
 import {getAccountById} from '../../../data/services/accountService';
-import {getDebtorByDebtorId} from '../../../data/services/debtorService';
 import {
   getAccountBalance,
   getAccountCounts,
   getAccountEntries,
   getAccountPeriod,
-  getPersonEntries,
-  getPersonPeriod,
   hasEntriesBetween,
-  type AccountCount,
-  type AccountEntry,
-  type AccountPeriod,
+  hasEntriesUpTo,
 } from '../../../data/services/netWorthService';
 import {deleteCheckpoint} from '../../../data/services/checkpointService';
+import {getRules} from '../../../data/services/recurringService';
+import type {WatchedTable} from '../../../data/services/tableChanges';
 import {formatDate, shiftIsoDay} from '../../../domain/dates';
-import {isPricedType, sideOfType, type AccountSide, type AccountType} from '../../../domain/accounts';
+import {isPricedType, sideOfType} from '../../../domain/accounts';
 import type {IsoDay} from '../../../domain/types';
 import {appendErrorLog} from '../../../platform/errorLog';
 import {useDialog} from '../../../ui/context/DialogContext';
 import {useFreshWhileFocused} from '../../../ui/hooks/useFreshWhileFocused';
 import {useCurrentPeriod} from '../../../ui/hooks/useMonthStartDay';
 import {POSITION_TABLES} from '../../../ui/hooks/useNetWorth';
+// The person's read and the shown rows are shared with Free's person screen (D7).
+import {readPersonView, shownOf, type AccountView} from '../../../ui/hooks/usePersonDetail';
+import {useFormatAmount} from '../../../ui/hooks/useFormatAmount';
+import {isOverdue, nextMoveInto, ruleLineOf} from '../../../ui/nextMove';
+
+/** An owed account's next repayment or bill comes from its rule (D15), so a rule's write reads again too. */
+const ACCOUNT_TABLES: readonly WatchedTable[] = [...POSITION_TABLES, 'recurring_rules'];
 
 /** What the account screen shows: one account, or one person read as an account (thesis section 4). */
 export type AccountTarget = {accountId: string} | {debtorId: string};
 
-/** An entry with what it did to the balance: for a count, its gap (0 for one set aside on its day). */
-export interface ShownEntry {
-  entry: AccountEntry;
-  effect: number;
-  count?: AccountCount;
-}
-
-export interface AccountView {
-  name: string;
-  /** The stored type; null for a person. */
-  type: AccountType | null;
-  side: AccountSide;
-  priced: boolean;
-  active: boolean;
-  balance: number;
-  /** The latest standing count on or before today, with its gap; null: never checked. */
-  lastCount: AccountCount | null;
-  /** Thesis S7: an entry is dated after the last count (read for priced accounts only). */
-  entriesSinceCount: boolean;
-  /** This month so far, or since the start for a priced account. */
-  period: AccountPeriod;
-  /** The day before the period's first day; null: since the start. */
-  after: string | null;
-  entries: ShownEntry[];
-  /** The rows dated on or before `after`, newest first, once asked for (audit H4); null: not asked. */
-  older: ShownEntry[] | null;
-}
-
-const shownOf = (entries: readonly AccountEntry[], counts: readonly AccountCount[]): ShownEntry[] => {
-  const byId = new Map(counts.map(count => [count.id, count]));
-  return entries.map(entry => {
-    if (entry.kind !== 'checkpoint') {
-      return {entry, effect: entry.amount};
-    }
-    const count = byId.get(entry.id);
-    return {entry, effect: count?.gap ?? 0, count};
-  });
+/** An account as its screen reads it: with its next bill or repayment when a rule repeats one (D15). */
+export type AccountDetailView = AccountView & {
+  nextMove?: string;
+  /** The next move was due before today and was not paid: "Needs you", as Debts' row says (D11). */
+  nextMoveOverdue?: boolean;
+  /** F129: an account has a row or check dated before the period; a person's list says so itself. */
+  hasOlder?: boolean;
 };
 
 /**
@@ -77,11 +51,14 @@ const shownOf = (entries: readonly AccountEntry[], counts: readonly AccountCount
  */
 export const useAccountDetail = (target: AccountTarget) => {
   const {t} = useTranslation();
+  const formatAmount = useFormatAmount();
   const {showAlert, showDialog} = useDialog();
   const userId = useAppSelector(selectUserId);
   const monthStart = useCurrentPeriod().start;
-  const [view, setView] = useState<AccountView | null>(null);
+  const [view, setView] = useState<AccountDetailView | null>(null);
   const [missing, setMissing] = useState(false);
+  // NEW-4: a read that failed is not a record that is gone: the screen shows the data-error state.
+  const [failed, setFailed] = useState(false);
   // Asked for once, the older rows are read with the rest on every refresh, so an edit shows.
   const [olderAsked, setOlderAsked] = useState(false);
   const request = useRef(0);
@@ -89,27 +66,33 @@ export const useAccountDetail = (target: AccountTarget) => {
   const debtorId = 'debtorId' in target ? target.debtorId : null;
 
   const readAccount = useCallback(
-    async (id: string, today: IsoDay, after: string, withOlder: boolean): Promise<AccountView | null> => {
+    async (id: string, today: IsoDay, after: string, withOlder: boolean): Promise<AccountDetailView | null> => {
       const found = await getAccountById(id);
       if (!found) {
         return null;
       }
       const priced = isPricedType(found.type);
-      const [balance, counts, period, entries, older] = await Promise.all([
+      const side = sideOfType(found.type);
+      const [balance, counts, period, entries, older, rules, hasOlder] = await Promise.all([
         getAccountBalance(userId, id, today),
         getAccountCounts(userId, id),
         getAccountPeriod(userId, id, priced ? null : after, today),
         getAccountEntries(userId, id, priced ? null : after, today),
         // A priced account already lists since the start.
         withOlder && !priced ? getAccountEntries(userId, id, null, after) : null,
+        // D15: a card's bill or a loan's repayment that repeats is said under its figure.
+        side === 'owed' ? getRules(userId) : null,
+        // F129: counted, not read, so "Earlier entries" is offered only when there is something earlier.
+        priced ? false : hasEntriesUpTo(userId, id, after),
       ]);
+      const rule = rules === null ? undefined : nextMoveInto(rules, id);
       const lastCount = [...counts].reverse().find(count => count.date <= today) ?? null;
       const entriesSinceCount =
         priced && lastCount !== null ? await hasEntriesBetween(userId, id, lastCount.date, today) : false;
       return {
         name: found.name,
         type: found.type,
-        side: sideOfType(found.type),
+        side,
         priced,
         active: found.active,
         balance: balance.balance,
@@ -119,39 +102,19 @@ export const useAccountDetail = (target: AccountTarget) => {
         after: priced ? null : after,
         entries: shownOf(entries, counts),
         older: older === null ? null : shownOf(older, counts),
+        hasOlder,
+        // As Debts' row says it (D11): "Bill was due 2 Dec" with a "Needs you" chip, not the words.
+        nextMove:
+          rule && found.active ? ruleLineOf(rule, found.type === 'card', today, t, formatAmount, 'tag') : undefined,
+        nextMoveOverdue: rule !== undefined && found.active && isOverdue(rule, today),
       };
     },
-    [userId],
+    [userId, t, formatAmount],
   );
 
   const readPerson = useCallback(
-    async (id: string, today: IsoDay, after: string, withOlder: boolean): Promise<AccountView | null> => {
-      const found = await getDebtorByDebtorId(id);
-      if (!found) {
-        return null;
-      }
-      const [period, entries, older] = await Promise.all([
-        getPersonPeriod(userId, id, after, today),
-        getPersonEntries(userId, id, after, today),
-        // '' sorts before every day: every row up to the end of `after`.
-        withOlder ? getPersonEntries(userId, id, '', after) : null,
-      ]);
-      return {
-        name: found.title,
-        type: null,
-        // Every person is on the owed side (design §1A.1).
-        side: 'owed',
-        priced: false,
-        active: true,
-        balance: period.end,
-        lastCount: null,
-        entriesSinceCount: false,
-        period,
-        after,
-        entries: shownOf(entries, []),
-        older: older === null ? null : shownOf(older, []),
-      };
-    },
+    (id: string, today: IsoDay, after: string, withOlder: boolean): Promise<AccountView | null> =>
+      readPersonView(userId, id, today, after, withOlder),
     [userId],
   );
 
@@ -171,22 +134,30 @@ export const useAccountDetail = (target: AccountTarget) => {
         if (mine !== request.current) {
           return;
         }
+        setFailed(false);
         setMissing(next === null);
         setView(next);
       })
       .catch((error: unknown) => {
         appendErrorLog(error, false);
         if (mine === request.current) {
-          setMissing(true);
+          setFailed(true);
         }
       });
   }, [userId, monthStart, accountId, debtorId, olderAsked, readAccount, readPerson]);
 
-  useFreshWhileFocused(read, POSITION_TABLES);
+  useFreshWhileFocused(read, ACCOUNT_TABLES);
 
   const removeCheckpoint = useCallback(
     async (checkpointId: string) => {
-      if (!(await showDialog({type: 'warning', message: t('accounts.removeCheckpointConfirm')}))) {
+      if (
+        !(await showDialog({
+          type: 'warning',
+          tone: 'danger',
+          message: t('accounts.removeCheckpointConfirm'),
+          okLabel: t('accounts.removeCheckOk'),
+        }))
+      ) {
         return;
       }
       try {
@@ -200,8 +171,8 @@ export const useAccountDetail = (target: AccountTarget) => {
   );
 
   /** Rows dated before the period exist to ask for: on a person and on an account that is not priced. */
-  const canShowOlder = view !== null && view.after !== null;
+  const canShowOlder = view !== null && view.after !== null && view.hasOlder !== false;
   const showOlder = useCallback(() => setOlderAsked(true), []);
 
-  return {view, missing, accountId, debtorId, removeCheckpoint, canShowOlder, showOlder};
+  return {view, missing, failed, accountId, debtorId, removeCheckpoint, canShowOlder, showOlder};
 };

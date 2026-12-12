@@ -4,9 +4,13 @@
  * needs the user (a lost folder), the days kept, a new passphrase, turning
  * off (the files stay). The native module is a stand-in; the vault, MMKV and
  * the dialogs' wording are real.
+ *
+ * BK7 (design audit 2026-12): the passphrase fields have no placeholder (the
+ * label stays, as the field's name), so they are found by label.
  */
 import React from 'react';
-import {act, fireEvent, screen} from '@testing-library/react-native';
+import {act, fireEvent, screen, within} from '@testing-library/react-native';
+import {StyleSheet} from 'react-native';
 import {AutoBackupScreen} from '../../../../../src/features/backup/screens/AutoBackupScreen';
 import {
   autoBackupKeepPreference,
@@ -19,6 +23,7 @@ import {backUpNow} from '../../../../../src/pro/autoBackup';
 import {answerNextDialog, dialogsSaid, resetDialogs} from '../../../../harness/mocks/dialogs';
 import {renderInApp} from '../../../../harness/render';
 import {setMockTranslations} from '../../../../harness/mocks/reactI18next';
+import en from '../../../../../src/i18n/locales/en.json';
 
 jest.mock('react-i18next', () => require('../../../../harness/mocks/reactI18next'));
 jest.mock('../../../../../src/platform/navigationUtils', () => ({goBack: jest.fn(), navigate: jest.fn()}));
@@ -52,8 +57,8 @@ const show = async () => {
   await settle();
 };
 const typePassphrases = async (first: string, second: string) => {
-  await fireEvent.changeText(screen.getByPlaceholderText('autoBackup.passphraseLabel'), first);
-  await fireEvent.changeText(screen.getByPlaceholderText('autoBackup.passphraseAgainLabel'), second);
+  await fireEvent.changeText(screen.getByLabelText('autoBackup.passphraseLabel'), first);
+  await fireEvent.changeText(screen.getByLabelText('autoBackup.passphraseAgainLabel'), second);
 };
 
 beforeEach(() => {
@@ -72,6 +77,15 @@ beforeEach(() => {
 });
 
 describe('turning it on', () => {
+  // P5-B2 (design audit 2026-12): the three promise rows are one meta line under the intro.
+  it('says what a backup is in one line, not three rows', async () => {
+    await show();
+    expect(screen.getByText('autoBackup.facts')).toBeTruthy();
+    expect(screen.queryByText('autoBackup.factFolder')).toBeNull();
+    expect(screen.queryByText('autoBackup.factLocked')).toBeNull();
+    expect(screen.queryByText('autoBackup.factKeeps')).toBeNull();
+  });
+
   it('needs a folder and a passphrase typed twice, then makes the first backup at once', async () => {
     await show();
     expect(screen.getByText('autoBackup.intro')).toBeTruthy();
@@ -123,6 +137,28 @@ describe('turning it on', () => {
     expect(dialogsSaid()).toEqual(['error: autoBackup.failedSetup']);
     expect(autoBackupOnPreference.get()).toBe(false);
     expect(backUpNow).not.toHaveBeenCalled();
+  });
+  // F23 (A-042): the two step titles are what a screen reader jumps between.
+  it('exposes the two step titles as headings', async () => {
+    await show();
+    expect(screen.getByRole('header', {name: 'autoBackup.stepFolder'})).toBeTruthy();
+    expect(screen.getByRole('header', {name: 'autoBackup.stepPassphrase'})).toBeTruthy();
+  });
+
+  // F24 (I-057): "Passphrase again" sat under the iOS keyboard in a plain ScrollView.
+  it('lays its fields out in the keyboard-aware form scroll', async () => {
+    await show();
+    const [page] = screen.container.queryAll(node => node.type === 'RCTScrollView');
+    expect(page?.props['automaticallyAdjustKeyboardInsets']).toBe(true);
+    expect(within(page ?? screen.container).getByLabelText('autoBackup.passphraseAgainLabel')).toBeTruthy();
+  });
+
+  // F18 (A-309, owner ruling C3): the first backup is made at once on turning on, so no line may
+  // promise it for when zero is left.
+  it('says the first backup is made on turning on, not when zero is left', () => {
+    expect(en.autoBackup.whenHint).toMatch(/first backup/i);
+    expect(en.autoBackup.whenHint).toMatch(/turn it on/i);
+    expect(en.settings.autoBackupWaiting).not.toMatch(/leave/i);
   });
 });
 
@@ -189,4 +225,29 @@ describe('when on', () => {
     expect(native.forget).toHaveBeenCalledTimes(1);
     expect(autoBackupOnPreference.get()).toBe(false);
   });
+});
+
+// Device pass 2026-12-05: "Choose folder" was a small (36) button. It is the folder card's one
+// action, so it is the 48 medium size.
+it('"Choose folder" is a 48 tall button', async () => {
+  await show();
+  const button = screen.getByRole('button', {name: 'autoBackup.chooseFolder'});
+  // The box is drawn by the button's one inner View.
+  const inner = button.children[0];
+  const minHeight =
+    typeof inner === 'string' || inner === undefined ? 0 : StyleSheet.flatten(inner.props['style']).minHeight;
+  expect(Number(minHeight)).toBeGreaterThanOrEqual(48);
+});
+
+// Verify 2026-12-06 §3: "Back up now" was the same small (36) button. It is the 48 medium size.
+it('"Back up now" is a 48 tall button', async () => {
+  autoBackupOnPreference.set(true);
+  native.folder.mockResolvedValue(OK_FOLDER);
+  await show();
+  const button = screen.getByRole('button', {name: 'autoBackup.backUpNow'});
+  // The box is drawn by the button's one inner View.
+  const inner = button.children[0];
+  const minHeight =
+    typeof inner === 'string' || inner === undefined ? 0 : StyleSheet.flatten(inner.props['style']).minHeight;
+  expect(Number(minHeight)).toBeGreaterThanOrEqual(48);
 });

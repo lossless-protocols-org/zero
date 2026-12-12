@@ -1,13 +1,11 @@
 import React from 'react';
-import {View} from 'react-native';
 import {useTranslation} from 'react-i18next';
 import {PrimaryView} from '../atoms/PrimaryView';
-import {AppHeader} from '../atoms/AppHeader';
+import {AppBar} from './AppBar';
 import {PrimaryText} from '../atoms/PrimaryText';
 import {useThemeColors} from '../hooks/useThemeColors';
 import type {RecordState} from '../hooks/useRecord';
 import {goBack} from '../../platform/navigationUtils';
-import {gs} from '../globalStyles';
 
 interface RecordGateProps<T> {
   state: RecordState<T>;
@@ -27,10 +25,8 @@ export const RecordGate = <T,>({state, children}: RecordGateProps<T>): React.Rea
   }
   return (
     <PrimaryView colors={colors}>
-      <View style={[gs.mb20, gs.mt20]}>
-        <AppHeader onPress={goBack} colors={colors} text="" />
-      </View>
-      <PrimaryText size={14} color={colors.secondaryText}>
+      <AppBar variant="pushed" title="" onBack={goBack} />
+      <PrimaryText token="body" color={colors.secondaryText}>
         {state.status === 'missing' ? t('common.recordMissing') : t('common.recordLoadFailed')}
       </PrimaryText>
     </PrimaryView>

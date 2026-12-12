@@ -17,7 +17,12 @@ jest.mock('@react-navigation/native', () => ({
   useRoute: () => ({params: mockParams}),
 }));
 
-type SheetProps = {kind: string; categoryId: string; prefill?: {amount: string; text: string}; host: QuickAddHost};
+type SheetProps = {
+  kind: string;
+  categoryId: string;
+  prefill?: {amount: string; text: string; accountId?: string};
+  host: QuickAddHost;
+};
 const mockSheet = jest.fn<null, [SheetProps]>(() => null);
 jest.mock('../../../../../src/features/widgets/quickAdd/QuickAddSheet', () => ({
   QuickAddSheet: (props: SheetProps) => mockSheet(props),
@@ -42,6 +47,17 @@ beforeEach(() => {
 it('"Add again" opens the sheet filled in: amount, title and category', async () => {
   const props = await sheetFor({kind: 'expense', categoryId: 'cat_food', amount: '35', title: 'Samosa'});
   expect(props).toMatchObject({kind: 'expense', categoryId: 'cat_food', prefill: {amount: '35', text: 'Samosa'}});
+});
+
+it('"Add again" carries the repeated entry\'s account (manual-2026-12 F34)', async () => {
+  const props = await sheetFor({
+    kind: 'expense',
+    categoryId: 'cat_food',
+    amount: '60',
+    title: 'Milk',
+    accountId: 'acc_bank',
+  });
+  expect(props.prefill).toEqual({amount: '60', text: 'Milk', accountId: 'acc_bank'});
 });
 
 it('an amount without a title fills in the amount alone', async () => {

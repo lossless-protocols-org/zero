@@ -11,6 +11,7 @@ import {TIMESTAMP_COLUMNS, V5_TABLES} from './v5Tables';
 import {
   ACCOUNT_KIND_COLUMN,
   DEBTS_ACCOUNT_COLUMN,
+  DEBTS_FLOW_COLUMN,
   MONTH_START_DAY_COLUMN,
   RECURRING_ID_COLUMN,
   V6_TABLES,
@@ -59,6 +60,9 @@ export const migrations = schemaMigrations({
         ),
         // H1: after the column exists. Every debt row names an account from here on.
         unsafeExecuteSql(V6_DEBT_ACCOUNT_SQL),
+        // D-M (NEW-1): a let-go settlement names its expense or money in. Existing rows get null:
+        // no released build wrote let-go pairs (settle-up is new in 3.0), and none is guessed.
+        addColumns({table: 'debts', columns: [DEBTS_FLOW_COLUMN]}),
       ],
     },
     {

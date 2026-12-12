@@ -65,7 +65,24 @@ class WidgetSnapshotTest {
     )
     assertEquals("₹12,345", s.preview.spentMonth)
     assertEquals("₹2,655 left", s.preview.budgetText)
-    assertEquals(listOf(WidgetSnapshot.Again("Chai", "cat_food", 20.0, "₹20")), s.again)
+    assertEquals(listOf(WidgetSnapshot.Again("Chai", "cat_food", 20.0, "₹20", "acc_bank")), s.again)
+  }
+
+  /** manual-2026-12 F34: Add again repeats an entry on the account it was paid from. */
+  @Test
+  fun `add again carries the repeated entry's account, and none when the writer named none`() {
+    assertEquals("acc_bank", snapshot("ready").again.single().accountId)
+    assertNull(snapshot("ready").last?.accountId)
+  }
+
+  /** manual-2026-12 F35 (ruling C7): with amounts hidden TalkBack says so, never "••••". */
+  @Test
+  fun `with amounts hidden the spoken summary says so, also after a day or a month rolls over`() {
+    val s = snapshot("hidden")
+    assertEquals("November spending hidden", s.spokenSummary())
+    assertEquals("November spending hidden", checkNotNull(s.asOf(at(2026, 11, 7, 0))).spokenSummary())
+    assertEquals("December spending hidden", checkNotNull(s.asOf(at(2026, 12, 1, 0))).spokenSummary())
+    assertFalse(checkNotNull(s.asOf(at(2026, 12, 1, 0))).spokenSummary().contains("•"))
   }
 
   @Test

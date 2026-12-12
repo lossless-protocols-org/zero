@@ -15,6 +15,8 @@ import {
   optionalTitleSchema,
   getAmountLimits,
 } from '../../../src/i18n/validationSchema';
+import {invalidateLocaleCache} from '../../../src/platform/locale';
+import {resetLocalizeMock, setMockCountry, setMockLocales} from '../../harness/mocks/localize';
 
 describe('nameSchema — scripts', () => {
   it.each([
@@ -152,5 +154,114 @@ describe('every rule set reports each broken rule', () => {
     expect(optionalTitleSchema.isValid('')).toBe(true);
     expect(optionalTitleSchema.isValid('a'.repeat(25))).toBe(true);
     expect(optionalTitleSchema.issues('a'.repeat(26))).toHaveLength(1);
+  });
+});
+
+describe('names are checked as they are saved, without outer spaces', () => {
+  it('refuses a name of only spaces and counts the length of the trimmed name', () => {
+    expect(nameSchema.isValid('   ')).toBe(false);
+    expect(nameSchema.isValid(' Ra')).toBe(false);
+    expect(nameSchema.isValid('  Asha  ')).toBe(true);
+    expect(nameSchema.issues('   ').map(issue => issue.message)).toEqual(['Name must be at least 3 characters long.']);
+  });
+
+  it('refuses a category name of only spaces', () => {
+    expect(categorySchema.isValid('   ')).toBe(false);
+    expect(categorySchema.isValid(' Fuel ')).toBe(true);
+  });
+
+  it('refuses a category name with no letter or number', () => {
+    expect(categorySchema.isValid('-')).toBe(false);
+    expect(categorySchema.isValid("'")).toBe(false);
+    expect(categorySchema.isValid(" - ' ")).toBe(false);
+    expect(categorySchema.isValid('Rent-2')).toBe(true);
+  });
+
+  it('gives an empty name only the minimum-length message', () => {
+    expect(nameSchema.issues('')).toHaveLength(1);
+    expect(nameSchema.issues('')[0]?.message).toBe('Name must be at least 3 characters long.');
+    expect(categorySchema.issues('')).toHaveLength(1);
+    expect(categorySchema.issues('')[0]?.message).toContain('at least 1 character');
+  });
+});
+
+describe('length messages', () => {
+  it('names the field the user sees in title and note length errors', () => {
+    expect(expenseDescriptionSchema.issues('a'.repeat(51), 'Note')[0]?.message).toBe(
+      'Note can be up to 50 characters.',
+    );
+    expect(optionalTitleSchema.issues('a'.repeat(26), 'Description')[0]?.message).toBe(
+      'Description can be up to 25 characters.',
+    );
+    expect(categorySchema.issues('a'.repeat(41), 'Category name')[0]?.message).toBe(
+      'Category name can be up to 40 characters.',
+    );
+  });
+
+  it('falls back to a plain field name when the field shows no label', () => {
+    expect(expenseDescriptionSchema.issues('a'.repeat(51))[0]?.message).toBe('Note can be up to 50 characters.');
+    expect(expenseSchema.issues('a'.repeat(26))[0]?.message).toBe('Title can be up to 25 characters.');
+    expect(nameSchema.issues('a'.repeat(51))[0]?.message).toBe('Name can be up to 50 characters.');
+    expect(categorySchema.issues('a'.repeat(41))[0]?.message).toBe('Category name can be up to 40 characters.');
+  });
+
+  it('never says "Expense" about a field that is not one', () => {
+    const all = [
+      ...expenseDescriptionSchema.issues('a'.repeat(51), 'Note'),
+      ...optionalTitleSchema.issues('a'.repeat(26), 'Name'),
+    ].map(issue => issue.message);
+    expect(all.join(' ')).not.toMatch(/Expense/);
+  });
+});
+
+// F82 (ruling C23) and F88 (ruling A8): the amount field keeps an extra decimal as typed, so these
+// messages now show; the currency code is the person's own, never a fixed one.
+describe('amount decimals message', () => {
+  it("names the person's currency when an amount has too many decimals", () => {
+    expect(
+      createAmountSchema('INR')
+        .issues(12.345)
+        .map(i => i.message),
+    ).toEqual(['INR amounts can have at most 2 decimal places.']);
+    expect(
+      createAmountSchema('EUR')
+        .issues(1.005)
+        .map(i => i.message),
+    ).toEqual(['EUR amounts can have at most 2 decimal places.']);
+    expect(
+      createAmountSchema('KWD')
+        .issues(1.2345)
+        .map(i => i.message),
+    ).toEqual(['KWD amounts can have at most 3 decimal places.']);
+  });
+
+  it('says a zero-decimal currency has no decimal places', () => {
+    const jpy = createAmountSchema('JPY');
+    expect(jpy.isValid(10.5)).toBe(false);
+    expect(jpy.issues(10.5).map(i => i.message)).toEqual(['JPY amounts have no decimal places.']);
+  });
+});
+
+// F96 (B22): the limit is written the way the currency writes its amounts.
+describe('amount limit messages follow the currency', () => {
+  afterEach(() => {
+    resetLocalizeMock();
+    invalidateLocaleCache();
+  });
+
+  it('groups the max amount message like the currency', () => {
+    setMockLocales([{languageTag: 'en-US', languageCode: 'en', countryCode: 'US', isRTL: false}]);
+    setMockCountry('IN');
+    invalidateLocaleCache();
+    expect(
+      createAmountSchema('INR')
+        .issues(100000000001)
+        .map(i => i.message),
+    ).toEqual(['Amount cannot exceed 1,00,00,00,00,000.']);
+    expect(
+      createAmountSchema('USD')
+        .issues(100000000001)
+        .map(i => i.message),
+    ).toEqual(['Amount cannot exceed 100,000,000,000.']);
   });
 });

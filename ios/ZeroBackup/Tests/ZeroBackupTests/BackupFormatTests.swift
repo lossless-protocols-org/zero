@@ -92,21 +92,61 @@ final class BackupFormatTests: XCTestCase {
     XCTAssertNil(BackupFormat.writtenAtMs(Data("{}".utf8)))
   }
 
-  func testTheFolderKeepsTheNewestDaysAndNothingElseIsTouched() {
+  // F15 (owner ruling A5, 2026-12-08): every name carries this install's tag, and a write prunes
+  // and tidies only its own; another install's backups and untagged (pre-tag) files stay.
+  func testTheFolderKeepsTheNewestDaysOfThisInstallAndNothingElseIsTouched() {
     let names = [
-      "zero-backup-2026-11-09.zbak", "zero-backup-2026-11-11.zbak", "zero-backup-2026-11-10.zbak",
-      "zero-backup-2026-11-08.partial", "zero-backup-2026-11-07 (1).partial", "zero-backup-2026-11-06.replaced",
-      "zero-backup-2026-11-11 (1).zbak", "holiday.jpg", "zero_v6_20261101.json",
+      "zero-backup-2026-11-09-a1b2.zbak", "zero-backup-2026-11-11-a1b2.zbak", "zero-backup-2026-11-10-a1b2.zbak",
+      "zero-backup-2026-11-08-a1b2.partial", "zero-backup-2026-11-07-a1b2 (1).partial",
+      "zero-backup-2026-11-06-a1b2.replaced", "zero-backup-2026-11-11-a1b2 (1).zbak", "holiday.jpg",
+      "zero_v6_20261101.json",
     ]
     XCTAssertEqual(
-      BackupFiles.toDelete(names, keep: 2),
+      BackupFiles.toDelete(names, keep: 2, tag: "a1b2"),
       [
-        "zero-backup-2026-11-09.zbak", "zero-backup-2026-11-08.partial", "zero-backup-2026-11-07 (1).partial",
-        "zero-backup-2026-11-06.replaced",
+        "zero-backup-2026-11-09-a1b2.zbak", "zero-backup-2026-11-08-a1b2.partial",
+        "zero-backup-2026-11-07-a1b2 (1).partial", "zero-backup-2026-11-06-a1b2.replaced",
       ])
-    XCTAssertEqual(BackupFiles.toDelete(names, keep: 14).count, 3)
-    XCTAssertEqual(BackupFiles.toDelete(names, keep: 0).filter(BackupFiles.isBackup).count, 2)
-    XCTAssertEqual(BackupFiles.fileName(day: "2026-11-11"), "zero-backup-2026-11-11.zbak")
-    XCTAssertNil(BackupFiles.fileName(day: "../../x"))
+    XCTAssertEqual(BackupFiles.toDelete(names, keep: 14, tag: "a1b2").count, 3)
+    XCTAssertEqual(BackupFiles.toDelete(names, keep: 0, tag: "a1b2").filter(BackupFiles.isBackup).count, 2)
+  }
+
+  func testToDeleteNeverListsABackupWrittenByAnotherInstall() {
+    let names = [
+      "zero-backup-2026-11-01-c3d4.zbak", "zero-backup-2026-11-02-c3d4.zbak", "zero-backup-2026-11-03-c3d4.partial",
+      "zero-backup-2026-11-04-c3d4.replaced", "zero-backup-2026-11-11-a1b2.zbak",
+    ]
+    XCTAssertEqual(BackupFiles.toDelete(names, keep: 1, tag: "a1b2"), [])
+  }
+
+  func testUntaggedFilesFromBeforeTheTagAreNeverDeletedAndDoNotCountAgainstTheDaysKept() {
+    let names = [
+      "zero-backup-2026-11-01.zbak", "zero-backup-2026-11-02.zbak", "zero-backup-2026-11-03.partial",
+      "zero-backup-2026-11-04.replaced", "zero-backup-2026-11-10-a1b2.zbak", "zero-backup-2026-11-11-a1b2.zbak",
+    ]
+    XCTAssertEqual(BackupFiles.toDelete(names, keep: 2, tag: "a1b2"), [])
+    XCTAssertEqual(BackupFiles.toDelete(names, keep: 1, tag: "a1b2"), ["zero-backup-2026-11-10-a1b2.zbak"])
+  }
+
+  func testNamesADaysFileWithTheInstallsTag() {
+    XCTAssertEqual(BackupFiles.fileName(day: "2026-11-11", tag: "a1b2"), "zero-backup-2026-11-11-a1b2.zbak")
+    XCTAssertNil(BackupFiles.fileName(day: "../../x", tag: "a1b2"))
+    XCTAssertNil(BackupFiles.fileName(day: "2026-11-11", tag: "../x"))
+    XCTAssertNil(BackupFiles.fileName(day: "2026-11-11", tag: ""))
+  }
+
+  func testCountsEveryZeroBackupInTheFolderWhoeverWroteIt() {
+    for name in ["zero-backup-2026-11-11.zbak", "zero-backup-2026-11-11-a1b2.zbak", "zero-backup-2026-11-11-c3d4.zbak"] {
+      XCTAssertTrue(BackupFiles.isBackup(name), name)
+    }
+    for name in ["zero-backup-2026-11-11-a1b2.partial", "zero-backup-2026-11-11-a1b2 (1).zbak", "holiday.jpg"] {
+      XCTAssertFalse(BackupFiles.isBackup(name), name)
+    }
+  }
+
+  func testANewTagIsFourLowercaseHexCharactersAndTagsDiffer() {
+    let tags = (1...20).map { _ in BackupFiles.newTag() }
+    for tag in tags { XCTAssertTrue(BackupFiles.isTag(tag), tag) }
+    XCTAssertGreaterThan(Set(tags).count, 1)
   }
 }

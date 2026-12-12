@@ -57,12 +57,36 @@ describe('zero://quick filled in ("Add again" from the iPhone Home Screen quick 
     },
   );
 
-  it('trims the title, cuts it at 100 characters and drops a blank one', () => {
+  // manual-2026-12 F34: the copy is saved on the account the repeated entry was paid from.
+  it("carries the repeated entry's account, an id only", () => {
+    const params = (id: string) =>
+      resolve(`quick?amount=60&accountId=${encodeURIComponent(id)}`)?.routes[1]?.params as
+        {accountId?: string} | undefined; // QuickAddScreen params
+    expect(params('acc_bank')?.accountId).toBe('acc_bank');
+    expect(params('Xk3m9QpL2vB7nR4t')?.accountId).toBe('Xk3m9QpL2vB7nR4t');
+    for (const bad of ['', '../x', 'a b', 'x'.repeat(65)]) {
+      expect({bad, accountId: params(bad)?.accountId}).toEqual({bad, accountId: undefined});
+    }
+  });
+
+  it("trims the title, cuts it to the longest field's 50-character limit and drops a blank one", () => {
     const long = 'x'.repeat(150);
     const params = (t: string) =>
       resolve(`quick?title=${encodeURIComponent(t)}`)?.routes[1]?.params as {title?: string} | undefined; // QuickAddScreen params
-    expect(params(long)?.title).toHaveLength(100);
+    // Longer than the sheet's longest field (a money-in note) would fill in one Save refuses, with nothing said.
+    expect(params(long)?.title).toHaveLength(50);
     expect(params('  Metro  ')?.title).toBe('Metro');
     expect(params('   ')?.title).toBeUndefined();
+  });
+
+  // Phase 4 review: the link cut every title to an expense title's 25, so a money-in note (up to 50)
+  // came back shortened. The sheet cuts an expense title to its own 25 (useQuickAdd).
+  it('keeps a money-in note up to the 50 characters a note can be', () => {
+    const note = 'Salary for November, paid by bank';
+    const state = resolve(`quick?kind=income&categoryId=cat_pay&amount=20&title=${encodeURIComponent(note)}`);
+    expect((state?.routes[1]?.params as {title?: string} | undefined)?.title).toBe(note); // QuickAddScreen params
+    expect(
+      (resolve(`quick?kind=income&title=${'y'.repeat(80)}`)?.routes[1]?.params as {title?: string} | undefined)?.title,
+    ).toHaveLength(50); // QuickAddScreen params
   });
 });

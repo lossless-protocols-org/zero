@@ -16,7 +16,6 @@ i18n.on('languageChanged', language => {
     today: i18n.t('calendar.today'),
     tomorrow: i18n.t('calendar.tomorrow'),
     yesterday: i18n.t('calendar.yesterday'),
-    lastWeek: i18n.t('calendar.lastWeek'),
   });
 });
 

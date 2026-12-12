@@ -50,7 +50,7 @@
  */
 
 import type {ExportData} from '../export/validate';
-import {DEFAULTS, sanitizeString} from '../../../domain/sanitize';
+import {DEFAULTS, sanitizeLabel, sanitizeString} from '../../../domain/sanitize';
 import {epochFromIsoDate} from '../../../domain/isoEpoch';
 import {toMoneyUnits} from '../../../domain/money';
 import type {CategoryKind} from '../../../domain/types';
@@ -114,7 +114,7 @@ type PlannedRefund = Omit<FileRefund, 'account' | 'createdAt' | 'updatedAt'> &
 
 type PlannedExpense = Omit<
   FileRow<'expenses'>,
-  'description' | 'category' | 'account' | 'refunds' | 'recurring' | 'createdAt' | 'updatedAt'
+  'description' | 'category' | 'account' | 'refunds' | 'recurring' | 'settlement' | 'createdAt' | 'updatedAt'
 > &
   Timestamps & {
     description: string;
@@ -123,21 +123,29 @@ type PlannedExpense = Omit<
     refunds: PlannedRefund[];
     /** P9: the ref of the rule that made it, kept only when that rule is in the plan. */
     recurringRef: string | null;
+    /** D-M: a let-go settlement's handle, kept only when exactly one debt and one entry share it. */
+    settlementRef: string | null;
   };
 
-type PlannedIncome = Omit<FileRow<'incomes'>, 'category' | 'account' | 'recurring' | 'createdAt' | 'updatedAt'> &
+type PlannedIncome = Omit<
+  FileRow<'incomes'>,
+  'category' | 'account' | 'recurring' | 'settlement' | 'createdAt' | 'updatedAt'
+> &
   Timestamps & {
     categoryName: string;
     accountName: string;
     recurringRef: string | null;
+    settlementRef: string | null;
   };
 
 /** `type` is already a DebtType: the schema folds free-text types into the two. */
-type PlannedDebt = Omit<FileRow<'debts'>, 'debtor' | 'account' | 'createdAt' | 'updatedAt'> &
+type PlannedDebt = Omit<FileRow<'debts'>, 'debtor' | 'account' | 'settlement' | 'createdAt' | 'updatedAt'> &
   Timestamps & {
     debtorTitle: string;
     /** The account the money moved through; the default when the file names none (H1). */
     accountName: string;
+    /** D-M: as PlannedExpense's. */
+    settlementRef: string | null;
   };
 
 type PlannedTransfer = Omit<
@@ -258,7 +266,7 @@ export const buildImportPlan = (data: ExportData, now: number = Date.now()): Imp
       title: debtor.title,
       status: debtor.debtorStatus ?? true,
       icon: sanitizeString(debtor.icon, DEFAULTS.icon),
-      type: sanitizeString(debtor.type, AUTO_CREATED_DEBTOR_TYPE),
+      type: sanitizeLabel(debtor.type, AUTO_CREATED_DEBTOR_TYPE),
       color: sanitizeString(debtor.color, DEFAULTS.color),
       autoCreated: false,
     };
@@ -420,6 +428,24 @@ export const buildImportPlan = (data: ExportData, now: number = Date.now()): Imp
     }
   }
 
+  // D-M: a handle links a let-go settlement's debt row to its expense or money in only when
+  // exactly one debt and one entry carry it; otherwise the rows come in unlinked, never dropped.
+  const handleCounts = new Map<string, {debts: number; entries: number}>();
+  const countHandle = (handle: string | undefined, side: 'debts' | 'entries'): void => {
+    if (handle !== undefined) {
+      const counts = handleCounts.get(handle) ?? {debts: 0, entries: 0};
+      counts[side]++;
+      handleCounts.set(handle, counts);
+    }
+  };
+  data.debts.forEach(debt => countHandle(debt.settlement, 'debts'));
+  data.expenses.forEach(expense => countHandle(expense.settlement, 'entries'));
+  data.incomes.forEach(income => countHandle(income.settlement, 'entries'));
+  const settlementRefOf = (handle: string | undefined): string | null => {
+    const counts = handle === undefined ? undefined : handleCounts.get(handle);
+    return handle !== undefined && counts?.debts === 1 && counts.entries === 1 ? handle : null;
+  };
+
   let rejectedRefunds = 0;
   let refundCount = 0;
   const expenses: PlannedExpense[] = data.expenses.map(expense => {
@@ -452,6 +478,7 @@ export const buildImportPlan = (data: ExportData, now: number = Date.now()): Imp
       ...timestampsOf(expense, now),
       refunds,
       recurringRef: ruleRefOf(expense.recurring),
+      settlementRef: settlementRefOf(expense.settlement),
     };
   });
 
@@ -463,6 +490,7 @@ export const buildImportPlan = (data: ExportData, now: number = Date.now()): Imp
     accountName: accountNameFor(income.account),
     ...timestampsOf(income, now),
     recurringRef: ruleRefOf(income.recurring),
+    settlementRef: settlementRefOf(income.settlement),
   }));
 
   // Types were folded into the two the app knows by the schema, so no row can
@@ -476,6 +504,7 @@ export const buildImportPlan = (data: ExportData, now: number = Date.now()): Imp
     ...timestampsOf(debt, now),
     // Named none (every debt before v6): the restored default, stored on the row as at a write (H1).
     accountName: debt.account === undefined ? defaultAccount.name : ensureAccount(debt.account),
+    settlementRef: settlementRefOf(debt.settlement),
   }));
 
   let rejectedTransfers = 0;
@@ -599,7 +628,8 @@ export const buildImportPlan = (data: ExportData, now: number = Date.now()): Imp
     checkpoints,
     recurring: [...rulesByRef.values()],
     stats: {
-      categories: categories.length,
+      // Active only (owner ruling C4): archived ones are restored under Archived but not counted.
+      categories: categories.filter(c => c.status).length,
       debtors: debtors.length,
       currencies: currencies.length,
       expenses: expenses.length,

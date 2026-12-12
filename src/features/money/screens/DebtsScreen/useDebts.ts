@@ -4,24 +4,26 @@ import type {TFunction} from 'i18next';
 import {useAppDispatch, useAppSelector} from '../../../../store/hooks';
 import {selectUserId} from '../../../../store/slices/userIdSlice';
 import {fetchDebtors, selectDebtorData} from '../../../../store/slices/debtorDataSlice';
-import {fetchAllDebts, selectAllDebts} from '../../../../store/slices/debtDataSlice';
+import {fetchAllDebts} from '../../../../store/slices/debtDataSlice';
 import {getRules, type RuleData} from '../../../../data/services/recurringService';
 import type {AccountBalance} from '../../../../data/services/netWorthService';
 import type {WatchedTable} from '../../../../data/services/tableChanges';
-import {useFreshWhileFocused} from '../../../../ui/hooks/useFreshWhileFocused';
+import type {RowTag} from '../../../../ui/molecules/AccountListRow';
+import {isOverdue, nextMoveInto, ruleLineOf} from '../../../../ui/nextMove';
+import {useFreshWhileFocused, useToday} from '../../../../ui/hooks/useFreshWhileFocused';
 import {useNetWorth} from '../../../../ui/hooks/useNetWorth';
+import {usePersonStandings} from '../../../../ui/hooks/usePersonStandings';
 import {useProFeature} from '../../../../ui/hooks/useProFeature';
 import {useFormatAmount} from '../../../../ui/hooks/useFormatAmount';
-import {isListed} from '../../../../ui/molecules/AccountSections';
 import {headingOf} from '../../../../ui/accountWords';
 import {displayAccountName, displayDebtAccountName} from '../../../../i18n/displayNames';
 import {formatDisplayDate} from '../../../../platform/dateFormat';
 import {appendErrorLog} from '../../../../platform/errorLog';
-import {accountKindKey, cleanAccountKind, sideOfType} from '../../../../domain/accounts';
-import {isBorrowType} from '../../../../domain/debtType';
+import {accountKindKey, cleanAccountKind, isListed, sideOfType} from '../../../../domain/accounts';
 import {fromMoneyUnits, toMoneyUnits} from '../../../../domain/money';
 import {partsOf} from '../../../../domain/positions';
-import {toDayKey, todayIsoDay} from '../../../../domain/dates';
+import {groupByHeading} from '../../../../domain/headings';
+import {useLastChecks, type LastCheck} from '../../../../ui/hooks/useLastChecks';
 
 /** One row on Debts: an owed account (Pro) or a person. `balance` as the thesis signs it: above zero, owed to you. */
 export interface DebtsRow {
@@ -34,6 +36,12 @@ export interface DebtsRow {
   balance: number;
   /** The quiet line under the name (board a-debts). */
   subtitle: string;
+  /** A due date passed with nothing paid: an amber "Needs you" tag, not words in the line (D11). */
+  tag?: RowTag;
+  /** Whether the row needs which way it is owed when the heading holds both ways (P5-D1). */
+  directed: boolean;
+  /** Which way, said under the amount, set only under a heading that holds both ways (P5-D1). */
+  direction?: string;
   /** Pro: the account itself, for its swipe actions. */
   account?: AccountBalance;
   /** A person: how many rows stand with them. */
@@ -54,36 +62,30 @@ export interface DebtsHeading {
 const RULE_TABLES: readonly WatchedTable[] = ['recurring_rules', 'accounts'];
 const NO_RULES: readonly RuleData[] = [];
 
-/** The soonest active move into an account (a card bill, an EMI); undefined when none repeats. */
-const nextMoveInto = (rules: readonly RuleData[], accountId: string): RuleData | undefined =>
-  rules
-    .filter(rule => rule.target === 'transfer' && rule.toAccountId === accountId && rule.nextRun !== null)
-    .filter(rule => rule.status === 'active')
-    .sort((a, b) => ((a.nextRun ?? '') < (b.nextRun ?? '') ? -1 : 1))[0];
+/**
+ * Which way the money is owed, so the direction is not told by colour alone. Only under a heading
+ * that holds both ways: otherwise the heading's subtotal already says it ("you owe ₹1,500", P5-D1).
+ * A note under the amount, not words leading the line: "You owe · Bill ₹11,718 on 12 Jan" wrapped,
+ * and those cards stood taller than the rest (owner walk 2026-12-12).
+ */
+const directionOf = (balance: number, t: TFunction): string =>
+  balance > 0 ? t('debtsTab.noteOwesYou') : t('debtsTab.noteYouOwe');
 
-/** "Bill ₹11,718 on 12 Dec", "Bill was due 20 Nov · needs you", "EMI ₹12,832 on 4 Dec". */
-const ruleLineOf = (
-  rule: RuleData,
-  isCard: boolean,
-  today: string,
-  t: TFunction,
-  formatAmount: (amount: number) => string,
-): string => {
-  const next = rule.nextRun ?? today;
-  const date = formatDisplayDate(next, 'dayMonth');
-  if (next < today) {
-    return isCard ? t('debtsTab.billDue', {date}) : t('debtsTab.emiDue', {date});
+/**
+ * An owed account's line with no bill to tell: nothing owed, or when it was
+ * last checked (A7: an opening balance is not a check), '' while that is read.
+ */
+const quietLineOf = (balance: number, checked: LastCheck, t: TFunction): string => {
+  if (balance === 0) {
+    return t('debtsTab.nothingOwed');
   }
-  if (rule.amount === null) {
-    return isCard ? t('debtsTab.billVaries', {date}) : t('debtsTab.emiVaries', {date});
+  if (checked === undefined) {
+    return '';
   }
-  const amount = formatAmount(rule.amount);
-  return isCard ? t('debtsTab.bill', {amount, date}) : t('debtsTab.emi', {amount, date});
+  return checked === null
+    ? t('accounts.neverChecked')
+    : t('accounts.checkedOn', {date: formatDisplayDate(checked, 'dayMonth')});
 };
-
-/** The row's line, led by which way the money is owed, so the direction is not told by colour alone. */
-const withDirection = (balance: number, line: string, t: TFunction): string =>
-  balance > 0 ? t('debtsTab.rowOwesYou', {line}) : t('debtsTab.rowYouOwe', {line});
 
 /**
  * The Debts tab (boards a-debts, a-free-debts): every owed account (Pro)
@@ -100,9 +102,16 @@ export const useDebts = () => {
   const formatAmount = useFormatAmount();
   const userId = useAppSelector(selectUserId);
   const debtors = useAppSelector(selectDebtorData);
-  const allDebts = useAppSelector(selectAllDebts);
+  const standings = usePersonStandings();
   const pro = useProFeature('accounts');
   const {worth} = useNetWorth(pro);
+  const owedAccounts = useMemo(
+    () =>
+      pro && worth ? worth.accounts.filter(account => sideOfType(account.type) === 'owed' && isListed(account)) : [],
+    [pro, worth],
+  );
+  // A7: the day of the last check, as the account's own screen reads it; an opening balance is not one.
+  const lastCheckOf = useLastChecks(owedAccounts);
   const [rules, setRules] = useState<readonly RuleData[]>(NO_RULES);
   const request = useRef(0);
 
@@ -130,64 +139,49 @@ export const useDebts = () => {
     RULE_TABLES,
   );
 
-  const today = todayIsoDay();
+  // Moves at midnight and on a return on a new day, and the tab redraws with it (B10, F109b).
+  const today = useToday();
 
   const accountRows = useMemo((): Array<{heading: string; row: DebtsRow}> => {
-    if (!pro || !worth) {
-      return [];
-    }
-    return worth.accounts
-      .filter(account => sideOfType(account.type) === 'owed' && isListed(account))
-      .map(account => {
-        const rule = nextMoveInto(rules, account.accountId);
-        const subtitle = !account.active
-          ? t('accounts.closed')
-          : account.balance === 0
-            ? t('debtsTab.nothingOwed')
-            : withDirection(
-                account.balance,
-                rule
-                  ? ruleLineOf(rule, account.type === 'card', today, t, formatAmount)
-                  : account.anchorDate === null
-                    ? t('accounts.neverChecked')
-                    : t('accounts.checkedOn', {date: formatDisplayDate(account.anchorDate, 'dayMonth')}),
-                t,
-              );
-        return {
-          heading: headingOf(account, t),
-          row: {
-            key: `a:${account.accountId}`,
-            kind: 'account',
-            id: account.accountId,
-            name: displayAccountName(account.name, t),
-            icon: account.icon,
-            color: account.color,
-            balance: account.balance,
-            subtitle,
-            account,
-            entries: 0,
-          },
-        };
-      });
-  }, [pro, worth, rules, today, t, formatAmount]);
+    return owedAccounts.map(account => {
+      const rule = nextMoveInto(rules, account.accountId);
+      const directed = account.active && account.balance !== 0;
+      // D11: past due, the line says when; "needs you" is the row's amber tag. As on the account's own
+      // screen (nextMoveOverdue), a bill past due needs you whatever the card owes today.
+      const overdue = account.active && rule !== undefined && isOverdue(rule, today);
+      const subtitle = !account.active
+        ? t('accounts.closed')
+        : rule && (overdue || account.balance !== 0)
+          ? ruleLineOf(rule, account.type === 'card', today, t, formatAmount, 'tag')
+          : quietLineOf(account.balance, lastCheckOf(account), t);
+      return {
+        heading: headingOf(account, t),
+        row: {
+          key: `a:${account.accountId}`,
+          kind: 'account',
+          id: account.accountId,
+          name: displayAccountName(account.name, t),
+          icon: account.icon,
+          color: account.color,
+          balance: account.balance,
+          subtitle,
+          tag: overdue ? {label: t('debtsTab.needsYouTag'), tone: 'attention'} : undefined,
+          directed,
+          account,
+          entries: 0,
+        },
+      };
+    });
+  }, [owedAccounts, rules, today, t, formatAmount, lastCheckOf]);
 
   const personRows = useMemo((): Array<{heading: string; row: DebtsRow}> => {
-    // Above zero they owe you: lendings less borrowings (design §2.1 PersonBalance), in exact units.
-    const byPerson = new Map<string, {units: number; last: string; entries: number}>();
-    for (const debt of allDebts) {
-      const found = byPerson.get(debt.debtorId) ?? {units: 0, last: '', entries: 0};
-      const units = toMoneyUnits(debt.amount);
-      const day = toDayKey(debt.date);
-      byPerson.set(debt.debtorId, {
-        units: found.units + (isBorrowType(debt.type) ? -units : units),
-        last: day > found.last ? day : found.last,
-        entries: found.entries + 1,
-      });
-    }
+    // Above zero they owe you: lendings less borrowings (design §2.1 PersonBalance), in exact units,
+    // as they stand today: the same reading as Net worth's Owed (NEW-17).
     return debtors.map(debtor => {
       const id = String(debtor.id);
-      const stands = byPerson.get(id) ?? {units: 0, last: '', entries: 0};
+      const stands = standings.get(id) ?? {units: 0, last: '', entries: 0};
       const balance = fromMoneyUnits(stands.units);
+      const settled = stands.units === 0 || stands.last === '';
       return {
         heading: cleanAccountKind(displayDebtAccountName(debtor.type, t)) || t('debtsTab.noHeading'),
         row: {
@@ -198,38 +192,35 @@ export const useDebts = () => {
           icon: debtor.icon || 'user',
           color: debtor.color,
           balance,
-          subtitle:
-            stands.units === 0 || stands.last === ''
-              ? t('debtsTab.nothingBetween')
-              : withDirection(balance, t('debtsTab.lastEntry', {date: formatDisplayDate(stands.last, 'dayMonth')}), t),
+          subtitle: settled
+            ? t('debtsTab.nothingBetween')
+            : t('debtsTab.lastEntry', {date: formatDisplayDate(stands.last, 'dayMonth')}),
+          directed: !settled,
           entries: stands.entries,
         },
       };
     });
-  }, [debtors, allDebts, t]);
+  }, [debtors, standings, t]);
 
-  const headings = useMemo((): DebtsHeading[] => {
-    const byKey = new Map<string, DebtsHeading>();
-    for (const {heading, row} of [...accountRows, ...personRows]) {
-      const key = accountKindKey(heading);
-      const found = byKey.get(key) ?? {
-        key,
-        label: heading,
-        rows: [],
-        above: 0,
-        below: 0,
-        accountIds: [],
-        debtorIds: [],
-      };
-      const parts = partsOf([toMoneyUnits(row.balance)]);
-      found.rows.push(row);
-      found.above += parts.above;
-      found.below += parts.below;
-      (row.kind === 'account' ? found.accountIds : found.debtorIds).push(row.id);
-      byKey.set(key, found);
-    }
-    return [...byKey.values()];
-  }, [accountRows, personRows]);
+  const headings = useMemo(
+    (): DebtsHeading[] =>
+      // One heading per word whatever its case, the first spelling shown (M4).
+      groupByHeading([...accountRows, ...personRows], accountKindKey, ({heading}) => heading).map(group => {
+        const rows = group.items.map(({row}) => row);
+        const {above, below} = partsOf(rows.map(row => toMoneyUnits(row.balance)));
+        const bothWays = above !== 0 && below !== 0;
+        return {
+          key: group.key,
+          label: group.label,
+          rows: rows.map(row => (bothWays && row.directed ? {...row, direction: directionOf(row.balance, t)} : row)),
+          above,
+          below,
+          accountIds: rows.filter(row => row.kind === 'account').map(row => row.id),
+          debtorIds: rows.filter(row => row.kind === 'person').map(row => row.id),
+        };
+      }),
+    [accountRows, personRows, t],
+  );
 
   const above = headings.reduce((sum, heading) => sum + heading.above, 0);
   const below = headings.reduce((sum, heading) => sum + heading.below, 0);

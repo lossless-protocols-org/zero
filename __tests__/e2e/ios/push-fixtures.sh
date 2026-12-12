@@ -26,9 +26,11 @@ d['data']['recurring'].append({'ref': 's5', 'target': 'expense', 'title': 'QA Pa
     'amount': 100, 'cadence': 'monthly', 'interval': 1, 'startDate': start.isoformat(), 'endDate': None,
     'nextIndex': 0, 'remindDaysBefore': None, 'active': True, 'category': {'name': 'Other'}})
 json.dump(d, open('$TMP/qa-missed.json', 'w'), indent=1, ensure_ascii=False)")
-# Names sort a, b, c so the picker grid (by name) holds them in a known order:
-# first icon = small (restore-small.yaml), second = missed, third = year.
-rm -f "$DEST/qa-small.json" "$DEST/qa-missed.json" "$DEST/qa-year.json"
+# The restore flows pick a file by its name (the picker cell's label), so other files in
+# "On My iPhone" (the design-audit screenshot kit keeps aa-year-owner.json there, first by
+# name) do not move them.
+rm -f "$DEST/qa-small.json" "$DEST/qa-missed.json" "$DEST/qa-year.json" \
+  "$DEST/0-qa-a-small.json" "$DEST/0-qa-b-missed.json" "$DEST/0-qa-c-year.json"
 cp "$TMP/qa-small.json" "$DEST/qa-a-small.json"
 cp "$TMP/qa-missed.json" "$DEST/qa-b-missed.json"
 cp "$ROOT/references/qa/e2e/fixtures/year.json" "$DEST/qa-c-year.json"

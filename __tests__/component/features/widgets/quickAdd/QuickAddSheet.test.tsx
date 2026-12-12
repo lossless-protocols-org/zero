@@ -7,7 +7,7 @@
  */
 import React from 'react';
 import {act, fireEvent, screen} from '@testing-library/react-native';
-import {AccessibilityInfo} from 'react-native';
+import {AccessibilityInfo, StyleSheet, type StyleProp, type TextStyle} from 'react-native';
 import {Provider} from 'react-redux';
 import {store} from '../../../../../src/store/store';
 import {resetSession} from '../../../../../src/store/rootReducer';
@@ -92,4 +92,45 @@ it('before onboarding, only offers to open zero', async () => {
   await fireEvent.press(screen.getByRole('button', {name: 'quickAdd.openZero'}));
   await finishLeaving();
   expect(host.openFull).toHaveBeenCalledWith('expense');
+});
+
+/**
+ * Q1 (design audit 2026-12): the note was a raw TextInput with no font family,
+ * so it fell back to the system font. It is the app's field now (X9), in the app's font.
+ */
+it('Q1: the note field uses the app font, like every other field', async () => {
+  await open();
+  const note = screen.getByLabelText('quickAdd.whatFor');
+  const style = StyleSheet.flatten(note.props['style'] as StyleProp<TextStyle>) ?? {}; // a host style prop
+  expect(style.fontFamily).toBe('GoogleSansCode-Medium');
+});
+
+/** manual-2026-12 QADD-015 (F83, owner C24): Save turned off with nothing said for a long note. */
+it('says why Save is off when a money-in note is over 50 characters', async () => {
+  const host: QuickAddHost = {close: jest.fn(), openFull: jest.fn(), dimLeaving: jest.fn(), drawsScrim: true};
+  await renderWithTheme(
+    <Provider store={store}>
+      <QuickAddSheet kind="income" categoryId="" ready host={host} />
+    </Provider>,
+  );
+  await act(() => Promise.resolve()); // the categories load
+  await fireEvent.changeText(screen.getByPlaceholderText('quickAdd.note'), 'a'.repeat(51));
+  expect(screen.getByText('Note can be up to 50 characters.')).toBeTruthy();
+});
+
+/** manual-2026-12 F37 (B21): an amount of 0 or over the limit turned Save off with nothing said. */
+it('says why Save is off for an amount of 0 or over the limit, and nothing before one is typed', async () => {
+  const host: QuickAddHost = {close: jest.fn(), openFull: jest.fn(), dimLeaving: jest.fn(), drawsScrim: true};
+  await renderWithTheme(
+    <Provider store={store}>
+      <QuickAddSheet kind="income" categoryId="" ready host={host} />
+    </Provider>,
+  );
+  await act(() => Promise.resolve()); // the categories load
+  expect(screen.queryByText(/^Amount /)).toBeNull();
+  await fireEvent.changeText(screen.getByLabelText('quickAdd.amount'), '0');
+  expect(screen.getByText(/^Amount must be at least /)).toBeTruthy();
+  await fireEvent.changeText(screen.getByLabelText('quickAdd.amount'), '100000000001');
+  expect(screen.getByText(/^Amount cannot exceed /)).toBeTruthy();
+  expect(screen.getByRole('button', {name: 'quickAdd.save'})).toBeDisabled();
 });

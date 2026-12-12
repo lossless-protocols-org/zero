@@ -145,6 +145,7 @@ const sortByDate = <T extends {date: DateInput}>(items: T[], direction: 1 | -1):
     .sort((a, b) => compareDateKeys(a.key, b.key, direction))
     .map(({item}) => item);
 
+/** @internal test (its last app caller, the old Free person screen's tabs, went with D7) */
 export const sortByDateDesc = <T extends {date: DateInput}>(items: T[]): T[] => sortByDate(items, -1);
 
 /** @internal test */

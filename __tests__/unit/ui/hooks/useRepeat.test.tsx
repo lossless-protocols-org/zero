@@ -6,6 +6,7 @@
  */
 import {act, waitFor} from '@testing-library/react-native';
 import {Q} from '@nozbe/watermelondb';
+import {SheetManager} from 'react-native-actions-sheet';
 import {database} from '../../../../src/data/database/database';
 import {getRules} from '../../../../src/data/services/recurringService';
 import {saveRepeating, useRepeat} from '../../../../src/ui/hooks/useRepeat';
@@ -93,4 +94,33 @@ it('a save that fails part-way leaves nothing, so trying again makes one rule an
   batch.mockRestore();
   expect(await getRules(seed.userId)).toHaveLength(1);
   expect(await database.get('expenses').query().fetchCount()).toBe(1);
+});
+
+/**
+ * F18 (design audit 2026-12): the end day is a row's picker. With none set it
+ * opens the date picker from the next occurrence; with one set the picker
+ * opens on it and offers "No end date", which clears it.
+ */
+describe('pickEnd', () => {
+  afterEach(() => jest.restoreAllMocks());
+
+  it('sets an end from the picker, then the picker offers to clear it', async () => {
+    await act(async () => setEntitlement({state: 'lifetime'}));
+    const show = jest.spyOn(SheetManager, 'show').mockResolvedValue(undefined);
+    const {result} = await renderHookInApp(() => useRepeat('2026-11-22'));
+    await act(async () => result.current.setChoice('monthly'));
+
+    await act(async () => result.current.pickEnd());
+    const first = show.mock.calls[0]?.[1]?.payload;
+    expect(first?.onClear).toBeUndefined();
+    await act(async () => first?.onSelect?.(new Date('2027-03-01T00:00:00')));
+    expect(result.current.endDate).toBe('2027-03-01');
+
+    await act(async () => result.current.pickEnd());
+    const second = show.mock.calls[1]?.[1]?.payload;
+    expect(second?.selectedDate).toBe('2027-03-01T00:00:00');
+    expect(second?.clearLabel).toBe('transaction.noEndDate');
+    await act(async () => second?.onClear?.());
+    expect(result.current.endDate).toBeNull();
+  });
 });

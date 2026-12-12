@@ -6,12 +6,14 @@ import {useTranslation} from 'react-i18next';
 import {PrimaryText} from '../../../ui/atoms/PrimaryText';
 import {Amount} from '../../../ui/atoms/Amount';
 import {Icon} from '../../../ui/atoms/Icons';
+import {IconButton} from '../../../ui/atoms/IconButton';
 import type {ThemeColors} from '../../../ui/hooks/useThemeColors';
 import {useFormatAmount} from '../../../ui/hooks/useFormatAmount';
-import {hexToRgba} from '../../../ui/colorUtils';
 import {formatPercent} from '../../../platform/numberFormat';
 import {categoryShare, shareBase} from '../../../domain/categoryShare';
-import {gs} from '../../../ui/globalStyles';
+import {gs, SPACE} from '../../../ui/globalStyles';
+import {rowCardGap} from '../../../ui/molecules/Row';
+import {useLargeText} from '../../../ui/hooks/useLargeText';
 
 interface Label {
   /** Identity (the category id): selection and hiding match on it. */
@@ -62,6 +64,31 @@ export const PieChartLabels: React.FC<PieChartLabelsProps> = React.memo(
     );
 
     const isTappable = !!onCategoryPress;
+    // F78 (A-039, I-042): at large text the name takes a line of its own and wraps, where it was cut
+    // to "Shopp…" or "S." beside the figures, the eye and the chevron.
+    const largeText = useLargeText();
+    const nameLine = (slice: Label, own: boolean) => {
+      const name = (
+        <PrimaryText
+          token="meta"
+          color={colors.primaryText}
+          numberOfLines={own ? undefined : 1}
+          style={own ? gs.flexShrink : gs.flex1}>
+          {slice.label}
+        </PrimaryText>
+      );
+      return own ? (
+        <View style={[gs.rowCenter, gs.gap8]}>
+          <View style={[gs.size10, gs.roundedFull, {backgroundColor: slice.color}]} />
+          {name}
+        </View>
+      ) : (
+        <>
+          <View style={[gs.size10, gs.roundedFull, {backgroundColor: slice.color}]} />
+          {name}
+        </>
+      );
+    };
 
     return (
       <View style={gs.mt20}>
@@ -85,43 +112,45 @@ export const PieChartLabels: React.FC<PieChartLabelsProps> = React.memo(
           const overBudget = !!budget && slice.value > budget.amount;
           const content = (
             <View
+              testID={`category-card-${slice.key}`}
               style={[
                 gs.rounded12,
-                gs.mb6,
+                rowCardGap,
                 gs.px14,
-                gs.py10,
                 styles.row,
+                // Owner walk 2026-12-12: the eye's 48 box is the card's height (it was 70, 10 above and
+                // below the box). A budget line, or the stacked large-text layout, keeps room of its own.
+                largeText ? styles.roomAbove : undefined,
+                budget || largeText ? styles.roomBelow : undefined,
                 excluded ? styles.excluded : undefined,
                 // Mirrors the chart's selection so the two read as one control.
                 {backgroundColor: colors.secondaryAccent, borderColor: isActive ? slice.color : TRANSPARENT},
               ]}>
-              <View style={[gs.rowCenter, gs.gap8]}>
-                <View style={[gs.size10, gs.roundedFull, {backgroundColor: slice.color}]} />
-                <PrimaryText size={13} color={colors.primaryText} numberOfLines={1} style={gs.flex1}>
-                  {slice.label}
-                </PrimaryText>
-                <Amount size={13} weight="semibold" color={colors.primaryText}>
+              {largeText ? nameLine(slice, true) : null}
+              <View style={[gs.rowCenter, gs.gap8, largeText ? styles.figuresBelow : undefined]}>
+                {largeText ? null : nameLine(slice, false)}
+                <Amount token="meta" weight="semibold" color={colors.primaryText}>
                   {amountText}
                 </Amount>
+                {/* RP4: ink on a neutral pill (the colour on its own tint failed 4.5:1); the colour is the dot's. */}
                 <View
-                  style={[gs.px5, gs.py3, gs.rounded5, styles.pct, {backgroundColor: hexToRgba(slice.color, 0.125)}]}>
-                  <PrimaryText size={11} weight="semibold" variant="number" color={slice.color}>
+                  style={[gs.px5, gs.py3, gs.rounded5, styles.pct, {backgroundColor: colors.secondaryContainerColor}]}>
+                  <PrimaryText token="micro" weight="semibold" variant="number" color={colors.primaryText}>
                     {pctText}
                   </PrimaryText>
                 </View>
+                {/* RP3: the eye owns its 48 box; slop never reached past the row on Android. */}
                 {onToggleExclude && !below ? (
-                  <TouchableOpacity
+                  <IconButton
+                    icon={excluded ? 'eye-off' : 'eye'}
                     onPress={() => onToggleExclude(slice.key)}
-                    hitSlop={EYE_HIT_SLOP}
-                    accessibilityRole="button"
-                    accessibilityState={{selected: !excluded}}
+                    color={colors.secondaryText}
                     accessibilityLabel={
                       excluded
                         ? t('reports.showCategory', {name: slice.label})
                         : t('reports.hideCategory', {name: slice.label})
-                    }>
-                    <Icon name={excluded ? 'eye-off' : 'eye'} size={15} color={colors.secondaryText} />
-                  </TouchableOpacity>
+                    }
+                  />
                 ) : null}
                 {isTappable && <Icon name="chevron-right" size={14} color={colors.secondaryText} />}
               </View>
@@ -134,15 +163,15 @@ export const PieChartLabels: React.FC<PieChartLabelsProps> = React.memo(
                         gs.h4,
                         {
                           width: `${Math.max(0, Math.min(budgetRatio * 100, 100))}%`,
-                          backgroundColor: overBudget ? colors.accentOrange : slice.color,
+                          backgroundColor: overBudget ? colors.attention : slice.color,
                         },
                       ]}
                     />
                   </View>
                   <Amount
                     weight="medium"
-                    size={10}
-                    color={overBudget ? colors.accentOrange : colors.secondaryText}
+                    token="micro"
+                    color={overBudget ? colors.attention : colors.secondaryText}
                     style={gs.mt3}>
                     {t('reports.categoryBudgetLine', {
                       spent: amountText,
@@ -199,12 +228,13 @@ export const PieChartLabels: React.FC<PieChartLabelsProps> = React.memo(
   },
 );
 
-/** The eye is 15 dp: the shared 14 dp slop made it 43, one short of 44 (audit 2026-11-08 §9). */
-const EYE_HIT_SLOP = {top: 15, bottom: 15, left: 15, right: 15};
-
 const styles = StyleSheet.create({
-  row: {borderWidth: 1},
+  // Row's regular measure (52): the 48 eye box and the 1 border, and a 48 target without the eye.
+  row: {borderWidth: 1, minHeight: 52, justifyContent: 'center'},
+  roomAbove: {paddingTop: SPACE.sm},
+  roomBelow: {paddingBottom: SPACE.sm},
   // 0.65 keeps a hidden row's text at 4.5:1 (M31: 0.45 was 2.74).
   excluded: {opacity: 0.65},
   pct: {minWidth: 40, alignItems: 'center'},
+  figuresBelow: {justifyContent: 'flex-end', marginTop: 4},
 });

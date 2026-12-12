@@ -12,6 +12,7 @@ import {
   createCheckpoint,
   deleteCheckpoint,
   previewCheckpoint,
+  reviseCheckpoint,
   updateCheckpoint,
 } from '../../../../src/data/services/checkpointService';
 import {createAccount, updateAccount} from '../../../../src/data/services/accountService';
@@ -202,5 +203,32 @@ describe('what a count records', () => {
     await acceptCheckpoint(userId, {accountId: bank, balance: 4800, date: nov(12), note: ''});
     await updateAccount(bank, {openingDate: nov(12)});
     expect(await balanceOn(bank, 12)).toBe(4800);
+  });
+
+  // Phase 1 A1: a tapped check opens Check balance in edit mode; saving revises that same check
+  // (one write), its gap worked out again against the record, and nothing else on it changes.
+  it('revising a check moves its count and day, works its gap out again, and keeps its note and account', async () => {
+    const bank = await bankWith(5000, nov(1));
+    await spend(bank, 300, 4);
+    const count = await acceptCheckpoint(userId, {accountId: bank, balance: 4600, date: nov(6), note: 'statement'});
+    expect(count.gap).toBe(-100);
+    expect(await reviseCheckpoint(userId, count.id, {balance: 4750, date: nov(7)})).toEqual({gap: 50});
+    const after = await database.get<Checkpoint>('checkpoints').find(count.id);
+    expect([after.balance, after.date, after.gap, after.note, after.accountId]).toEqual([
+      4750,
+      nov(7),
+      50,
+      'statement',
+      bank,
+    ]);
+    expect(await listedGap(bank, count.id)).toBe(50);
+    expect(await database.get<Checkpoint>('checkpoints').query().fetchCount()).toBe(1);
+  });
+
+  it("refuses to revise another user's check", async () => {
+    const bank = await bankWith(5000, nov(1));
+    const count = await acceptCheckpoint(userId, {accountId: bank, balance: 4600, date: nov(6), note: ''});
+    const other = await services.createUser('Ravi', '');
+    expect(await rule(reviseCheckpoint(other, count.id, {balance: 1, date: nov(6)}))).toBe('notTheUsersAccount');
   });
 });

@@ -10,6 +10,7 @@ import {
   jsonBooleanValue,
   oneOf,
   optionalString,
+  reloadAllPreferences,
 } from '../../../src/platform/mmkvPreference';
 
 let n = 0;
@@ -72,5 +73,30 @@ describe('createMmkvPreference', () => {
     pref.set(null);
     expect(StorageService.contains(key)).toBe(false);
     expect(pref.get()).toBeNull();
+  });
+});
+
+// Review fix P4-7: a wipe reloads every preference. One listener that throws must not leave the
+// preferences after it on their old cached value (automatic backup still "on" after Delete all data).
+describe('reloadAllPreferences', () => {
+  it('reloads every preference when one listener throws, then reports the failure', () => {
+    const brokenKey = freshKey();
+    const laterKey = freshKey();
+    StorageService.setItemSync(brokenKey, 'a');
+    StorageService.setItemSync(laterKey, 'on');
+    const broken = createMmkvPreference(brokenKey, optionalString, null);
+    const later = createMmkvPreference(laterKey, oneOf(['on', 'off'] as const), 'off');
+    broken.subscribe(() => {
+      throw new Error('listener failed');
+    });
+    const heard = jest.fn();
+    later.subscribe(heard);
+    expect([broken.get(), later.get()]).toEqual(['a', 'on']);
+
+    StorageService.removeItemSync(brokenKey);
+    StorageService.removeItemSync(laterKey);
+    expect(() => reloadAllPreferences()).toThrow('listener failed');
+    expect(later.get()).toBe('off');
+    expect(heard).toHaveBeenCalledTimes(1);
   });
 });

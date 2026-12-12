@@ -6,11 +6,18 @@
 import {act, waitFor} from '@testing-library/react-native';
 import * as checkpoints from '../../../../../src/data/services/checkpointService';
 import {useReconcile} from '../../../../../src/features/accounts/hooks/useReconcile';
+import {getAccountCounts} from '../../../../../src/data/services/netWorthService';
+import {shiftIsoDay, todayIsoDay} from '../../../../../src/domain/dates';
+import {goBack} from '../../../../../src/platform/navigationUtils';
 import {seedAccounts} from '../../../../harness/accountsSeed';
 import {renderHookInApp} from '../../../../harness/render';
+import {answerNextDialog, dialogsSaid, resetDialogs} from '../../../../harness/mocks/dialogs';
 
 jest.mock('react-i18next', () => require('../../../../harness/mocks/reactI18next'));
 jest.mock('../../../../../src/platform/navigationUtils', () => ({goBack: jest.fn(), navigate: jest.fn()}));
+jest.mock('../../../../../src/ui/context/DialogContext', () =>
+  require('../../../../harness/mocks/dialogs').dialogContextMock(),
+);
 jest.mock('@react-navigation/native', () => ({
   ...jest.requireActual('@react-navigation/native'),
   ...require('../../../../harness/mocks/focusEffect'),
@@ -33,4 +40,90 @@ it('an answer for a number since cleared is dropped', async () => {
   await act(async () => result.current.setBalance(''));
   await act(async () => release({derived: 5000, gap: -4900}));
   expect(result.current.preview).toBeNull();
+});
+
+describe('A1: a check opened from its row is edited in place, or removed', () => {
+  beforeEach(() => resetDialogs());
+
+  it('prefills the check and saves over the same one, with its gap worked out again', async () => {
+    const seed = await seedAccounts(); // HDFC 5,000 from the start
+    const day = shiftIsoDay(todayIsoDay(), -1);
+    const {id} = await checkpoints.acceptCheckpoint(seed.userId, {
+      accountId: seed.bank,
+      balance: 5100,
+      date: day,
+      note: '',
+    });
+    const {result} = await renderHookInApp(() => useReconcile(seed.bank, id));
+    await waitFor(() => expect(result.current.balance).toBe('5100'));
+    expect(result.current.editing).toBe(true);
+    expect(result.current.day).toBe(day);
+    await act(async () => result.current.setBalance('5000'));
+    await waitFor(() => expect(result.current.isValid).toBe(true));
+    await act(async () => result.current.save());
+    const counts = await getAccountCounts(seed.userId, seed.bank);
+    expect(counts).toEqual([expect.objectContaining({id, date: day, balance: 5000, gap: 0})]);
+    expect(goBack).toHaveBeenCalled();
+  });
+
+  it('a card check is typed as owed and saved below zero, still one check', async () => {
+    const seed = await seedAccounts(); // Amex owing 1,500
+    const {id} = await checkpoints.acceptCheckpoint(seed.userId, {
+      accountId: seed.card,
+      balance: -1500,
+      date: todayIsoDay(),
+      note: '',
+    });
+    const {result} = await renderHookInApp(() => useReconcile(seed.card, id));
+    await waitFor(() => expect(result.current.balance).toBe('1500'));
+    await act(async () => result.current.setBalance('1600'));
+    await waitFor(() => expect(result.current.isValid).toBe(true));
+    await act(async () => result.current.save());
+    expect(await getAccountCounts(seed.userId, seed.card)).toEqual([
+      expect.objectContaining({id, balance: -1600, gap: -100}),
+    ]);
+  });
+
+  it('"Remove this check" asks first, as a danger, then removes it', async () => {
+    const seed = await seedAccounts();
+    const {id} = await checkpoints.acceptCheckpoint(seed.userId, {
+      accountId: seed.bank,
+      balance: 5100,
+      date: todayIsoDay(),
+      note: '',
+    });
+    const {result} = await renderHookInApp(() => useReconcile(seed.bank, id));
+    await waitFor(() => expect(result.current.editing).toBe(true));
+    answerNextDialog(false);
+    await act(async () => result.current.remove());
+    expect(await getAccountCounts(seed.userId, seed.bank)).toHaveLength(1);
+    await act(async () => result.current.remove());
+    expect(dialogsSaid()).toEqual([
+      'warning: accounts.removeCheckpointConfirm',
+      'warning: accounts.removeCheckpointConfirm',
+    ]);
+    expect(await getAccountCounts(seed.userId, seed.bank)).toEqual([]);
+  });
+});
+
+// F151: HDFC holds 5,000 from the start, checked again two days ago. A check on a day before that one
+// is not the starting count, and the later check still stands: the balance from then on is unchanged,
+// so the form must know that later day (the screen then does not promise "your balance becomes").
+it('says a later check still stands when a past day is checked', async () => {
+  const seed = await seedAccounts();
+  const later = shiftIsoDay(todayIsoDay(), -2);
+  const past = shiftIsoDay(todayIsoDay(), -5);
+  await checkpoints.acceptCheckpoint(seed.userId, {accountId: seed.bank, balance: 5000, date: later, note: ''});
+  const {result} = await renderHookInApp(() => useReconcile(seed.bank));
+  await waitFor(() => expect(result.current.account).not.toBeNull());
+  await act(async () => result.current.setPickerDate(`${past}T12:00:00`));
+  await act(async () => result.current.setBalance('4800'));
+  await waitFor(() => expect(result.current.preview).not.toBeNull());
+  expect(result.current.preview?.starting).toBeUndefined();
+  expect(result.current.laterCount).toBe(later);
+  // Checked today, nothing is later.
+  await act(async () => result.current.setPickerDate(`${todayIsoDay()}T12:00:00`));
+  await waitFor(() => expect(result.current.day).toBe(todayIsoDay()));
+  await waitFor(() => expect(result.current.preview).not.toBeNull());
+  expect(result.current.laterCount).toBeNull();
 });

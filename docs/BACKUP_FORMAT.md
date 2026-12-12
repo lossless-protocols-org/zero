@@ -72,16 +72,34 @@ found before the JSON is parsed.
 
 ## Files in the folder
 
-- A backup is named `zero-backup-YYYY-MM-DD.zbak`, after the phone's local day.
-  A later backup on the same day replaces that day's file. The folder keeps the
-  newest N days (7, 14 or 30, default 14), and zero deletes older files it wrote.
-  It never touches a file whose name does not match this pattern.
+- A backup is named `zero-backup-YYYY-MM-DD-TAG.zbak`, after the phone's local
+  day and this install's tag, e.g. `zero-backup-2026-12-08-a1b2.zbak`. The tag is
+  four lowercase hex characters, made at random on the first backup and kept by
+  the app (Android: its `zero_backup` preferences; iOS: a file in Application
+  Support), also when the folder or the passphrase is forgotten. The tag never
+  leaves the phone: Android keeps those preferences out of cloud backups and
+  device transfers (`data_extraction_rules.xml`), and iOS marks the file
+  excluded from iCloud and computer backups. So a new install, one whose data
+  was cleared, and a phone restored or moved from another phone's backup each
+  get a new tag. A tag that is stored but cannot be read, or a new one that
+  cannot be stored, fails the backup with a reason the app logs; a stored tag is
+  never replaced because it could not be read.
+- A later backup on the same day replaces that day's file of the same tag. The
+  folder keeps the newest N days of this install's files (7, 14 or 30, default
+  14), and zero deletes its older ones.
+- zero never deletes or overwrites a file without its own tag: another install's
+  backups in the same folder, the untagged `zero-backup-YYYY-MM-DD.zbak` files
+  written before the tag (owner ruling A5, 2026-12-08), and anything whose name
+  does not match the pattern. Untagged files do not count against the N days.
+- Restore lists every `.zbak` file, tagged or not, whoever wrote it, and the
+  folder's backup count on the Automatic backup screen counts them all too.
 - The replacement never leaves a half-written file under the final name.
-  - Android writes and syncs `zero-backup-YYYY-MM-DD.partial`, renames the day's
+  - Android writes and syncs `zero-backup-YYYY-MM-DD-TAG.partial`, renames the day's
     old file to `….replaced`, renames the partial to the final name, and only
     then deletes the old file. If the swap fails, the old file gets its name
     back. A write that finds a `.replaced` with no day file renames it back first.
     So the day's old file is never deleted before the new one has its name.
   - iOS writes through `NSFileCoordinator` with an atomic write.
 - Pruning runs only after a successful write, and removes anything an interrupted
-  write left (`.partial`, `.replaced`, and their " (1)" copies).
+  write of this install left (`.partial`, `.replaced` with its tag, and their
+  " (1)" copies).

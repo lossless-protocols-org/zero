@@ -5,7 +5,8 @@
  * read must report failure and write nothing. Export logic lives in
  * exportFiles.ts so it can be exercised without rendering the screen.
  *
- * Tickets: M2.
+ * Tickets: M2. BK4 (design audit 2026-12): on Android the success names the
+ * file it saved in Downloads; on iOS the share sheet chose the place, so none.
  */
 import {Platform, Share} from 'react-native';
 import RNFS from 'react-native-fs';
@@ -35,16 +36,20 @@ const sample: ExportDraft = {
 const makeDeps = (
   data: ExportDraft | null,
   permission = true,
-): ExportDeps & {calls: boolean[]; details: string[]; dialogs: number} => {
+): ExportDeps & {calls: boolean[]; details: string[]; savedAs: Array<string | undefined>; dialogs: number} => {
   const deps = {
     calls: [] as boolean[],
     details: [] as string[],
+    savedAs: [] as Array<string | undefined>,
     dialogs: 0,
     getAllData: async () => data,
-    handleExportResult: async (success: boolean, detail?: string) => {
+    handleExportResult: async (success: boolean, detail?: string, savedAs?: string) => {
       deps.calls.push(success);
       if (detail) {
         deps.details.push(detail);
+      }
+      if (success) {
+        deps.savedAs.push(savedAs);
       }
     },
     requestStoragePermission: async () => permission,
@@ -100,6 +105,20 @@ describe('exportCsv', () => {
       'utf8',
     );
     expect(deps.calls).toEqual([true]);
+  });
+
+  it('on Android the success names the file it saved in Downloads', async () => {
+    onAndroid();
+    const deps = makeDeps(sample);
+    await exportCsv(deps, FREE_FILE);
+    expect(deps.savedAs).toEqual([expect.stringMatching(/^zero_expenses_\d{14}\.csv$/)]);
+  });
+
+  it('on iOS the success names no file: the share sheet chose where it went', async () => {
+    onIos('sharedAction');
+    const deps = makeDeps(sample);
+    await exportCsv(deps, FREE_FILE);
+    expect(deps.savedAs).toEqual([undefined]);
   });
 
   it('a denied storage permission on Android shows the permission dialog, writes nothing and fails', async () => {

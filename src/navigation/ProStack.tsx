@@ -1,8 +1,6 @@
 import type React from 'react';
-import {AccountsScreen} from '../features/accounts/screens/AccountsScreen';
 import {AccountScreen} from '../features/accounts/screens/AccountScreen';
 import {AccountFormScreen} from '../features/accounts/screens/AccountFormScreen';
-import {GroupFormScreen} from '../features/accounts/screens/GroupFormScreen';
 import {TransferScreen} from '../features/accounts/screens/TransferScreen';
 import {ReconcileScreen} from '../features/accounts/screens/ReconcileScreen';
 import {NetWorthScreen} from '../features/accounts/screens/NetWorthScreen';
@@ -13,6 +11,7 @@ import {AutoBackupScreen} from '../features/backup/screens/AutoBackupScreen';
 import {BackupPassphraseScreen} from '../features/backup/screens/BackupPassphraseScreen';
 import {RangeReportScreen} from '../features/reports/pro/RangeReportScreen';
 import {TrendsScreen} from '../features/reports/pro/TrendsScreen';
+import {TrendsBody} from '../features/reports/pro/TrendsBody';
 
 /** A Pro screen: its route name (also listed in `proLinks.ts`) and its component. */
 export interface ProScreen {
@@ -33,10 +32,8 @@ export interface ProScreen {
  * inside a free feature is gated like a whole Pro feature.)
  */
 export const PRO_SCREENS: readonly ProScreen[] = [
-  {name: 'AccountsScreen', component: AccountsScreen},
   {name: 'AccountScreen', component: AccountScreen},
   {name: 'AccountFormScreen', component: AccountFormScreen},
-  {name: 'GroupFormScreen', component: GroupFormScreen},
   {name: 'TransferScreen', component: TransferScreen},
   {name: 'ReconcileScreen', component: ReconcileScreen},
   {name: 'NetWorthScreen', component: NetWorthScreen},
@@ -48,3 +45,9 @@ export const PRO_SCREENS: readonly ProScreen[] = [
   {name: 'RangeReportScreen', component: RangeReportScreen},
   {name: 'TrendsScreen', component: TrendsScreen},
 ];
+
+/**
+ * Trends' body, Reports' second tab (RP7, design audit 2026-12). A Pro module, so it is
+ * imported here (L8) and HomeStack hands it to the Reports tab only while Pro is applied.
+ */
+export const PRO_TRENDS_BODY = TrendsBody;

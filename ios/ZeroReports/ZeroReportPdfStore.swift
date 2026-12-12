@@ -36,7 +36,11 @@ public final class ZeroReportPdfStore: NSObject {
   private static func topViewController() -> UIViewController? {
     let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
     var top = scenes.flatMap(\.windows).first(where: \.isKeyWindow)?.rootViewController
-    while let presented = top?.presentedViewController { top = presented }
+    // I-452 (RNG-011): never a controller that is going away. The confirm sheet's Modal can still be
+    // dismissing when its promise settles (actions-sheet's 500 ms backstop on a slow simulator); a share
+    // sheet hung off it showed, but Preview and Save to Files then had nowhere to present and the app
+    // took no taps until relaunched.
+    while let presented = top?.presentedViewController, !presented.isBeingDismissed { top = presented }
     return top
   }
 

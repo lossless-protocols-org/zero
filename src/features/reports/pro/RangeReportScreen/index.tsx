@@ -2,12 +2,11 @@ import React, {useCallback, useState} from 'react';
 import {ScrollView, StyleSheet, View} from 'react-native';
 import {useTranslation} from 'react-i18next';
 import {PrimaryView} from '../../../../ui/atoms/PrimaryView';
-import {AppHeader} from '../../../../ui/atoms/AppHeader';
+import {AppBar} from '../../../../ui/molecules/AppBar';
+import {IconButton} from '../../../../ui/atoms/IconButton';
 import {PrimaryText} from '../../../../ui/atoms/PrimaryText';
-import {PrimaryButton} from '../../../../ui/atoms/PrimaryButton';
 import {Amount} from '../../../../ui/atoms/Amount';
 import {DatePicker} from '../../../../ui/atoms/DatePicker';
-import {ProSlot} from '../../../../ui/atoms/ProSlot';
 import {useThemeColors} from '../../../../ui/hooks/useThemeColors';
 import {useFormatAmount} from '../../../../ui/hooks/useFormatAmount';
 import {usePreference} from '../../../../ui/hooks/usePreference';
@@ -28,6 +27,13 @@ import {useSharePdf} from '../../hooks/useSharePdf';
 import {spendingReportDoc} from '../../reportDocs';
 import {usePeriodArticulation} from '../../../../ui/hooks/usePeriodArticulation';
 import {navigate} from '../../../../platform/navigationUtils';
+import {useLargeText} from '../../../../ui/hooks/useLargeText';
+import {useFormatSpend} from '../../../../ui/hooks/useFormatSpend';
+import {useAppSelector} from '../../../../store/hooks';
+import {selectCurrencyCode} from '../../../../store/slices/currencyDataSlice';
+import {amountPerDay} from '../../../../domain/money';
+import {getCurrencyDecimals} from '../../../../platform/currencyLocale';
+import {gapsAreNil} from '../../../../domain/positions';
 
 /** Past this many days the calendar would be taller than the rest of the screen: the figures and the donut carry it. */
 const HEATMAP_MAX_DAYS = 62;
@@ -43,6 +49,11 @@ export const RangeReportScreen = () => {
   const {t} = useTranslation();
   const colors = useThemeColors();
   const formatAmount = useFormatAmount();
+  // Refunds above spending read as money back, never "-₹50" (F60, C18).
+  const formatSpend = useFormatSpend();
+  const currencyCode = useAppSelector(selectCurrencyCode);
+  // F79 (A-040): side by side at large text, each date lost its year off the field's edge.
+  const largeText = useLargeText();
   const range = useRangeReport();
   // The range's whole sum: one read for every figure of the card, so its lines add up.
   const change = usePeriodArticulation(range.from, range.to);
@@ -99,10 +110,10 @@ export const RangeReportScreen = () => {
       accessible
       accessibilityLabel={t('common.fieldValue', {field, value})}
       style={[gs.flex1, gs.px12, gs.py10, gs.rounded8, {backgroundColor: colors.secondaryAccent}]}>
-      <PrimaryText size={11} color={colors.secondaryText} numberOfLines={1} adjustsFontSizeToFit>
+      <PrimaryText token="meta" color={colors.secondaryText} numberOfLines={1} adjustsFontSizeToFit>
         {field}
       </PrimaryText>
-      <Amount size={14} weight="semibold">
+      <Amount token="body" weight="semibold">
         {value}
       </Amount>
     </View>
@@ -110,13 +121,25 @@ export const RangeReportScreen = () => {
 
   return (
     <PrimaryView colors={colors}>
+      {/* PD1: share is the bar's one action, as on Reports and Trends, not a button at the page's foot. */}
+      <AppBar
+        variant="pushed"
+        title={t('reports.rangeTitle')}
+        onBack={goBack}
+        // No ProSlot (X24): a Pro screen, and Pro's capabilities are all or nothing (capsOf).
+        trailing={
+          <IconButton
+            icon="share-2"
+            onPress={() => logRejection(sharePdf())}
+            disabled={!range.ready}
+            busy={pdf.sharing}
+            accessibilityLabel={t('reports.sharePdf')}
+          />
+        }
+      />
       <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={gs.pb80}>
-        <View style={[gs.mb20, gs.mt20]}>
-          <AppHeader onPress={goBack} colors={colors} text={t('reports.rangeTitle')} />
-        </View>
-
-        <View style={[gs.row, gs.gap8]}>
-          <View style={gs.flex1}>
+        <View testID="range-dates" style={[largeText ? undefined : gs.row, gs.gap8]}>
+          <View style={largeText ? undefined : gs.flex1}>
             <DatePicker
               label={t('reports.rangeFrom')}
               createdAt={`${range.from}T09:00:00`}
@@ -127,7 +150,7 @@ export const RangeReportScreen = () => {
               flush
             />
           </View>
-          <View style={gs.flex1}>
+          <View style={largeText ? undefined : gs.flex1}>
             <DatePicker
               label={t('reports.rangeTo')}
               createdAt={`${range.to}T09:00:00`}
@@ -139,22 +162,27 @@ export const RangeReportScreen = () => {
             />
           </View>
         </View>
-        <PrimaryText size={11} color={colors.secondaryText} style={styles.days}>
+        <PrimaryText token="meta" color={colors.secondaryText} style={styles.days}>
           {t('reports.rangeDays', {count: range.days})}
         </PrimaryText>
 
         {range.failed ? (
-          <PrimaryText size={13} color={colors.accentRed} accessibilityLiveRegion="polite">
+          <PrimaryText token="meta" color={colors.error} accessibilityLiveRegion="polite">
             {t('trends.loadFailed')}
           </PrimaryText>
         ) : range.ready ? (
           <>
             <View style={[gs.row, gs.gap6]}>
-              {tile(t('reports.total'), formatAmount(range.totals.spent))}
-              {tile(t('reports.avgPerDay'), formatAmount(range.totals.spent / range.days))}
+              {tile(t('reports.total'), formatSpend(range.totals.spent).text)}
+              {tile(
+                t('reports.avgPerDay'),
+                // In money units, half up at the currency's decimals (F90): a float divide rounded 386.665 down.
+                formatSpend(amountPerDay(range.totals.spent, range.days, getCurrencyDecimals(currencyCode))).text,
+              )}
             </View>
 
-            {range.totals.received > 0 || range.totals.refunded > 0 || change !== null ? (
+            {/* F64 (A-024, I-047): only with money in or a gap to say; refunds have their own line below. */}
+            {(change?.received ?? range.totals.received) > 0 || (change !== null && !gapsAreNil(change)) ? (
               <View style={gs.mt10}>
                 <MoneyInStrip
                   colors={colors}
@@ -166,13 +194,13 @@ export const RangeReportScreen = () => {
               </View>
             ) : null}
             {range.totals.refunded > 0 ? (
-              <Amount weight="medium" size={12} color={colors.secondaryText} style={gs.mb10}>
+              <Amount weight="medium" token="meta" color={colors.secondaryText} style={gs.mb10}>
                 {t('reports.rangeBack', {amount: formatAmount(range.totals.refunded)})}
               </Amount>
             ) : null}
 
             {range.rows.length === 0 ? (
-              <PrimaryText size={13} color={colors.secondaryText} style={gs.mt20}>
+              <PrimaryText token="meta" color={colors.secondaryText} style={gs.mt20}>
                 {t('reports.rangeEmpty')}
               </PrimaryText>
             ) : (
@@ -189,23 +217,12 @@ export const RangeReportScreen = () => {
                   <CategoryDonut transactions={range.rows} categoryBudgets={NO_BUDGETS} onOpenCategory={openCategory} />
                 </View>
                 {range.days > HEATMAP_MAX_DAYS ? (
-                  <PrimaryText size={11} color={colors.secondaryText} style={[styles.days, gs.mb20]}>
+                  <PrimaryText token="meta" color={colors.secondaryText} style={[styles.days, gs.mb20]}>
                     {t('reports.rangeHeatmapTooLong')}
                   </PrimaryText>
                 ) : null}
               </>
             )}
-
-            <ProSlot feature="reports">
-              <PrimaryButton
-                onPress={() => logRejection(sharePdf())}
-                colors={colors}
-                buttonTitle={t('reports.sharePdf')}
-                variant="outline"
-                loading={pdf.sharing}
-                disabled={pdf.sharing}
-              />
-            </ProSlot>
           </>
         ) : null}
       </ScrollView>

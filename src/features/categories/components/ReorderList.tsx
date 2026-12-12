@@ -1,5 +1,5 @@
 import React, {memo, useCallback, useEffect, useMemo} from 'react';
-import {StyleSheet, View, type AccessibilityActionEvent} from 'react-native';
+import {StyleSheet, View, useWindowDimensions, type AccessibilityActionEvent} from 'react-native';
 import {GestureDetector, usePanGesture} from 'react-native-gesture-handler';
 import Animated, {
   useAnimatedStyle,
@@ -14,8 +14,10 @@ import {useTranslation} from 'react-i18next';
 import {PrimaryText} from '../../../ui/atoms/PrimaryText';
 import {Icon} from '../../../ui/atoms/Icons';
 import type {ThemeColors} from '../../../ui/hooks/useThemeColors';
-import {hexToRgba} from '../../../ui/colorUtils';
+import {RowTile} from '../../../ui/molecules/Row';
 import {gs} from '../../../ui/globalStyles';
+import {useLargeText} from '../../../ui/hooks/useLargeText';
+import {TYPE} from '../../../ui/typeScale';
 
 export interface ReorderItem {
   id: string;
@@ -33,18 +35,28 @@ interface ReorderListProps {
 
 /** A row's height and the gap under it: rows sit on a fixed grid, so a drag maps to a slot by division. */
 const ROW_HEIGHT = 60;
-const STEP = ROW_HEIGHT + 6;
+const GAP = 6;
+/** F78 (I-042): at large text a name gets this many lines; every row grows alike, so the grid holds. */
+const LARGE_LINES = 3;
+const ROW_PADDING = 16;
 const SPRING = {damping: 22, stiffness: 260, mass: 0.6} as const;
 
 /**
  * Drag to reorder (2.8, bug sheet #15). Own code on Reanimated and
- * gesture-handler, no package: each row sits at `slot × STEP`; the dragged
+ * gesture-handler, no package: each row sits at `slot × step`; the dragged
  * row follows the finger on the UI thread and the others spring into the slot
  * it vacates. The grip starts a drag after a short hold, so a scroll that
  * starts on it still scrolls. The order is saved on drop. Screen readers get
  * Move up / Move down on every row instead (the same save).
  */
 const ReorderListComponent: React.FC<ReorderListProps> = ({items, colors, onReorder}) => {
+  const {fontScale} = useWindowDimensions();
+  // F78 (I-042): a name was cut to "S." at the largest text. It is never shrunk: it wraps, and the
+  // rows (one height for all, the grid a drag divides by) grow to hold its lines.
+  const lines = useLargeText() ? LARGE_LINES : 1;
+  const rowHeight =
+    lines === 1 ? ROW_HEIGHT : Math.max(ROW_HEIGHT, Math.ceil(TYPE.body.lineHeight * fontScale * lines) + ROW_PADDING);
+  const step = rowHeight + GAP;
   const ids = useMemo(() => items.map(item => item.id), [items]);
   const order = useSharedValue<string[]>(ids);
   // A new list from the store (after a save, or a category added) is the truth.
@@ -75,12 +87,14 @@ const ReorderListComponent: React.FC<ReorderListProps> = ({items, colors, onReor
   );
 
   return (
-    <View style={{height: items.length * STEP}}>
+    <View style={{height: items.length * step}}>
       {items.map(item => (
         <ReorderRow
           key={item.id}
           item={item}
           count={items.length}
+          rowHeight={rowHeight}
+          lines={lines}
           order={order}
           colors={colors}
           onDrop={commit}
@@ -94,14 +108,19 @@ const ReorderListComponent: React.FC<ReorderListProps> = ({items, colors, onReor
 interface ReorderRowProps {
   item: ReorderItem;
   count: number;
+  /** Every row's height (one for all: the grid). */
+  rowHeight: number;
+  /** The lines a name may wrap over. */
+  lines: number;
   order: SharedValue<string[]>;
   colors: ThemeColors;
   onDrop: (orderedIds: string[]) => void;
   onMove: (id: string, by: -1 | 1) => void;
 }
 
-const ReorderRow: React.FC<ReorderRowProps> = memo(({item, count, order, colors, onDrop, onMove}) => {
+const ReorderRow: React.FC<ReorderRowProps> = memo(({item, count, rowHeight, lines, order, colors, onDrop, onMove}) => {
   const {t} = useTranslation();
+  const step = rowHeight + GAP;
   const {id} = item;
   const slot = useDerivedValue(() => order.value.indexOf(id));
   const dragging = useSharedValue(false);
@@ -112,15 +131,15 @@ const ReorderRow: React.FC<ReorderRowProps> = memo(({item, count, order, colors,
     activateAfterLongPress: 120,
     onActivate: () => {
       'worklet';
-      start.value = slot.value * STEP;
+      start.value = slot.value * step;
       top.value = start.value;
       dragging.value = true;
     },
     onUpdate: event => {
       'worklet';
-      const y = Math.min(Math.max(start.value + event.translationY, 0), (count - 1) * STEP);
+      const y = Math.min(Math.max(start.value + event.translationY, 0), (count - 1) * step);
       top.value = y;
-      const to = Math.round(y / STEP);
+      const to = Math.round(y / step);
       const from = order.value.indexOf(id);
       if (to !== from && from >= 0) {
         const next = [...order.value];
@@ -137,7 +156,7 @@ const ReorderRow: React.FC<ReorderRowProps> = memo(({item, count, order, colors,
   });
 
   const style = useAnimatedStyle(() => ({
-    top: dragging.value ? top.value : withSpring(slot.value * STEP, SPRING),
+    top: dragging.value ? top.value : withSpring(slot.value * step, SPRING),
     zIndex: dragging.value ? 2 : 1,
     transform: [{scale: withTiming(dragging.value ? 1.03 : 1, {duration: 120})}],
     shadowOpacity: withTiming(dragging.value ? 0.18 : 0, {duration: 120}),
@@ -157,7 +176,7 @@ const ReorderRow: React.FC<ReorderRowProps> = memo(({item, count, order, colors,
 
   return (
     <Animated.View
-      style={[gs.absolute, styles.row, style]}
+      style={[gs.absolute, styles.row, {height: rowHeight}, style]}
       accessible
       accessibilityLabel={item.label}
       accessibilityHint={t('categories.reorderHint')}
@@ -167,16 +186,9 @@ const ReorderRow: React.FC<ReorderRowProps> = memo(({item, count, order, colors,
       ]}
       onAccessibilityAction={onAction}>
       <View style={[gs.flex1, gs.rounded12, gs.rowCenter, styles.body, {backgroundColor: colors.containerColor}]}>
-        <View
-          style={[
-            gs.size36,
-            gs.rounded10,
-            gs.center,
-            {backgroundColor: hexToRgba(item.color || colors.primaryText, 0.094)},
-          ]}>
-          <Icon dynamicName={item.icon || 'shapes'} size={18} color={item.color || colors.primaryText} />
-        </View>
-        <PrimaryText weight="medium" size={14} style={[gs.ml12, gs.flex1]} numberOfLines={1}>
+        {/* C3: the Row's one tile (B1 §E), as on every category row. */}
+        <RowTile dynamicIcon={item.icon || 'shapes'} tint={item.color || colors.primaryText} />
+        <PrimaryText weight="medium" token="body" style={[gs.ml12, gs.flex1]} numberOfLines={lines}>
           {item.label}
         </PrimaryText>
         <GestureDetector gesture={pan}>
@@ -193,7 +205,6 @@ const styles = StyleSheet.create({
   row: {
     left: 0,
     right: 0,
-    height: ROW_HEIGHT,
     shadowColor: '#000',
     shadowRadius: 8,
     shadowOffset: {width: 0, height: 4},

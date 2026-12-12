@@ -95,6 +95,16 @@ export const V6_TABLES: readonly TableDefinition[] = [
 export const DEBTS_ACCOUNT_COLUMN = {name: 'account_id', type: 'string', isOptional: true, isIndexed: true} as const;
 
 /**
+ * The column v6 adds to debts for a let-go settlement (owner ruling D-M,
+ * NEW-1): the id of the expense (they owed you) or money in (you owed them)
+ * written in the same batch, or null for every other debt row. The two rows
+ * are one fact, so an edit or delete of either moves both
+ * (services/settlementPair.ts). Ids are unique across tables, so one column
+ * names either. Indexed: a delete of an expense or money in looks it up.
+ */
+export const DEBTS_FLOW_COLUMN = {name: 'flow_id', type: 'string', isOptional: true, isIndexed: true} as const;
+
+/**
  * The column v6 adds to accounts (approved model A2): the user's own
  * one-word label for the account, or null. A label only: no sum reads it
  * (domain/accounts). Whether it shows is Pro's to say, never the data layer's.

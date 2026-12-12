@@ -20,6 +20,8 @@ jest.mock('../../../../src/native/specs/NativePendingEntries', () => ({
 }));
 import type {Category} from '../../../../src/data/database/models/Category';
 import * as categories from '../../../../src/data/services/categoryService';
+import {createAccount, resolveDefaultAccount} from '../../../../src/data/services/accountService';
+import {clearErrorLog, getErrorLog} from '../../../../src/platform/errorLog';
 
 type Raw = Partial<Record<'id' | 'title' | 'amount' | 'category_id' | 'date' | 'note', unknown>>;
 const rows = (table: string): Promise<Raw[]> => database.get(table).query().unsafeFetchRaw();
@@ -160,4 +162,68 @@ it('an entry queued for a merged-away category is saved in the category it was m
     ['m2', 'Sweets', sweets],
   ]);
   expect(expenses.some(e => e.category_id === first)).toBe(false);
+});
+
+// manual-2026-12 F34 (iOS twin of A-301): Siri / Add again queued no account, so the copy landed on the default.
+describe("an Add again entry's account", () => {
+  const accountOf = async (id: string): Promise<unknown> =>
+    (await database.get('expenses').query().unsafeFetchRaw()).find(
+      (row: {id?: unknown; account_id?: unknown}) => row.id === id,
+    )?.account_id;
+
+  it('saves an Add again entry to the account of the entry it repeats', async () => {
+    const {food} = await seed();
+    const [user] = await services.getAllUsers();
+    const bank = await createAccount(String(user?.id), {
+      name: 'Bank A',
+      type: 'bank',
+      openingBalance: 0,
+      openingDate: null,
+      icon: '',
+      color: '',
+    });
+    mockQueue = JSON.stringify([
+      {
+        id: 'a1',
+        kind: 'expense',
+        amount: 60,
+        categoryId: food,
+        title: 'Milk',
+        date: '2026-11-06T09:15:00',
+        accountId: bank,
+      },
+    ]);
+    await applyPendingEntries();
+    expect(await accountOf('a1')).toBe(bank);
+    expect(mockRemove.mock.calls).toEqual([[['a1']]]);
+  });
+
+  it('saves on the default account when that account can no longer be paid from, so it never sits queued', async () => {
+    const {food} = await seed();
+    const [user] = await services.getAllUsers();
+    const {accountId: fallback} = await resolveDefaultAccount(String(user?.id));
+    mockQueue = JSON.stringify([
+      {
+        id: 'a2',
+        kind: 'expense',
+        amount: 60,
+        categoryId: food,
+        title: 'Milk',
+        date: '2026-11-06T09:15:00',
+        accountId: 'acc_gone',
+      },
+    ]);
+    clearErrorLog();
+    await applyPendingEntries();
+    expect(await accountOf('a2')).toBe(fallback);
+    expect(mockRemove.mock.calls).toEqual([[['a2']]]);
+    // Phase 4 review: the switch is never silent; Diagnostics shows it (no amount, no names).
+    expect(getErrorLog().filter(entry => /saved on the default account/.test(entry.message))).toHaveLength(1);
+  });
+
+  it('reads an entry with no account, or a well-formed one, and refuses any other account value', () => {
+    const entry = {id: 'x', kind: 'expense', amount: 1, categoryId: 'c', title: '', date: '2026-11-06T09:15:00'};
+    expect(parsePendingEntries(JSON.stringify([entry, {...entry, id: 'y', accountId: 'acc_bank'}]))).toHaveLength(2);
+    expect(parsePendingEntries(JSON.stringify([{...entry, accountId: 42}]))).toEqual([]);
+  });
 });

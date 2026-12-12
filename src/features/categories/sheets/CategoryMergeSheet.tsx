@@ -2,11 +2,11 @@ import React, {useCallback} from 'react';
 import {StyleSheet, TouchableOpacity, View} from 'react-native';
 import {useTranslation} from 'react-i18next';
 import {SheetManager, ScrollView as SheetScrollView, type SheetProps} from 'react-native-actions-sheet';
-import {CustomBottomSheet} from '../../../ui/atoms/CustomBottomSheet';
+import {CustomBottomSheet} from '../../../ui/molecules/CustomBottomSheet';
 import {Icon} from '../../../ui/atoms/Icons';
 import {PrimaryText} from '../../../ui/atoms/PrimaryText';
 import {useThemeColors} from '../../../ui/hooks/useThemeColors';
-import {hexToRgba} from '../../../ui/colorUtils';
+import {RowTile} from '../../../ui/molecules/Row';
 import {displayCategoryName} from '../../../i18n/displayNames';
 import {gs} from '../../../ui/globalStyles';
 
@@ -46,7 +46,7 @@ export const CategoryMergeSheet: React.FC<SheetProps<'category-merge-sheet'>> = 
       }}
       gestureEnabled>
       <View style={[gs.px16, gs.pt10]}>
-        <PrimaryText size={13} color={colors.secondaryText} style={gs.mb8}>
+        <PrimaryText token="meta" color={colors.secondaryText} style={gs.mb8}>
           {t('categories.mergeBody', {count: uses ?? 0, name: name ?? ''})}
         </PrimaryText>
       </View>
@@ -64,10 +64,10 @@ export const CategoryMergeSheet: React.FC<SheetProps<'category-merge-sheet'>> = 
             <Icon name="archive" size={18} color={colors.primaryText} />
           </View>
           <View style={gs.flex1}>
-            <PrimaryText size={14} weight="medium" numberOfLines={1}>
+            <PrimaryText token="body" weight="medium" numberOfLines={1}>
               {t('categories.mergeArchiveInstead')}
             </PrimaryText>
-            <PrimaryText size={12} color={colors.secondaryText}>
+            <PrimaryText token="meta" color={colors.secondaryText}>
               {t('categories.mergeArchiveNote')}
             </PrimaryText>
           </View>
@@ -86,10 +86,9 @@ export const CategoryMergeSheet: React.FC<SheetProps<'category-merge-sheet'>> = 
               accessibilityLabel={label}
               testID={`merge-into-${category.id}`}
               style={[gs.rowCenter, gs.gap12, styles.option]}>
-              <View style={[gs.size36, gs.rounded10, gs.center, {backgroundColor: hexToRgba(tint, 0.094)}]}>
-                <Icon dynamicName={category.icon || 'shapes'} size={18} color={tint} />
-              </View>
-              <PrimaryText size={14} weight="medium" numberOfLines={1} style={gs.flex1}>
+              {/* C3: the Row's one tile (B1 §E), as on every category row. */}
+              <RowTile dynamicIcon={category.icon || 'shapes'} tint={tint} />
+              <PrimaryText token="body" weight="medium" numberOfLines={1} style={gs.flex1}>
                 {label}
               </PrimaryText>
             </TouchableOpacity>

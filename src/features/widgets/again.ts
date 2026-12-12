@@ -16,13 +16,28 @@ export interface AgainSource {
   amount: number;
   categoryId: string;
   date: string;
+  /** The account it was paid from (schema v5); null or absent when unknown. */
+  accountId?: string | null;
 }
 
 export interface AgainEntry {
   title: string;
   amount: number;
   categoryId: string;
+  /**
+   * The account the repeated entry was paid from, so the copy lands on it too
+   * (manual-2026-12 F34); absent when the source named none.
+   */
+  accountId?: string;
 }
+
+/** The entry a source repeats: its words, amount, category and (when known) account. */
+const entryOf = (e: AgainSource): AgainEntry => ({
+  title: e.title.trim(),
+  amount: e.amount,
+  categoryId: e.categoryId,
+  ...(e.accountId ? {accountId: e.accountId} : {}),
+});
 
 /** At most this many "Add again" entries are offered. */
 const AGAIN_MAX = 3;
@@ -45,13 +60,15 @@ export const pickAgain = (
     if (!activeCategoryIds.has(e.categoryId) || !(e.amount > 0)) {
       continue;
     }
-    const entry = {title: e.title.trim(), amount: e.amount, categoryId: e.categoryId};
+    const entry = entryOf(e);
     const key = keyOf(entry);
     const group = groups.get(key);
     if (group) {
       group.uses += 1;
       if (e.date > group.last) {
         group.last = e.date;
+        // The latest use's account: where this entry is paid from now (its title stays as first typed).
+        group.entry = {...group.entry, ...(entry.accountId ? {accountId: entry.accountId} : {})};
       }
     } else {
       groups.set(key, {entry, uses: 1, last: e.date});
@@ -75,5 +92,5 @@ export const pickLast = (
       best = e;
     }
   }
-  return best ? {title: best.title.trim(), amount: best.amount, categoryId: best.categoryId} : null;
+  return best ? entryOf(best) : null;
 };

@@ -4,12 +4,14 @@
  * edited without being moved (law L6): its category goes back unchanged.
  * Real store, services and LokiJS database; the entitlement is set per test.
  */
-import {act, waitFor} from '@testing-library/react-native';
+import {act, fireEvent, screen, waitFor} from '@testing-library/react-native';
+import {undoOnNavigation, useUndo} from '../../../../../src/ui/context/UndoContext';
 import {store} from '../../../../../src/store/store';
 import {resetSession} from '../../../../../src/store/rootReducer';
 import {fetchUserData} from '../../../../../src/store/slices/userIdSlice';
 import {fetchCurrency} from '../../../../../src/store/slices/currencyDataSlice';
 import {fetchCategories} from '../../../../../src/store/slices/categoryDataSlice';
+import {defaultAccountId} from '../../../../../src/data/database/defaultAccount';
 import {defaultIncomeCategoryId} from '../../../../../src/data/database/defaultIncomeCategory';
 import {getIncomeById, getIncomesByMonth} from '../../../../../src/data/services/incomeService';
 import {useIncomeForm} from '../../../../../src/features/money/hooks/useIncomeForm';
@@ -19,7 +21,7 @@ import {seedIncomeCategory} from '../../../../harness/incomeCategories';
 import {resetEntitlement, setEntitlement} from '../../../../harness/mocks/entitlement';
 import {renderHookInApp} from '../../../../harness/render';
 import {periodFor} from '../../../../../src/domain/period';
-import {getRules} from '../../../../../src/data/services/recurringService';
+import {createRule, getRuleById, getRules, payOccurrence} from '../../../../../src/data/services/recurringService';
 import {database} from '../../../../../src/data/database/database';
 import * as dates from '../../../../../src/domain/dates';
 import {setStoredMonthStartDay} from '../../../../../src/pro/monthStart';
@@ -146,4 +148,95 @@ describe('with months starting on the 20th', () => {
     const {result} = await renderHookInApp(() => useIncomeForm(undefined, '2026-09'));
     expect(result.current.pickerDate).toBe('2026-09-20T09:00:00');
   });
+});
+
+/**
+ * R5, owner ruling D-N: one money in is a single entry, so Delete asks nothing; it waits behind
+ * the app's undo strip, named, and is written once the user moves on. Undo keeps it.
+ */
+describe('Delete', () => {
+  const seeded = async () => {
+    const id = await services.createIncome(userId, {
+      categoryId: primary,
+      amount: 1000,
+      date: '2026-11-05',
+      note: 'logo',
+    });
+    const editing = await getIncomeById(id);
+    if (!editing) {
+      throw new Error('the seeded income is missing');
+    }
+    const view = await renderHookInApp(() => ({form: useIncomeForm(editing), undo: useUndo()}));
+    return {id, ...view};
+  };
+
+  it('asks nothing, goes back, hides the entry and writes the delete when the user moves on', async () => {
+    const {id, result} = await seeded();
+    await act(() => result.current.form.remove());
+    expect(result.current.undo.showing).toBe(true);
+    expect(result.current.undo.hidden.has(id)).toBe(true);
+    expect(navigationUtils.goBack).toHaveBeenCalledTimes(1);
+    expect(await getIncomeById(id)).not.toBeNull();
+    await act(() => undoOnNavigation('money')); // goBack() lands
+    await act(() => undoOnNavigation('home')); // the next screen
+    await waitFor(async () => expect(await getIncomeById(id)).toBeNull());
+  });
+
+  it('Undo keeps the entry', async () => {
+    const {id, result} = await seeded();
+    await act(() => result.current.form.remove());
+    await fireEvent.press(screen.getByRole('button', {name: 'transaction.undoDeleting'}));
+    expect(result.current.undo.hidden.has(id)).toBe(false);
+    await act(() => undoOnNavigation('money'));
+    await act(() => undoOnNavigation('home'));
+    expect(await getIncomeById(id)).not.toBeNull();
+  });
+
+  // Ruling A11 (F138): the entry a Paid made takes the Paid back, but only once the delete is written.
+  it('deleting the entry a Paid made puts the occurrence back once written, and an Undo changes nothing', async () => {
+    const today = dates.todayIsoDay();
+    const ruleId = await createRule(
+      userId,
+      {
+        target: 'income',
+        title: 'Rent in',
+        categoryId: primary,
+        accountId: defaultAccountId(userId),
+        toAccountId: null,
+        amount: 500,
+        cadence: 'yearly',
+        interval: 1,
+        startDate: dates.shiftIsoDay(today, 20),
+        endDate: null,
+        remindDaysBefore: null,
+      },
+      today,
+    );
+    const paid = await payOccurrence(ruleId, 0, today, '10:00:00');
+    const editing = await getIncomeById(paid.entryId);
+    if (!editing) {
+      throw new Error('the paid income is missing');
+    }
+    const {result} = await renderHookInApp(() => ({form: useIncomeForm(editing), undo: useUndo()}));
+    await act(() => result.current.form.remove());
+    await fireEvent.press(screen.getByRole('button', {name: 'transaction.undoDeleting'}));
+    expect(await getRuleById(ruleId)).toMatchObject({nextIndex: 1});
+    await act(() => result.current.form.remove());
+    expect(await getRuleById(ruleId)).toMatchObject({nextIndex: 1}); // not yet written
+    await act(() => undoOnNavigation('money'));
+    await act(() => undoOnNavigation('home'));
+    await waitFor(async () => expect(await getIncomeById(paid.entryId)).toBeNull());
+    expect(await getRuleById(ruleId)).toMatchObject({nextIndex: 0, nextRun: dates.shiftIsoDay(today, 20)});
+  });
+});
+
+// Device pass 2026-12-06 (iOS free 25): Money in opens with the amount focused; closing the pad on the
+// untouched field showed "Amount must be at least 0.01." (the twin of Add spent's fix).
+it('closing the pad on an untouched amount shows no error; a typed amount that is too small still does', async () => {
+  const {result} = await renderHookInApp(() => useIncomeForm(undefined, '2026-11'));
+  await act(() => result.current.onAmountBlur());
+  expect(result.current.amountErrors).toEqual([]);
+  await act(() => result.current.setAmount('0'));
+  await act(() => result.current.onAmountBlur());
+  expect(result.current.amountErrors.length).toBeGreaterThan(0);
 });

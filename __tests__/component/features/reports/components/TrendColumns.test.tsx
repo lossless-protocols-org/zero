@@ -3,6 +3,8 @@
  * in, spent from the bottom and kept on top with a gap between; a month that
  * spent more than came in gets a cap; the month still running is paler; the
  * selected column is outlined and says so; a dashed line marks the usual.
+ * Phase 2 (B1 spec C): colours are asserted by role (attention, owed,
+ * positiveFill), no longer by hue name.
  */
 import React from 'react';
 import {fireEvent, screen} from '@testing-library/react-native';
@@ -35,7 +37,7 @@ it('spent stands at the bottom and kept on it, 2 apart, in the shares given', as
   expect(styleOf('trend-kept-a')).toMatchObject({
     height: 0.25 * TREND_CHART_HEIGHT - 2,
     marginBottom: 2,
-    backgroundColor: colors.accentGreen,
+    backgroundColor: colors.positiveFill,
   });
   expect(screen.queryByTestId('trend-over-a')).toBeNull();
   // Kept comes before spent in the column: it is drawn above it.
@@ -51,7 +53,7 @@ it('a month that spent more than came in has a red cap and no kept part', async 
   expect(styleOf('trend-over-b')).toMatchObject({
     height: 0.2 * TREND_CHART_HEIGHT - 2,
     marginBottom: 2,
-    backgroundColor: colors.accentRed,
+    backgroundColor: colors.owed,
   });
   expect(styleOf('trend-spent-b').height).toBe(0.6 * TREND_CHART_HEIGHT);
   expect(screen.queryByTestId('trend-kept-b')).toBeNull();

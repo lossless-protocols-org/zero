@@ -54,6 +54,9 @@ export const ICON_REGISTRY = {
   get plus(): LucideIcon {
     return require('lucide-react-native/icons/plus').default;
   },
+  get minus(): LucideIcon {
+    return require('lucide-react-native/icons/minus').default;
+  },
   get 'plus-circle'(): LucideIcon {
     return require('lucide-react-native/icons/circle-plus').default;
   },

@@ -16,19 +16,21 @@ import {LanguagePickerSheet} from '../features/settings/sheets/LanguagePickerShe
 import {BudgetSheet} from '../ui/sheets/BudgetSheet';
 import type {BudgetScopeList} from '../domain/budgetScopes';
 import {RowActionsSheet} from '../ui/sheets/RowActionsSheet';
+import {PdfShareSheet} from '../ui/sheets/PdfShareSheet';
 import {ListSortSheet} from '../features/spending/sheets/ListSortSheet';
 import {UpgradeSheet} from '../features/pro/sheets/UpgradeSheet';
 import {ProEndedSheet} from '../features/pro/sheets/ProEndedSheet';
 import {AccountPickerSheet} from '../ui/sheets/AccountPickerSheet';
-import {AddChoiceSheet, type AddChoice} from '../ui/sheets/AddChoiceSheet';
 import {EditHeadingsSheet} from '../features/money/sheets/EditHeadingsSheet';
 import type {EditableHeading} from '../features/money/hooks/useEditHeadings';
 import type {HeadingRows} from '../data/services/headingService';
 import type {AccountSummary} from '../data/services/accountService';
+import type {PickerGroup} from '../ui/accountPickerGroups';
 import type {RowExtraAction} from '../ui/hooks/useRowActions';
+import type {IconName} from '../ui/atoms/IconRegistry';
 import type {CategoryData} from '../domain/types';
 // Loaded at startup on purpose, and it must stay: see below.
-import '../ui/atoms/CustomBottomSheet';
+import '../ui/molecules/CustomBottomSheet';
 
 /**
  * Each sheet is registered as a function that names its component in its
@@ -71,9 +73,9 @@ registerSheet('category-merge-sheet', (props: SheetProps<'category-merge-sheet'>
 registerSheet('list-sort-sheet', (props: SheetProps<'list-sort-sheet'>) => <ListSortSheet {...props} />);
 registerSheet('upgrade-sheet', (props: SheetProps<'upgrade-sheet'>) => <UpgradeSheet {...props} />);
 registerSheet('pro-ended-sheet', (props: SheetProps<'pro-ended-sheet'>) => <ProEndedSheet {...props} />);
-registerSheet('add-choice-sheet', (props: SheetProps<'add-choice-sheet'>) => <AddChoiceSheet {...props} />);
 registerSheet('account-picker-sheet', (props: SheetProps<'account-picker-sheet'>) => <AccountPickerSheet {...props} />);
 registerSheet('edit-headings-sheet', (props: SheetProps<'edit-headings-sheet'>) => <EditHeadingsSheet {...props} />);
+registerSheet('pdf-share-sheet', (props: SheetProps<'pdf-share-sheet'>) => <PdfShareSheet {...props} />);
 
 declare module 'react-native-actions-sheet' {
   interface Sheets {
@@ -87,6 +89,10 @@ declare module 'react-native-actions-sheet' {
         onSelect?: (accountId: string) => void;
         /** Adds a first row, id '', for "no account" (the debt form). */
         noneLabel?: string;
+        /** CU3: the headings to list the accounts under (ui/accountPickerGroups); left out, one flat list. */
+        groups?: readonly PickerGroup[];
+        /** CU3: today's balance by account id, shown at each row's end. */
+        balances?: ReadonlyMap<string, number>;
       };
     }>;
     'icon-picker-sheet': SheetDefinition<{
@@ -107,6 +113,9 @@ declare module 'react-native-actions-sheet' {
         minDate?: Date;
         maxDate?: Date;
         onSelect?: (date: Date) => void;
+        /** An action under the wheel that removes the day ("No end date", F18); left out, none. */
+        clearLabel?: string;
+        onClear?: () => void;
       };
     }>;
     'currency-picker-sheet': SheetDefinition<{
@@ -176,11 +185,13 @@ declare module 'react-native-actions-sheet' {
         onNew?: () => void;
       };
     }>;
-    'add-choice-sheet': SheetDefinition<{
+    /** PD2: what a report PDF holds, before it is shared. Closes with true for Share. */
+    'pdf-share-sheet': SheetDefinition<{
       payload: {
-        title?: string;
-        choices?: readonly AddChoice[];
+        /** The entries the PDF names by title; 0 when it lists none. */
+        count: number;
       };
+      returnValue: boolean;
     }>;
     'row-actions-sheet': SheetDefinition<{
       payload: {
@@ -190,8 +201,11 @@ declare module 'react-native-actions-sheet' {
         onEdit?: () => void;
         onDelete?: () => void;
         extraActions?: readonly RowExtraAction[];
-        /** One line under the actions (Categories: what deleting does). */
-        note?: string;
+        /** The two actions' icons when they are not edit and delete (a coming-up row: Paid, Skip). */
+        editIcon?: IconName;
+        deleteIcon?: IconName;
+        /** The second action removes data, so it is drawn in `danger` (R6). False for Skip. Default true. */
+        deleteRemoves?: boolean;
       };
     }>;
     'category-merge-sheet': SheetDefinition<{

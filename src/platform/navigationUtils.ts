@@ -1,4 +1,4 @@
-import {NavigationContainerRef, CommonActions} from '@react-navigation/native';
+import {NavigationContainerRef, CommonActions, type NavigationAction} from '@react-navigation/native';
 import type {HomeStackParamList, OnboardingStackParamList} from '../navigation/types';
 
 type AllScreens = HomeStackParamList & OnboardingStackParamList;
@@ -45,3 +45,15 @@ export const goBack = (): boolean => {
   navigationRef.dispatch(CommonActions.goBack());
   return true;
 };
+
+/**
+ * Sends a navigation action as it is. A screen that held a leave back
+ * (usePreventRemove) lets that same leave through with it: the action carries
+ * the screens already asked, so it is not held twice (F143).
+ */
+export const dispatchNavigation = (action: NavigationAction): void => {
+  navigationRef?.dispatch(action);
+};
+
+/** The whole navigation state once the container is ready (App's onReady tells the undo host where the user is). */
+export const currentNavigationState = () => navigationRef?.getRootState();

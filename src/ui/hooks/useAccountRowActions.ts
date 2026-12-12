@@ -35,12 +35,26 @@ export const useAccountRowActions = () => {
             await showAlert({type: 'info', message: t('accounts.inUseClosed', {name})});
             return;
           }
-          if (await showDialog({type: 'warning', message: t('accounts.inUseCloseAsk', {name})})) {
+          if (
+            await showDialog({
+              type: 'warning',
+              tone: 'danger',
+              message: t('accounts.inUseCloseAsk', {name}),
+              okLabel: t('accounts.closeOk'),
+            })
+          ) {
             await setAccountArchived(account.accountId, true);
           }
           return;
         }
-        if (await showDialog({type: 'warning', message: t('accounts.deleteAsk', {name})})) {
+        if (
+          await showDialog({
+            type: 'warning',
+            tone: 'danger',
+            message: t('accounts.deleteAsk', {name}),
+            okLabel: t('accounts.deleteOk'),
+          })
+        ) {
           await deleteAccount(account.accountId);
         }
       } catch (error) {

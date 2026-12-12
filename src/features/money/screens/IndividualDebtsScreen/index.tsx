@@ -1,213 +1,96 @@
-import {RefreshControl, TouchableOpacity, View} from 'react-native';
-import {BORROW, LEND} from '../../../../domain/debtType';
-import type {DebtType} from '../../../../domain/types';
-import React, {useMemo, useState} from 'react';
+import React, {useCallback} from 'react';
+import {View} from 'react-native';
 import {useTranslation} from 'react-i18next';
-import {AppHeader} from '../../../../ui/atoms/AppHeader';
-import {goBack, navigate} from '../../../../platform/navigationUtils';
 import {useRoute} from '@react-navigation/native';
-import {Icon} from '../../../../ui/atoms/Icons';
+import {goBack, navigate} from '../../../../platform/navigationUtils';
+import {logRejection} from '../../../../platform/errorLog';
 import {AddFab} from '../../../../ui/atoms/AddFab';
-import {useIndividualDebts, IndividualDebtsScreenRouteProp} from './useIndividualDebts';
-import {useSwipeTutorial} from '../../../../ui/hooks/useSwipeTutorial';
-import {SwipeTutorialTooltip} from '../../../../ui/atoms/SwipeTutorialTooltip';
+import {IconButton} from '../../../../ui/atoms/IconButton';
 import {PrimaryView} from '../../../../ui/atoms/PrimaryView';
 import {PrimaryText} from '../../../../ui/atoms/PrimaryText';
-import {Amount} from '../../../../ui/atoms/Amount';
-import {DebtList} from '../../components/DebtList';
-import {useFormatAmount} from '../../../../ui/hooks/useFormatAmount';
-import {gs, hitSlop} from '../../../../ui/globalStyles';
-import {hexToRgba} from '../../../../ui/colorUtils';
 import {DataErrorBanner} from '../../../../ui/atoms/DataErrorBanner';
-import {logRejection} from '../../../../platform/errorLog';
+import {AppBar} from '../../../../ui/molecules/AppBar';
+import {AccountHead} from '../../../../ui/molecules/AccountHead';
+import {Pill} from '../../../../ui/atoms/Pill';
+import {AccountDetailList} from '../../../../ui/molecules/AccountDetailList';
+import {isSettlementEntry} from '../../../../ui/molecules/AccountEntryRow';
+import {useThemeColors} from '../../../../ui/hooks/useThemeColors';
+import {usePersonDetail} from '../../../../ui/hooks/usePersonDetail';
+import type {AccountEntry} from '../../../../data/services/netWorthService';
+import {useIndividualDebts, IndividualDebtsScreenRouteProp} from './useIndividualDebts';
+import {gs} from '../../../../ui/globalStyles';
 
+/** Thunk domains the person screen loads from. */
+const PERSON_DOMAINS = ['debt', 'debtor', 'individualDebtor'];
+
+/**
+ * A person, without Pro (design audit 2026-12, D7): the same screen as Pro's
+ * person (AccountScreen), from the same parts. The balance today with its
+ * word, Settle up (the person's main action), editing and deleting the
+ * person; the month so far and every row by day ("You lent ₹X", D6; no
+ * account is named, Free shows none). A row opens Free's debt form; a
+ * settlement is not edited, only deleted (D-M names a let-go one's pair).
+ * There is no Move: moving money through an account is Pro's.
+ */
 export const IndividualDebtsScreen = () => {
   const route = useRoute<IndividualDebtsScreenRouteProp>();
-  const {
-    colors,
-    refreshing,
-    debtorName,
-    debtorId,
-    debtorTotal,
-    onRefresh,
-    handleEditDebt,
-    handleDeleteDebt,
-    handleDeleteDebtor,
-    handleSettle,
-    handleUpdateDebtor,
-    sortedBorrowings,
-    sortedLendings,
-    totalBorrowings,
-    totalLendings,
-  } = useIndividualDebts(route);
   const {t} = useTranslation();
-  const formatAmount = useFormatAmount();
+  const colors = useThemeColors();
+  const {debtorName, debtorId, handleDeleteDebt, handleDeleteDebtor, handleSettle, handleUpdateDebtor} =
+    useIndividualDebts(route);
+  const {view, missing, canShowOlder, showOlder} = usePersonDetail(debtorId);
 
-  const [debtsType, setDebtsType] = useState<DebtType>(BORROW);
-  const currentDebts = debtsType === BORROW ? sortedBorrowings : sortedLendings;
-  const {shouldShowTutorial, tutorialRef, dismissTutorial} = useSwipeTutorial({
-    screen: 'debt',
-    itemCount: currentDebts.length,
-  });
-
-  const netColor = useMemo(() => {
-    if (debtorTotal > 0) return colors.accentOrange;
-    if (debtorTotal < 0) return colors.accentGreen;
-    return colors.primaryText;
-  }, [debtorTotal, colors]);
-
-  const netLabel = useMemo(() => {
-    if (debtorTotal > 0) return t('debts.youOwe');
-    if (debtorTotal < 0) return t('debts.owesYou');
-    return t('debts.settled');
-  }, [debtorTotal, t]);
-
-  const ListHeader = useMemo(
-    () => (
-      <View style={gs.mx16}>
-        <View style={[gs.row, gs.gap8, gs.mb10]}>
-          <View
-            style={[
-              gs.flex1,
-              gs.py10,
-              gs.px14,
-              gs.rounded12,
-              {backgroundColor: hexToRgba(colors.accentOrange, 0.078)},
-            ]}>
-            <PrimaryText size={11} color={colors.accentOrange} style={gs.mb5}>
-              {t('debts.borrowed')}
-            </PrimaryText>
-            <Amount size={18} weight="bold" color={colors.accentOrange}>
-              {formatAmount(totalBorrowings)}
-            </Amount>
-          </View>
-          <View
-            style={[gs.flex1, gs.py10, gs.px14, gs.rounded12, {backgroundColor: hexToRgba(colors.accentGreen, 0.078)}]}>
-            <PrimaryText size={11} color={colors.accentGreen} style={gs.mb5}>
-              {t('debts.lent')}
-            </PrimaryText>
-            <Amount size={18} weight="bold" color={colors.accentGreen}>
-              {formatAmount(totalLendings)}
-            </Amount>
-          </View>
-        </View>
-
-        <View style={[gs.rowBetweenCenter, gs.mb15]}>
-          <PrimaryText size={12} color={colors.secondaryText}>
-            {netLabel}{' '}
-            <Amount size={12} weight="bold" color={netColor}>
-              {formatAmount(Math.abs(debtorTotal))}
-            </Amount>
-          </PrimaryText>
-
-          <View style={[gs.row, gs.gap8]}>
-            <TouchableOpacity
-              onPress={() => logRejection(handleSettle())}
-              hitSlop={hitSlop}
-              accessibilityRole="button"
-              accessibilityLabel={t('debtsTab.settleUp')}>
-              <View style={[gs.size32, gs.roundedFull, gs.center, {backgroundColor: colors.secondaryAccent}]}>
-                <Icon name="check-circle" size={16} color={colors.accentBlue} />
-              </View>
-            </TouchableOpacity>
-            <TouchableOpacity
-              onPress={handleUpdateDebtor}
-              hitSlop={hitSlop}
-              accessibilityRole="button"
-              accessibilityLabel={t('common.edit')}>
-              <View style={[gs.size32, gs.roundedFull, gs.center, {backgroundColor: colors.secondaryAccent}]}>
-                <Icon name="pencil" size={16} color={colors.accentGreen} />
-              </View>
-            </TouchableOpacity>
-            <TouchableOpacity
-              onPress={handleDeleteDebtor}
-              hitSlop={hitSlop}
-              accessibilityRole="button"
-              accessibilityLabel={t('common.delete')}>
-              <View style={[gs.size32, gs.roundedFull, gs.center, {backgroundColor: colors.secondaryAccent}]}>
-                <Icon name="trash-2" size={16} color={colors.accentOrange} />
-              </View>
-            </TouchableOpacity>
-          </View>
-        </View>
-
-        <View style={[gs.row, gs.gap8, gs.mb15]}>
-          <TouchableOpacity
-            onPress={() => setDebtsType(BORROW)}
-            accessibilityRole="tab"
-            accessibilityState={{selected: debtsType === BORROW}}
-            activeOpacity={0.7}
-            style={[
-              gs.py8,
-              gs.minTouch,
-              gs.px14,
-              gs.rounded12,
-              {backgroundColor: debtsType === BORROW ? colors.primaryText : colors.secondaryAccent},
-            ]}>
-            <PrimaryText
-              size={13}
-              weight="semibold"
-              color={debtsType === BORROW ? colors.buttonText : colors.secondaryText}>
-              {t('debts.borrowed')}
-            </PrimaryText>
-          </TouchableOpacity>
-          <TouchableOpacity
-            onPress={() => setDebtsType(LEND)}
-            accessibilityRole="tab"
-            accessibilityState={{selected: debtsType === LEND}}
-            activeOpacity={0.7}
-            style={[
-              gs.py8,
-              gs.minTouch,
-              gs.px14,
-              gs.rounded12,
-              {backgroundColor: debtsType === LEND ? colors.primaryText : colors.secondaryAccent},
-            ]}>
-            <PrimaryText
-              size={13}
-              weight="semibold"
-              color={debtsType === LEND ? colors.buttonText : colors.secondaryText}>
-              {t('debts.lent')}
-            </PrimaryText>
-          </TouchableOpacity>
-        </View>
-      </View>
-    ),
-    [
-      colors,
-      formatAmount,
-      debtsType,
-      debtorTotal,
-      handleDeleteDebtor,
-      handleSettle,
-      handleUpdateDebtor,
-      netColor,
-      netLabel,
-      totalBorrowings,
-      totalLendings,
-      t,
-    ],
+  const openEntry = useCallback(
+    (entry: AccountEntry) => {
+      if (isSettlementEntry(entry)) {
+        logRejection(handleDeleteDebt(entry.id, true, entry.amount));
+        return;
+      }
+      navigate('UpdateDebtScreen', {debtId: entry.id});
+    },
+    [handleDeleteDebt],
+  );
+  const onDeleteOf = useCallback(
+    (entry: AccountEntry) => () => logRejection(handleDeleteDebt(entry.id, isSettlementEntry(entry), entry.amount)),
+    [handleDeleteDebt],
   );
 
   return (
-    <PrimaryView colors={colors} useBottomPadding={false} useSidePadding={false}>
-      <View style={[gs.px16, gs.mb15, gs.mt20]}>
-        <AppHeader onPress={goBack} colors={colors} text={debtorName ?? ''} />
-      </View>
-      <View style={gs.px16}>
-        <DataErrorBanner domains={['debt', 'debtor', 'individualDebtor']} />
-      </View>
-      {/* Pro: a card or loan tally can become a full card or loan. Nothing for a person, or without Pro. */}
-      {shouldShowTutorial && <SwipeTutorialTooltip onDismiss={dismissTutorial} />}
-      <DebtList
-        colors={colors}
-        handleEditDebt={handleEditDebt}
-        handleDeleteDebt={debtId => logRejection(handleDeleteDebt(debtId))}
-        individualDebts={currentDebts}
-        ListHeaderComponent={ListHeader}
-        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} />}
-        tutorialSwipeRef={tutorialRef}
-      />
+    <PrimaryView colors={colors} useBottomPadding={false}>
+      <AppBar variant="pushed" title={view?.name ?? debtorName} onBack={goBack} />
+      <DataErrorBanner domains={PERSON_DOMAINS} />
+      {missing ? (
+        <PrimaryText token="body" color={colors.secondaryText}>
+          {t('common.recordMissing')}
+        </PrimaryText>
+      ) : null}
+      {view ? (
+        <View style={gs.flex1}>
+          <AccountDetailList
+            view={view}
+            head={
+              <AccountHead view={view}>
+                {view.balance !== 0 ? (
+                  <Pill label={t('debtsTab.settleUp')} icon="check" onPress={handleSettle} tone="primary" />
+                ) : null}
+                <IconButton icon="pencil" accessibilityLabel={t('debtor.editTitle')} onPress={handleUpdateDebtor} />
+                <IconButton
+                  icon="trash-2"
+                  color={colors.danger}
+                  accessibilityLabel={t('debtor.deleteOk')}
+                  onPress={() => logRejection(handleDeleteDebtor())}
+                />
+              </AccountHead>
+            }
+            canShowOlder={canShowOlder}
+            showOlder={showOlder}
+            onOpen={openEntry}
+            onDeleteOf={onDeleteOf}
+            throughAccount={false}
+            roomBelow
+          />
+        </View>
+      ) : null}
       <AddFab
         kind="debt"
         onPress={() => navigate('AddDebtsScreen', {debtorId})}

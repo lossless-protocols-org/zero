@@ -4,6 +4,7 @@ import advancedFormat from 'dayjs/plugin/advancedFormat';
 import isSameOrAfter from 'dayjs/plugin/isSameOrAfter';
 import isSameOrBefore from 'dayjs/plugin/isSameOrBefore';
 import localeData from 'dayjs/plugin/localeData';
+import {uses24HourClock} from 'react-native-localize';
 import {getDeviceLocaleInfo, getFormatLocale} from './locale';
 import {appendErrorLog} from './errorLog';
 import {parseDate, type DateInput} from '../domain/dates';
@@ -52,13 +53,11 @@ const DAYJS_LOCALES: Record<string, () => void> = {
 
 // Cached locale data — recomputed by setDayjsLocale(), never per call.
 let MONTHS = dayjs.months();
-let MONTHS_SHORT = dayjs.monthsShort();
 let WEEKDAYS = dayjs.weekdays();
 let WEEKDAYS_SHORT = dayjs.weekdaysShort();
 
 const refreshLocaleData = () => {
   MONTHS = dayjs.months();
-  MONTHS_SHORT = dayjs.monthsShort();
   WEEKDAYS = dayjs.weekdays();
   WEEKDAYS_SHORT = dayjs.weekdaysShort();
 };
@@ -114,6 +113,10 @@ initDayjsLocale();
  */
 const DISPLAY_DATE_OPTIONS = {
   dayMonth: {day: 'numeric', month: 'short'},
+  /** A month's short name alone, "Nov" (a day tile's second line, CU7). */
+  monthShort: {month: 'short'},
+  /** A day header this year: "Sat, Oct 31" / "Sat 31 Oct" (H10). */
+  weekdayDayMonth: {weekday: 'short', day: 'numeric', month: 'short'},
   monthYear: {month: 'short', year: 'numeric'},
   monthYearLong: {month: 'long', year: 'numeric'},
   date: {day: 'numeric', month: 'short', year: 'numeric'},
@@ -123,8 +126,49 @@ const DISPLAY_DATE_OPTIONS = {
 
 type DisplayDateStyle = keyof typeof DISPLAY_DATE_OPTIONS;
 
-// One formatter per locale + shape: the day label runs once per list group.
+// One formatter per locale + shape (+ clock): the day label runs once per list group.
 const displayDateFormatters = new Map<string, Intl.DateTimeFormat>();
+
+/** The phone's 24-hour switch; a failed native read keeps the language's own clock. */
+const phoneUses24HourClock = (): boolean | null => {
+  try {
+    return uses24HourClock();
+  } catch (error) {
+    appendErrorLog(error, false);
+    return null;
+  }
+};
+
+/**
+ * The options for one shape. Every date is Gregorian, as months and their
+ * names are (F40: an ar-SA phone defaults to the Umm al-Qura calendar, th-TH
+ * to Buddhist years). A time follows the phone's 24-hour switch, not the
+ * language's default clock (F19).
+ */
+const optionsFor = (style: DisplayDateStyle, clock24: boolean | null): Intl.DateTimeFormatOptions => {
+  const base: Intl.DateTimeFormatOptions = {...DISPLAY_DATE_OPTIONS[style], calendar: 'gregory'};
+  return style === 'dateTime' && clock24 !== null ? {...base, hourCycle: clock24 ? 'h23' : 'h12'} : base;
+};
+
+/**
+ * A tag this engine's Intl rejects (a stale override, say), or an option it
+ * does not know (calendar, hourCycle), must not take every list down. The
+ * fallbacks drop those options: first in the user's locale, then in en-US.
+ * Logged once: the caller caches the result under its key.
+ */
+const makeFormatter = (locale: string, style: DisplayDateStyle, clock24: boolean | null): Intl.DateTimeFormat => {
+  try {
+    return new Intl.DateTimeFormat(locale, optionsFor(style, clock24));
+  } catch (error) {
+    appendErrorLog(error, false);
+  }
+  try {
+    return new Intl.DateTimeFormat(locale, DISPLAY_DATE_OPTIONS[style]);
+  } catch {
+    // The locale itself is rejected (already logged above).
+    return new Intl.DateTimeFormat('en-US', DISPLAY_DATE_OPTIONS[style]);
+  }
+};
 
 export const formatDisplayDate = (
   date: DateInput,
@@ -135,17 +179,12 @@ export const formatDisplayDate = (
   if (date === null || date === undefined || date === '') {
     return '';
   }
-  const key = `${locale}|${style}`;
+  // The switch is read per call: it can change while the app is in the background.
+  const clock24 = style === 'dateTime' ? phoneUses24HourClock() : null;
+  const key = `${locale}|${style}|${String(clock24)}`;
   let formatter = displayDateFormatters.get(key);
   if (!formatter) {
-    try {
-      formatter = new Intl.DateTimeFormat(locale, DISPLAY_DATE_OPTIONS[style]);
-    } catch (error) {
-      // A tag this engine's Intl rejects (a stale override, say) must not take
-      // every list down. Logged once: the fallback is cached under this key.
-      appendErrorLog(error, false);
-      formatter = new Intl.DateTimeFormat('en-US', DISPLAY_DATE_OPTIONS[style]);
-    }
+    formatter = makeFormatter(locale, style, clock24);
     displayDateFormatters.set(key, formatter);
   }
   // Through dayjs so a 'YYYY-MM-DD' key is that LOCAL day, not UTC midnight.
@@ -181,7 +220,15 @@ export const formatMonthLabel = (
 
 // Use cached locale data - no array recreation on each call
 export const getMonthNames = (): string[] => MONTHS;
-export const getMonthNamesShort = (): string[] => MONTHS_SHORT;
+
+/**
+ * The twelve short month names as the region writes them (C16: en-IN "Sept"),
+ * the same names the rows and the Date field use, so a month is never "Sep"
+ * on one screen and "Sept" on the next (F55). Formatters are cached per locale.
+ */
+const MONTH_INDEXES = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11] as const;
+export const getMonthNamesShort = (locale: string = getFormatLocale()): string[] =>
+  MONTH_INDEXES.map(index => formatDisplayDate(new Date(2000, index, 1), 'monthShort', locale));
 export const getWeekdayNames = (): string[] => WEEKDAYS;
 export const getWeekdayShortNames = (): string[] => WEEKDAYS_SHORT;
 
@@ -190,25 +237,29 @@ interface CalendarLabels {
   today: string;
   tomorrow: string;
   yesterday: string;
-  /** A dayjs format, e.g. "[Last] dddd". */
-  lastWeek: string;
 }
 
-let calendarLabels: CalendarLabels = {today: '', tomorrow: '', yesterday: '', lastWeek: 'dddd'};
+let calendarLabels: CalendarLabels = {today: '', tomorrow: '', yesterday: ''};
 
 export const setCalendarLabels = (labels: CalendarLabels): void => {
   calendarLabels = labels;
 };
 
+/**
+ * A day's label: Today, Tomorrow, Yesterday, a weekday for the week ahead, and
+ * otherwise the weekday, day and month in the locale's order, with the year
+ * only for another year (H10: no "Last Tuesday", no year inside the month).
+ */
 export const formatCalendar = (date: DateInput): string => {
   const parsed = parseDate(date);
+  // Bracketed: a literal for dayjs. The locale's own date (M32), not 'Do MMM YYYY'.
+  const dated = '[' + formatDisplayDate(parsed, parsed.year() === dayjs().year() ? 'weekdayDayMonth' : 'date') + ']';
   return parsed.calendar(null, {
     sameDay: '[' + calendarLabels.today + ']',
     nextDay: '[' + calendarLabels.tomorrow + ']',
     nextWeek: 'dddd',
     lastDay: '[' + calendarLabels.yesterday + ']',
-    lastWeek: calendarLabels.lastWeek,
-    // Bracketed: a literal for dayjs. The locale's own date (M32), not 'Do MMM YYYY'.
-    sameElse: '[' + formatDisplayDate(parsed, 'date') + ']',
+    lastWeek: dated,
+    sameElse: dated,
   });
 };

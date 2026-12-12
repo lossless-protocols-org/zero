@@ -1,4 +1,4 @@
-import {sanitizeString, isPoisonedValue, DEFAULTS} from '../../../src/domain/sanitize';
+import {sanitizeLabel, sanitizeString, isPoisonedValue, DEFAULTS} from '../../../src/domain/sanitize';
 
 describe('sanitizeString', () => {
   it('returns fallback for null', () => {
@@ -37,5 +37,15 @@ describe('isPoisonedValue', () => {
 
   it.each(['valid', '#000', 'Person'])('returns false for %p', val => {
     expect(isPoisonedValue(val)).toBe(false);
+  });
+});
+
+describe('sanitizeLabel', () => {
+  it("keeps '' as a real value and still replaces the damaged ones", () => {
+    expect(sanitizeLabel('', 'Other')).toBe('');
+    expect(sanitizeLabel('Friends', 'Other')).toBe('Friends');
+    for (const damaged of [null, undefined, 'null', 'undefined']) {
+      expect(sanitizeLabel(damaged, 'Other')).toBe('Other');
+    }
   });
 });

@@ -3,7 +3,7 @@ import {View} from 'react-native';
 import {useTranslation} from 'react-i18next';
 import {SheetManager, type SheetProps} from 'react-native-actions-sheet';
 import {logRejection} from '../../../platform/errorLog';
-import {CustomBottomSheet} from '../../../ui/atoms/CustomBottomSheet';
+import {CustomBottomSheet} from '../../../ui/molecules/CustomBottomSheet';
 import {PrimaryButton} from '../../../ui/atoms/PrimaryButton';
 import {PrimaryText} from '../../../ui/atoms/PrimaryText';
 import {gs} from '../../../ui/globalStyles';
@@ -39,12 +39,12 @@ export const ProEndedSheet: React.FC<SheetProps<'pro-ended-sheet'>> = ({sheetId}
       header={{title: t('pro.endedTitle'), showCloseButton: true, onClosePress: () => logRejection(close())}}
       gestureEnabled>
       <View style={[gs.px20, gs.pb10, gs.pt5, gs.gap12]}>
-        <PrimaryText size={14}>{t('pro.endedBody')}</PrimaryText>
+        <PrimaryText token="body">{t('pro.endedBody')}</PrimaryText>
         {monthStartDay !== DEFAULT_MONTH_START_DAY ? (
-          <PrimaryText size={14}>{t('pro.endedMonthStart', {day: monthStartDay})}</PrimaryText>
+          <PrimaryText token="body">{t('pro.endedMonthStart', {day: monthStartDay})}</PrimaryText>
         ) : null}
         {autoBackupWasOn ? (
-          <PrimaryText size={14}>
+          <PrimaryText token="body">
             {lastBackupAt > 0
               ? t('pro.endedAutoBackupLast', {when: formatDisplayDate(lastBackupAt, 'dateTime')})
               : t('pro.endedAutoBackup')}

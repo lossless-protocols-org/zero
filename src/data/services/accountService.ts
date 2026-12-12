@@ -13,13 +13,11 @@ import {
   accountNameKey,
   canBeDefault,
   canTakeExpense,
-  classOf,
   cleanAccountKind,
   cleanAccountName,
   isValidAccountKind,
   isValidAccountName,
   toAccountType,
-  type AccountClass,
   type AccountType,
 } from '../../domain/accounts';
 import {isCalendarDay} from '../../domain/dates';
@@ -93,8 +91,9 @@ export const isUsersActiveAccount = async (userId: string, accountId: string): P
 /**
  * An entry (expense, income, refund) named an account it may not use: not
  * the user's, or archived. The screens offer only active accounts, so this
- * is a stale screen or a bug, never a choice the user made.
- * @internal The forms show their usual "couldn't save"; tests check the class.
+ * is a stale screen or a bug, never a choice the user made. The forms show
+ * their usual "couldn't save"; quick add and the widget queue catch it and
+ * save on the default account instead (an account archived since, F34).
  */
 export class EntryAccountError extends Error {
   constructor() {
@@ -325,50 +324,6 @@ export const setDefaultAccount = async (accountId: string): Promise<void> => {
       .map(a =>
         a.prepareUpdate(changed => {
           changed.isDefault = changed.id === account.id;
-        }),
-      );
-    if (changes.length > 0) {
-      await database.batch(changes);
-    }
-  });
-};
-
-/**
- * Gives the accounts named one kind (the user's word for a group of them),
- * in one batch: a reader sees the group under its old word or its new one,
- * never split. Only `kind` is written (law L6), and only where it differs;
- * the stored type stays, so no sum moves.
- *
- * The caller names the accounts, not the old word: an account with no kind
- * of its own is grouped under the word its stored type stands for, and that
- * word is copy in the user's language, which this layer does not read. Only
- * the user's own accounts of `accountClass` are touched, archived ones
- * included (an unarchived account must not bring the old word back); any
- * other id is passed over. An empty or over-long word is refused.
- */
-export const renameAccountKind = async (
-  userId: string,
-  accountClass: AccountClass,
-  accountIds: readonly string[],
-  toLabel: string,
-): Promise<void> => {
-  const kind = cleanAccountKind(toLabel);
-  if (kind === '') {
-    throw new AccountRuleError('kindEmpty');
-  }
-  if (!isValidAccountKind(kind)) {
-    throw new AccountRuleError('kindTooLong');
-  }
-  const named = new Set(accountIds);
-  await database.write(async () => {
-    const changes = (await usersAccounts(userId))
-      .filter(
-        account =>
-          named.has(account.id) && classOf(toAccountType(account.type)) === accountClass && account.kind !== kind,
-      )
-      .map(account =>
-        account.prepareUpdate(changed => {
-          changed.kind = kind;
         }),
       );
     if (changes.length > 0) {

@@ -1,5 +1,4 @@
 import {useCallback, useEffect, useMemo, useReducer, useRef} from 'react';
-import {AppState} from 'react-native';
 import {useTranslation} from 'react-i18next';
 import {useAppDispatch, useAppSelector} from '../../store/hooks';
 import {
@@ -15,6 +14,7 @@ import {monthIndexOfKey, yearOfKey} from '../../domain/period';
 import {monthKeyNow} from '../../pro/monthStart';
 import {monthStartChanged} from '../../store/monthStartChanged';
 import {useMonthStartDay} from './useMonthStartDay';
+import {useToday} from './useFreshWhileFocused';
 
 /**
  * The selected month plus ‹ › stepping. Home and Reports share one selection
@@ -28,8 +28,8 @@ import {useMonthStartDay} from './useMonthStartDay';
  * until a full restart (B10).
  *
  * The selection itself follows today too: picked as "this month", it moves to
- * the new month when the app comes back to the foreground in one (Android
- * keeps the process alive for days); a month picked on purpose stays put
+ * the new month at midnight, or when the app comes back to the foreground in
+ * one (Android keeps the process alive for days); a month picked on purpose stays put
  * (audit 2026-11-08 §3.9). The Money tab's own month uses the same reducer.
  */
 export const useMonthNavigation = ({shared = true}: {shared?: boolean} = {}) => {
@@ -50,15 +50,13 @@ export const useMonthNavigation = ({shared = true}: {shared?: boolean} = {}) => 
     [dispatch, shared],
   );
 
-  // Every instance listens; the shared reducer ignores a second, identical move.
+  // A new day (midnight with the app open, or a return from the background on a new day) may be a
+  // new month: a selection that follows today moves with it (F109b). Every instance does it; the
+  // shared reducer ignores a second, identical move.
+  const today = useToday();
   useEffect(() => {
-    const subscription = AppState.addEventListener('change', state => {
-      if (state === 'active') {
-        (shared ? dispatch : dispatchOwn)(followToday());
-      }
-    });
-    return () => subscription.remove();
-  }, [dispatch, shared]);
+    (shared ? dispatch : dispatchOwn)(followToday());
+  }, [dispatch, shared, today]);
 
   // Month names follow the active language; i18n.language is the signal that
   // dayjs's locale (which getMonthNames reads) has changed.

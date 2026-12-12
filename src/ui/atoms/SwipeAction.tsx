@@ -52,6 +52,9 @@ export const SwipeAction = memo(
         accessibilityLabel={accessibilityLabel}
         // The row itself carries edit/delete as accessibility actions (M29);
         // these off-screen buttons would only add two silent stops per row.
+        // accessibilityElementsHidden hides only the children on iOS: the box
+        // itself must not be an element either (F101, I-028).
+        accessible={false}
         accessibilityElementsHidden
         importantForAccessibility="no-hide-descendants"
         style={[

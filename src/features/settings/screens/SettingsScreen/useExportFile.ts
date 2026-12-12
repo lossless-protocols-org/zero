@@ -1,3 +1,4 @@
+import {useCallback, useState} from 'react';
 import {useTranslation} from 'react-i18next';
 import {getAllData} from '../../../../data/services/getService';
 import {requestStoragePermission} from '../../../../platform/storagePermission';
@@ -23,8 +24,20 @@ export const useExportFile = (
     noUserMessage: t('settings.exportNoUser'),
     invalidRowMessage: detail => t('settings.exportInvalidRow', {detail}),
   };
+  // F29 / I-114 (iOS): a tap above the share sheet closed it and also landed on the row under it.
+  // `exporting` is true from the tap until the export settles; the screen takes no taps meanwhile.
+  const [exporting, setExporting] = useState(false);
+  const holding = useCallback(async (run: () => Promise<ExportOutcome>): Promise<ExportOutcome> => {
+    setExporting(true);
+    try {
+      return await run();
+    } finally {
+      setExporting(false);
+    }
+  }, []);
   return {
-    exportData: (): Promise<ExportOutcome> => exportJson(deps),
-    exportCsvFile: (): Promise<ExportOutcome> => exportCsv(deps, {accounts, incomeCategories}),
+    exporting,
+    exportData: (): Promise<ExportOutcome> => holding(() => exportJson(deps)),
+    exportCsvFile: (): Promise<ExportOutcome> => holding(() => exportCsv(deps, {accounts, incomeCategories})),
   };
 };

@@ -20,7 +20,8 @@
       "today": "Today",
       "addExpense": "Add expense",
       "addIncome": "Money in",
-      "summary": "November: ₹45,029 spent. Today: ₹120."
+      "summary": "November: ₹45,029 spent. Today: ₹120.",
+      "hiddenSummary": ""
     },
     "quick": [
       {
@@ -76,7 +77,8 @@
         "categoryId": "cat_food",
         "categoryName": "Food",
         "amount": 20,
-        "amountText": "₹20"
+        "amountText": "₹20",
+        "accountId": "acc_bank"
       }
     ],
     "last": {
@@ -84,7 +86,8 @@
       "categoryId": "cat_food",
       "categoryName": "Food",
       "amount": 20,
-      "amountText": "₹20"
+      "amountText": "₹20",
+      "accountId": null
     },
     "preview": {
       "spentMonth": "₹12,345",
@@ -110,7 +113,8 @@
       "today": "Today",
       "addExpense": "Add expense",
       "addIncome": "Money in",
-      "summary": "November: •••• spent. Today: ••••."
+      "summary": "November spending hidden",
+      "hiddenSummary": "%@ spending hidden"
     },
     "quick": [
       {
@@ -176,7 +180,8 @@
       "today": "Today",
       "addExpense": "Add expense",
       "addIncome": "Money in",
-      "summary": "November: ₹7,500 spent. Today: ₹120."
+      "summary": "November: ₹7,500 spent. Today: ₹120.",
+      "hiddenSummary": ""
     },
     "quick": [],
     "categories": [],
@@ -238,7 +243,8 @@
       "today": "Today",
       "addExpense": "Add expense",
       "addIncome": "Money in",
-      "summary": "November: ₹7,500 spent. Today: ₹120."
+      "summary": "November: ₹7,500 spent. Today: ₹120.",
+      "hiddenSummary": ""
     },
     "quick": [],
     "categories": [],
@@ -296,7 +302,8 @@
       "today": "",
       "addExpense": "",
       "addIncome": "",
-      "summary": ""
+      "summary": "",
+      "hiddenSummary": ""
     },
     "quick": [],
     "categories": [],
@@ -333,7 +340,8 @@
       "today": "Today",
       "addExpense": "Add expense",
       "addIncome": "Money in",
-      "summary": "7 Nov – 6 Dec: ₹45,029 spent. Today: ₹120."
+      "summary": "7 Nov – 6 Dec: ₹45,029 spent. Today: ₹120.",
+      "hiddenSummary": ""
     },
     "quick": [
       {
@@ -389,7 +397,8 @@
         "categoryId": "cat_food",
         "categoryName": "Food",
         "amount": 20,
-        "amountText": "₹20"
+        "amountText": "₹20",
+        "accountId": "acc_bank"
       }
     ],
     "last": {
@@ -397,7 +406,8 @@
       "categoryId": "cat_food",
       "categoryName": "Food",
       "amount": 20,
-      "amountText": "₹20"
+      "amountText": "₹20",
+      "accountId": null
     },
     "preview": {
       "spentMonth": "₹12,345",

@@ -16,15 +16,15 @@ env:
     clearState: true
 
 # Welcome → name → categories → currency
-- tapOn: 'Get Started'
-- tapOn: 'eg. Indranil'
+- tapOn: 'Get started'
+- tapOn: 'Your name'
 - inputText: 'Asha'
 - hideKeyboard # Continue sits under the keyboard
 - tapOn: 'Continue'
-- assertVisible: 'Select the ones you want to track'
+- assertVisible: 'Pick your categories' # P5-O1: the subtitle is gone
 - tapOn: 'Food'
 - tapOn: 'Continue'
-- assertVisible: 'Select the currency you use daily'
+- assertVisible: 'Choose your currency' # P5-O1: the subtitle is gone
 - tapOn: 'Search currency...'
 - inputText: 'Indian'
 - hideKeyboard
@@ -32,22 +32,22 @@ env:
 - tapOn: 'Continue'
 
 # Home: the first expense
-- assertVisible: 'Hey, Asha'
+- assertVisible: 'Add new transaction' # Home (D-E: titled with the month, no greeting)
 - tapOn: 'Add new transaction'
-- tapOn: 'eg. Biryani'
+- tapOn: 'e.g. Lunch'
 - inputText: 'Chai'
 - hideKeyboard
 - tapOn: '0' # the empty amount field (the "Amount" label above it would take the tap)
 - inputText: '20'
 - hideKeyboard
 - tapOn: 'Food'
-- tapOn: 'Add'
-- assertVisible: '1 transaction'
+- tapOn: 'Add ₹.*' # D-G: the pinned button names the amount
+- assertVisible: 'Spent, ₹20.*' # the month's summary counts the Chai (H4: no count line)
 - assertVisible: 'Chai'
 
 # Settings: export a backup (Android exports at once; the confirmation names where the file is)
-- tapOn: 'Settings'
+- tapOn: 'Open settings' # the gear's name (manual-2026-12 F41)
 - scrollUntilVisible:
     element: 'Export data'
 - tapOn: 'Export data'
-- assertVisible: 'Export complete.*'
+- assertVisible: 'Saved to Downloads as zero_v6_.*' # BK4: Android names the file it saved

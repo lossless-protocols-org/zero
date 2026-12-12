@@ -41,13 +41,16 @@ const isOperator = (c: string): c is AmountOperator => c === '+' || c === '−' 
  * Cleans what was typed into a calculator field: the decimal comma becomes a
  * dot, operator look-alikes become the four operators, anything else is
  * dropped. A sum never starts with an operator, two operators in a row keep
- * the last (a changed mind, not an error), each number keeps one point and at
- * most `maxDecimals` decimals, and a currency without decimals has no point.
+ * the last (a changed mind, not an error), and each number keeps one point.
+ * Decimals are kept as typed, even past the currency's (`_maxDecimals`, kept
+ * for the callers): "12.5" in yen is never "125" (F88, ruling A8), and a third
+ * decimal is never cut (F82, ruling C23). A single amount reaches the form as
+ * typed and the amount rules say why it cannot be saved; a sum's result is
+ * rounded to the currency by evaluateAmountExpression and shown.
  */
-export const normalizeAmountExpression = (text: string, maxDecimals: number): string => {
+export const normalizeAmountExpression = (text: string, _maxDecimals: number): string => {
   let out = '';
   let point = false;
-  let decimals = 0;
   for (const raw of text.replace(/,/g, '.')) {
     const op = ALIASES[raw];
     if (op) {
@@ -62,21 +65,14 @@ export const normalizeAmountExpression = (text: string, maxDecimals: number): st
       }
       out += op;
       point = false;
-      decimals = 0;
     } else if (raw === '.') {
-      if (maxDecimals === 0 || point) {
+      if (point) {
         continue;
       }
       const last = out[out.length - 1];
       out += last === undefined || isOperator(last) ? '0.' : '.';
       point = true;
     } else if (raw >= '0' && raw <= '9') {
-      if (point) {
-        if (decimals >= maxDecimals) {
-          continue;
-        }
-        decimals += 1;
-      }
       out += raw;
     }
   }
@@ -90,8 +86,16 @@ export const appendAmountOperator = (text: string, op: AmountOperator, maxDecima
 /** True when the text is a sum rather than a single amount. */
 export const isAmountSum = (text: string): boolean => [...text].some(isOperator);
 
-/** Above any currency's cap (validationSchema: at most 1e11 major units); a sum this large is not an amount. */
-const TOO_LARGE = 1e15;
+/** The ceiling on any one amount, in major units: money is added as integers of 10⁻⁴, so a sum stays exact. */
+const MAX_MAJOR_UNITS = 1e11;
+
+/**
+ * The largest amount a currency with `decimals` decimals may hold: 10^(9+decimals)
+ * major units, never more than 10^11. The amount rules (validationSchema
+ * getAmountLimits) and the calculator's "too large" both read it (F52).
+ */
+export const largestAmount = (decimals: number): number =>
+  Math.min(Math.pow(10, 9 + Math.max(decimals, 0)), MAX_MAJOR_UNITS);
 
 /**
  * Rounds half away from zero to `decimals` places without binary drift
@@ -160,11 +164,14 @@ export const evaluateAmountExpression = (text: string, decimals: number): Amount
     total = joins[i] === '+' ? total + (terms[i + 1] ?? 0) : total - (terms[i + 1] ?? 0);
   }
 
-  // A product of long numbers can overflow to Infinity; nothing past TOO_LARGE is an amount.
-  if (!Number.isFinite(total) || Math.abs(total) >= TOO_LARGE) {
+  // A product of long numbers can overflow to Infinity; nothing past the currency's largest amount is one (F52).
+  if (!Number.isFinite(total)) {
     return {kind: 'error', reason: 'tooLarge'};
   }
   const value = roundTo(total, decimals);
+  if (value > largestAmount(decimals)) {
+    return {kind: 'error', reason: 'tooLarge'};
+  }
   if (value < 0) {
     return {kind: 'error', reason: 'negative'};
   }

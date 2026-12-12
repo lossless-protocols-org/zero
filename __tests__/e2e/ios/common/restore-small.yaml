@@ -7,17 +7,17 @@ appId: com.anotherwhy.zero
 ---
 - launchApp:
     clearState: true
-- tapOn: 'Get Started'
-- tapOn: 'I have a backup'
-- tapOn: 'Upload your file.*'
+- tapOn: 'I have a backup' # O1: Welcome is the first screen
+- tapOn: 'Choose your backup file.*'
 - tapOn: 'Browse'
 - tapOn: 'Browse' # a second tap pops the picker back to Locations
 - tapOn: 'On My iPhone'
 - waitForAnimationToEnd
-- tapOn:
-    point: '71,260' # the first file's icon; tapping its name does not pick it
+- tapOn: # the file's cell, by name (2026-12: a position tap broke when another file sorted first)
+    text: 'qa-a-small\.json, json.*'
+    point: '50%,25%' # its icon; tapping the name under it does not pick it
 - extendedWaitUntil:
-    visible: '.*Sync complete'
+    visible: '.*Restored'
     timeout: 30000
 - assertVisible: 'Repeating entries'
 - scrollUntilVisible:
@@ -27,7 +27,7 @@ appId: com.anotherwhy.zero
 - tapOn: 'Continue'
 - waitForAnimationToEnd
 - extendedWaitUntil:
-    visible: 'Hey, Tess'
+    visible: 'Spent, .*' # Home's summary (D-E: no greeting)
     timeout: 30000
 - tapOn:
     text: 'Got it'

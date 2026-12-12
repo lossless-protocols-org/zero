@@ -6,7 +6,9 @@
  * database, the app's own English.
  */
 import React from 'react';
+import {StyleSheet} from 'react-native';
 import {act, fireEvent, screen} from '@testing-library/react-native';
+import {SheetManager} from 'react-native-actions-sheet';
 import en from '../../../../../src/i18n/locales/en.json';
 import {database} from '../../../../../src/data/database/database';
 import {SettleScreen} from '../../../../../src/features/money/screens/SettleScreen';
@@ -68,9 +70,14 @@ describe('with Pro', () => {
   it('paid me back: into the default account, all that stands, a move', async () => {
     await show();
     expect(screen.getByText('Owes you ₹1,000')).toBeTruthy();
-    expect(screen.getByLabelText('Into, Cash')).toBeTruthy();
+    // F128: the Into field says the account with its balance, as Move money's ends do.
+    expect(screen.getByLabelText('Into, Cash · ₹0')).toBeTruthy();
     expect(screen.getByText('After this: Anindita ₹0 · Cash ₹1,000. A move: net worth does not change.')).toBeTruthy();
-    expect(screen.getByText(/^“I let it go” asks for a category in place of an account\./)).toBeTruthy();
+    // SE2: while paying back, a pointer to the other way, for when no money changed hands.
+    expect(screen.getByText('Or pick “I let it go” if no money changed hands.')).toBeTruthy();
+    // P5-S1: no let-go note under "Paid back" (it showed whatever the way); the after line is meta 13.
+    expect(screen.queryByText(/asks for a category/)).toBeNull();
+    expect(StyleSheet.flatten(screen.getByText(/^After this: /).props['style']).fontSize).toBe(13);
     await fireEvent.press(screen.getByRole('button', {name: 'Settle'}));
     await settle();
     expect(await rows('debts')).toContainEqual(
@@ -81,9 +88,14 @@ describe('with Pro', () => {
 
   it('I let it go: part of it, as Spent under a category, through the default account', async () => {
     await show();
-    await fireEvent.press(screen.getByRole('button', {name: 'I let it go'}));
+    await fireEvent.press(screen.getByRole('radio', {name: 'I let it go'}));
+    // SE2: letting go, "After this" already says what it does; no second line says it again, and no pointer.
+    expect(screen.queryByText(/asks for a category/)).toBeNull();
+    expect(screen.queryByText(/if no money changed hands/)).toBeNull();
     await fireEvent.changeText(screen.getByLabelText('transaction.amountLabel'), '400');
     await settle();
+    // SE1: no category is chosen for the user; it is picked (it used to be the first one, silently).
+    await fireEvent.press(screen.getByRole('radio', {name: 'Snacks'}));
     expect(screen.queryByLabelText(/^Into, /)).toBeNull();
     expect(
       screen.getByText('After this: Anindita owes you ₹600. ₹400 is Spent, and net worth falls by it.'),
@@ -96,6 +108,57 @@ describe('with Pro', () => {
     expect(await rows('debts')).toContainEqual(
       expect.objectContaining({debtor_id: anindita, account_id: seed.cash, amount: 400, type: 'Borrow'}),
     );
+  });
+
+  it('let go with no category: the chips are open, Settle is disabled and says why, and nothing is written', async () => {
+    await show();
+    await fireEvent.press(screen.getByRole('radio', {name: 'I let it go'}));
+    await settle();
+    // SE1: the category chips open on let go, with none chosen.
+    expect(screen.getByRole('radio', {name: 'Snacks'}).props['accessibilityState']).toEqual({checked: false});
+    // SE3: the row that opens them is hidden while they are open.
+    expect(screen.queryByLabelText(/^Category, /)).toBeNull();
+    expect(screen.getByText('Pick a category')).toBeTruthy();
+    expect(screen.getByRole('button', {name: 'Settle'})).toBeDisabled();
+    await fireEvent.press(screen.getByRole('button', {name: 'Settle'}));
+    await settle();
+    expect(await rows('expenses')).toEqual([]);
+    // Picked: the chips close, the row says what was picked, and Settle is on.
+    await fireEvent.press(screen.getByRole('radio', {name: 'Snacks'}));
+    expect(screen.queryByRole('radio', {name: 'Snacks'})).toBeNull();
+    expect(screen.getByLabelText('Category, Snacks')).toBeTruthy();
+    expect(screen.queryByText('Pick a category')).toBeNull();
+    expect(screen.getByRole('button', {name: 'Settle'})).not.toBeDisabled();
+  });
+
+  // F163 part 1, ruling A2: money settled lands in cash or a bank; a card or a loan is paid with a Move.
+  it('offers only held accounts as Into', async () => {
+    const show$ = jest.spyOn(SheetManager, 'show').mockResolvedValue(undefined);
+    await show();
+    await fireEvent.press(screen.getByLabelText(/^Into, /));
+    const payload = show$.mock.calls.at(-1)?.[1] as {
+      payload: {accounts: Array<{id: string}>; groups: Array<{label: string; ids: readonly string[]}>};
+    }; // the account picker's own payload
+    expect(payload.payload.accounts.map(account => account.id)).toEqual([seed.cash, seed.bank, seed.fund]);
+    // No Owed heading left standing empty.
+    expect(payload.payload.groups.map(group => group.ids.length > 0)).not.toContain(false);
+    expect(payload.payload.groups.flatMap(group => group.ids)).not.toContain(seed.card);
+    show$.mockRestore();
+  });
+
+  // F130: switching the way back clears the let-go category, so a later let go asks again.
+  it('clears the let-go category when the way switches back to Paid me back', async () => {
+    await show();
+    await fireEvent.press(screen.getByRole('radio', {name: 'I let it go'}));
+    await settle();
+    await fireEvent.press(screen.getByRole('radio', {name: 'Snacks'}));
+    expect(screen.getByLabelText('Category, Snacks')).toBeTruthy();
+    await fireEvent.press(screen.getByRole('radio', {name: 'Paid me back'}));
+    await fireEvent.press(screen.getByRole('radio', {name: 'I let it go'}));
+    await settle();
+    expect(screen.queryByLabelText('Category, Snacks')).toBeNull();
+    expect(screen.getByRole('radio', {name: 'Snacks'}).props['accessibilityState']).toEqual({checked: false});
+    expect(screen.getByRole('button', {name: 'Settle'})).toBeDisabled();
   });
 
   it('refuses more than stands between you', async () => {

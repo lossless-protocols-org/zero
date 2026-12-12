@@ -40,6 +40,7 @@ interface DailyAllowance {
   budgetExhausted: boolean;
 }
 
+/** @internal Used by `budgetStatus`; tests pin its adaptive and static cases. */
 export const computeDailyAllowance = ({
   monthlyBudget,
   spentBeforeToday,

@@ -101,19 +101,20 @@ export const useRepeat = (day: IsoDay) => {
     return endDate !== null && second > endDate ? null : second;
   }, [cadence, day, endDate]);
 
-  /** "Ends: never (tap to set)": a day after the next one; when set, a tap removes it. */
-  const toggleEnd = useCallback(() => {
-    if (endDate !== null) {
-      setEndDate(null);
-      return;
-    }
+  /**
+   * The "Ends" row (F18): picks the last day, from the next occurrence on.
+   * With one set, the picker opens on it and offers "No end date" to clear it.
+   */
+  const pickEnd = useCallback(() => {
     void SheetManager.show('date-picker-sheet', {
       payload: {
+        selectedDate: endDate === null ? undefined : `${endDate}T00:00:00`,
         minDate: new Date(`${next ?? day}T00:00:00`),
         onSelect: (date: Date) => setEndDate(formatDate(date) as IsoDay), // formatDate's default shape is YYYY-MM-DD
+        ...(endDate === null ? {} : {clearLabel: t('transaction.noEndDate'), onClear: () => setEndDate(null)}),
       },
     });
-  }, [endDate, next, day]);
+  }, [endDate, next, day, t]);
 
   return {
     shown,
@@ -123,7 +124,7 @@ export const useRepeat = (day: IsoDay) => {
     setChoice,
     cadence,
     endDate,
-    toggleEnd,
+    pickEnd,
     summary,
     short,
     next,

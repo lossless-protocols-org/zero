@@ -29,11 +29,11 @@ export const EntryLine: React.FC<EntryLineProps> = ({label, value, onPress, test
       accessibilityLabel={[label, value].join(', ')}
       testID={testID}
       style={[gs.rowBetweenCenter, gs.mt10, styles.line]}>
-      <PrimaryText size={14} weight="medium">
+      <PrimaryText token="body" weight="medium">
         {label}
       </PrimaryText>
       <View style={[gs.rowCenter, gs.gap8, gs.flexShrink, gs.ml12]}>
-        <PrimaryText size={14} weight="medium" numberOfLines={1} style={gs.flexShrink}>
+        <PrimaryText token="body" weight="medium" numberOfLines={1} style={gs.flexShrink}>
           {value}
         </PrimaryText>
         <Icon name="chevron-right" size={16} color={colors.secondaryText} />

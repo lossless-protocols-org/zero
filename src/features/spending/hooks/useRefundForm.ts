@@ -13,9 +13,11 @@ import {
 import {createAmountSchema} from '../../../i18n/validationSchema';
 import {getISODateTime, todayIsoDay} from '../../../domain/dates';
 import {refundableRemainder, netSpent} from '../../../domain/periodMath';
-import {goBack} from '../../../platform/navigationUtils';
+import {leaveSaved} from '../../../ui/hooks/useDiscardGuard';
 import {appendErrorLog} from '../../../platform/errorLog';
 import {useDialog} from '../../../ui/context/DialogContext';
+import {useUndo} from '../../../ui/context/UndoContext';
+import {refundDeletedWords} from '../../../ui/undoWords';
 import {useFormatAmount} from '../../../ui/hooks/useFormatAmount';
 import type {RefundData} from '../../../domain/types';
 import {getExpenseAccountId} from '../../../data/services/expenseService';
@@ -32,7 +34,7 @@ import {fromMoneyUnits, toMoneyUnits} from '../../../domain/money';
 export const useRefundForm = (expense: ExpenseWithCategory, refundId?: string) => {
   const {t} = useTranslation();
   const formatAmount = useFormatAmount();
-  const {showAlert, showDialog} = useDialog();
+  const {showAlert} = useDialog();
   const currencyCode = useAppSelector(selectCurrencyCode);
   const [refunds, setRefunds] = useState<RefundData[] | null>(null);
   const [amount, setAmount] = useState('');
@@ -108,6 +110,14 @@ export const useRefundForm = (expense: ExpenseWithCategory, refundId?: string) =
   }, [userId, backToId]);
   const others = useMemo(() => (refunds ?? []).filter(r => r.id !== refundId), [refunds, refundId]);
   const remainder = refundableRemainder(expense.amount, netSpent(others, []));
+  // F3 (ZERO_2.8.md: "amount prefilled with what is still refundable"): a new refund starts at
+  // the remainder, once the refunds are read, and only while the field is still empty.
+  const prefill = refunds !== null && !refundId && remainder > 0 ? String(remainder) : null;
+  useEffect(() => {
+    if (prefill !== null) {
+      setAmount(current => (current === '' ? prefill : current));
+    }
+  }, [prefill]);
 
   const amountSchema = useMemo(() => createAmountSchema(currencyCode), [currencyCode]);
   const value = Number(amount);
@@ -162,33 +172,37 @@ export const useRefundForm = (expense: ExpenseWithCategory, refundId?: string) =
       return;
     }
     setSaving(false);
-    goBack();
+    leaveSaved();
   }, [isValid, saving, editing, value, date, note, account.chosen, expense.id, showAlert, messageFor]);
 
+  // R5, owner ruling D-N: one refund is a single entry, so no confirm. The delete waits behind
+  // the app's undo strip, which names it and shows on the screen this one goes back to.
+  const {offer} = useUndo();
   const remove = useCallback(async () => {
     if (!editing) {
       return;
     }
-    const confirmed = await showDialog({
-      type: 'warning',
-      message: t('refund.deleteConfirm', {amount: formatAmount(editing.amount)}),
+    const id = editing.id;
+    offer({
+      // C13, F48: the strip names the money back and its entry, not the entry as if it were gone.
+      ...refundDeletedWords(t, expense.title, formatAmount(editing.amount)),
+      hides: id,
+      commit: () => deleteRefund(id),
+      onFailed: async error => {
+        appendErrorLog(error, false);
+        await showAlert({type: 'error', message: t('refund.deleteFailed')});
+      },
+      leaving: true,
     });
-    if (!confirmed) {
-      return;
-    }
-    try {
-      await deleteRefund(editing.id);
-    } catch (error) {
-      appendErrorLog(error, false);
-      await showAlert({type: 'error', message: t('refund.deleteFailed')});
-      return;
-    }
-    goBack();
-  }, [editing, showDialog, showAlert, t, formatAmount]);
+    leaveSaved();
+  }, [editing, expense.title, offer, showAlert, t, formatAmount]);
 
+  // F2: an amount that cannot be saved (above what is left, or not a valid amount) has no
+  // preview: "falls by ₹300" under "more than is left" read as if it would happen.
+  const previewable = Number.isFinite(value) && value > 0 && schemaIssues.length === 0 && !exceeds;
   /** The balance of the account it goes back to after this save; null without Pro or until read. */
   const balanceAfter =
-    backToBalance === null || !Number.isFinite(value) || value <= 0
+    backToBalance === null || !previewable
       ? null
       : fromMoneyUnits(
           toMoneyUnits(backToBalance) +
@@ -199,8 +213,8 @@ export const useRefundForm = (expense: ExpenseWithCategory, refundId?: string) =
   return {
     account,
     balanceAfter,
-    /** The amount as typed, when it is one (for the after-line). */
-    value: Number.isFinite(value) && value > 0 ? value : null,
+    /** The amount as typed, when it can be saved (for the after-line); null otherwise (F2). */
+    value: previewable ? value : null,
     loaded: refunds !== null,
     editing: Boolean(editing),
     remainder,

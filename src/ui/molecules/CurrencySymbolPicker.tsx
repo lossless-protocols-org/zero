@@ -1,10 +1,10 @@
 import {TouchableOpacity, View, type StyleProp, type ViewStyle} from 'react-native';
 import React, {useCallback, memo} from 'react';
+import {useTranslation} from 'react-i18next';
 import {useThemeColors} from '../hooks/useThemeColors';
 import {PrimaryText} from '../atoms/PrimaryText';
 import {FlashList, type FlashListProps} from '@shopify/flash-list';
 import {gs} from '../globalStyles';
-import {hexToRgba} from '../colorUtils';
 
 interface Currency {
   code: string;
@@ -16,6 +16,8 @@ interface CurrencySymbolPickerProps {
   filteredCurrencies?: Array<Currency>;
   selectedCurrency?: Partial<Currency> | null;
   handleCurrencySelect: (currency: Currency) => void;
+  /** The search typed: a search that finds nothing says so, naming it (F07, ruling C1). */
+  query?: string;
   /**
    * Pass true wherever the grid is the scrolling element (the onboarding
    * screen, and the Settings sheet with the sheet's ScrollView as
@@ -42,6 +44,7 @@ const CurrencySymbolPickerComponent: React.FC<CurrencySymbolPickerProps> = ({
   filteredCurrencies,
   selectedCurrency,
   handleCurrencySelect,
+  query = '',
   scrollEnabled = false,
   renderScrollComponent,
   keyboardShouldPersistTaps,
@@ -49,6 +52,7 @@ const CurrencySymbolPickerComponent: React.FC<CurrencySymbolPickerProps> = ({
   style,
 }) => {
   const colors = useThemeColors();
+  const {t} = useTranslation();
 
   const renderCurrencyItem = useCallback(
     ({item: currency}: {item: Currency}) => {
@@ -70,19 +74,21 @@ const CurrencySymbolPickerComponent: React.FC<CurrencySymbolPickerProps> = ({
               gs.p8,
               gs.justifyEvenly,
               {
-                backgroundColor: isSelected ? hexToRgba(colors.accentGreen, 0.25) : colors.secondaryAccent,
-                borderColor: isSelected ? colors.accentGreen : colors.secondaryContainerColor,
+                // X12: the one selected pair (ink fill, onInk words), as every other choice.
+                backgroundColor: isSelected ? colors.primaryText : colors.controlFill,
+                borderColor: isSelected ? colors.primaryText : colors.controlFill,
               },
             ]}>
             <View style={gs.rowBetweenCenter}>
-              <PrimaryText size={20} color={colors.primaryText} variant="number">
+              <PrimaryText token="barTitle" color={isSelected ? colors.onInk : colors.primaryText} variant="number">
                 {currency.symbol}
               </PrimaryText>
-              <PrimaryText size={13} color={colors.primaryText}>
+              <PrimaryText token="meta" color={isSelected ? colors.onInk : colors.primaryText}>
                 {currency.code}
               </PrimaryText>
             </View>
-            <PrimaryText size={10} color={colors.primaryText} numberOfLines={2}>
+            {/* O6: a name is words, so 13 `meta` (micro is for ticks and badges), on up to three lines. */}
+            <PrimaryText token="meta" color={isSelected ? colors.onInk : colors.primaryText} numberOfLines={3}>
               {currency.name}
             </PrimaryText>
           </View>
@@ -104,6 +110,11 @@ const CurrencySymbolPickerComponent: React.FC<CurrencySymbolPickerProps> = ({
         keyboardShouldPersistTaps={keyboardShouldPersistTaps}
         keyboardDismissMode={keyboardDismissMode}
         extraData={selectedCurrency?.code}
+        ListEmptyComponent={
+          <PrimaryText token="body" color={colors.secondaryText} style={gs.mt10}>
+            {t('chooseCurrency.noMatch', {query: query.trim()})}
+          </PrimaryText>
+        }
       />
     </View>
   );

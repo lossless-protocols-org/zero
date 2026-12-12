@@ -1,14 +1,14 @@
-import {TextInput, View} from 'react-native';
+import {View} from 'react-native';
 import React from 'react';
 import {useTranslation} from 'react-i18next';
-import {Icon} from '../../../../ui/atoms/Icons';
+import {CustomInput} from '../../../../ui/atoms/CustomInput';
 import {PrimaryButton} from '../../../../ui/atoms/PrimaryButton';
 import {useChooseCurrency} from './useChooseCurrency';
-import {PrimaryView} from '../../../../ui/atoms/PrimaryView';
-import {PrimaryText} from '../../../../ui/atoms/PrimaryText';
+import {OnboardingStep} from '../../components/OnboardingStep';
 import {CurrencySymbolPicker} from '../../../../ui/molecules/CurrencySymbolPicker';
 import {gs} from '../../../../ui/globalStyles';
 import {logRejection} from '../../../../platform/errorLog';
+import {goBack} from '../../../../platform/navigationUtils';
 
 export const ChooseCurrencyScreen = () => {
   const {
@@ -24,39 +24,27 @@ export const ChooseCurrencyScreen = () => {
   const {t} = useTranslation();
 
   return (
-    <PrimaryView colors={colors}>
-      <View style={gs.pt15p}>
-        <PrimaryText size={28} weight="bold">
-          {t('chooseCurrency.title')}
-        </PrimaryText>
-        <PrimaryText size={28} weight="bold">
-          {t('chooseCurrency.titleSuffix')}
-        </PrimaryText>
-      </View>
-
-      <PrimaryText size={14} color={colors.secondaryText} style={gs.mt6}>
-        {t('chooseCurrency.subtitle')}
-      </PrimaryText>
-
-      <View
-        style={[
-          gs.minH48,
-          gs.itemsCenter,
-          gs.mt20,
-          gs.mb15,
-          gs.rounded12,
-          gs.pl10,
-          gs.justifyStart,
-          gs.row,
-          {backgroundColor: colors.secondaryAccent},
-        ]}>
-        <Icon name="search" size={18} color={colors.secondaryText} />
-        <TextInput
-          style={[gs.px15, gs.minH48, gs.wFull, gs.fontMedium, gs.noFontPadding, {color: colors.primaryText}]}
-          value={search}
-          onChangeText={handleSearch}
+    <OnboardingStep
+      title={t('chooseCurrency.heading')}
+      onBack={() => goBack()}
+      footer={
+        <PrimaryButton
+          onPress={() => logRejection(handleCurrencySubmit())}
+          colors={colors}
+          buttonTitle={t('common.continue')}
+          disabled={!selectedCurrency || isSubmitting}
+        />
+      }
+      // The grid scrolls by itself between the search field and Continue.
+      scroll={false}>
+      {/* X9: the app's field, with the search glyph in front. */}
+      <View style={gs.mb15}>
+        <CustomInput
+          colors={colors}
+          input={search}
+          setInput={handleSearch}
           placeholder={t('chooseCurrency.searchPlaceholder')}
-          placeholderTextColor={colors.secondaryText}
+          leading="search"
         />
       </View>
 
@@ -69,18 +57,12 @@ export const ChooseCurrencyScreen = () => {
         filteredCurrencies={filteredCurrencies}
         selectedCurrency={selectedCurrency}
         handleCurrencySelect={handleCurrencySelect}
+        query={search}
         scrollEnabled
         keyboardShouldPersistTaps="handled"
         keyboardDismissMode="on-drag"
         style={gs.flex1}
       />
-
-      <PrimaryButton
-        onPress={() => logRejection(handleCurrencySubmit())}
-        colors={colors}
-        buttonTitle={t('common.continue')}
-        disabled={!selectedCurrency || isSubmitting}
-      />
-    </PrimaryView>
+    </OnboardingStep>
   );
 };

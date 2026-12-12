@@ -23,8 +23,14 @@ export interface Reminder {
   fireAtMs: number;
 }
 
-/** What a reminder says. Built by the app (it has the language); never an amount, which a lock screen would show. */
-export type ReminderText = (item: {title: string; daysBefore: number; day: string}) => {title: string; body: string};
+/**
+ * What a reminder says. Built by the app (it has the language); never an amount, which a lock screen would show.
+ * `categoryName` is the stored name, for the app to show translated when `title` is blank.
+ */
+export type ReminderText = (item: {title: string; categoryName: string; daysBefore: number; day: string}) => {
+  title: string;
+  body: string;
+};
 
 /**
  * The local time a reminder `daysBefore` days ahead of `day` fires: 09:00 on that day, in the phone's zone.
@@ -51,8 +57,16 @@ export const planReminders = (upcoming: readonly Upcoming[], nowMs: number, text
       if (fireAtMs <= nowMs) {
         return [];
       }
-      const words = text({title: item.title, daysBefore: item.remindDaysBefore, day: item.day});
-      return [{id: `${item.ruleId}:${item.index}`, title: words.title, body: words.body, fireAtMs}];
+      const words = text({
+        title: item.title,
+        categoryName: item.categoryName,
+        daysBefore: item.remindDaysBefore,
+        day: item.day,
+      });
+      // An untitled rule is called by its category (owner ruling C30); the stored name is the English label.
+      return [
+        {id: `${item.ruleId}:${item.index}`, title: words.title || item.categoryName, body: words.body, fireAtMs},
+      ];
     })
     .sort((a, b) => a.fireAtMs - b.fireAtMs || a.id.localeCompare(b.id))
     .slice(0, MAX_PENDING_REMINDERS);

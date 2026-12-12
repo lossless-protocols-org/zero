@@ -42,3 +42,22 @@ export const takeQuickAddDraft = (): QuickAddDraft | null => {
   draft = null;
   return taken;
 };
+
+/** The fields both sides of the add form share (owner walk 2026-12-12). */
+export interface EntryFields {
+  amount: string;
+  /** Spent's title, Money in's note. */
+  text: string;
+  /** An ISO datetime; Money in keeps only its day. */
+  date: string;
+}
+
+/**
+ * What the add form's Spent / Money in switch carries into the other side:
+ * the shared fields as they are now, and as the screen opened, so the
+ * discard guard still compares with the opening values, not the carried ones.
+ */
+export interface EntryCarry {
+  now: EntryFields;
+  opened: EntryFields;
+}

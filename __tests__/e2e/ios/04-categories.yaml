@@ -6,7 +6,7 @@
 appId: com.anotherwhy.zero
 ---
 - runFlow: common/restore-small.yaml
-- assertVisible: 'November 2026, ₹4,000, 5 transactions.*'
+- assertVisible: 'Spent, ₹4,000, .*' # Home's summary (2026-12: the month is the AppBar title, no count); the small fixture is rebuilt for today
 - tapOn: 'Categories'
 - tapOn:
     text: 'Got it'
@@ -29,10 +29,15 @@ appId: com.anotherwhy.zero
 - assertVisible: 'Transportation'
 # its entry keeps it, Spent unchanged; the add form no longer offers it
 - tapOn: 'Home'
-- assertVisible: 'November 2026, ₹4,000, 5 transactions.*'
+- assertVisible: 'Spent, ₹4,000, .*' # Home's summary (2026-12: the month is the AppBar title, no count); the small fixture is rebuilt for today
 - scrollUntilVisible:
     element: 'Metro card, ₹300, Transportation, .*'
 - tapOn: 'Add new transaction'
+- runFlow: # D-G: the chips are the most used five, then More; open the full list so the check is not vacuous
+    when:
+      visible: 'More'
+    commands:
+      - tapOn: 'More'
 - assertNotVisible: 'Transportation'
 - tapOn: 'Go back'
 
@@ -45,6 +50,11 @@ appId: com.anotherwhy.zero
 - assertNotVisible: 'Archived'
 - tapOn: 'Home'
 - tapOn: 'Add new transaction'
+- runFlow: # D-G: the chips are the most used five, then More; open the full list so the check is not vacuous
+    when:
+      visible: 'More'
+    commands:
+      - tapOn: 'More'
 - assertVisible: 'Transportation'
 - tapOn: 'Go back'
 
@@ -62,6 +72,8 @@ appId: com.anotherwhy.zero
 - assertVisible: 'Expense, 4'
 - assertNotVisible: 'Utilities'
 - tapOn: 'Home'
-- assertVisible: 'November 2026, ₹4,000, 5 transactions.*'
+- scrollUntilVisible: # Home keeps its scroll from the earlier visit
+    element: 'Spent, ₹4,000, .*' # Home's summary (2026-12: the month is the AppBar title, no count)
+    direction: UP
 - scrollUntilVisible:
     element: 'Electricity, ₹1,500, Other, .*'

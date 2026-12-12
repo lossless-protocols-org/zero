@@ -1,4 +1,5 @@
 import React, {useState} from 'react';
+import {RowTile} from '../../../../ui/molecules/Row';
 import {StyleSheet, View} from 'react-native';
 import {useRoute} from '@react-navigation/native';
 import type {RouteProp} from '@react-navigation/native';
@@ -7,7 +8,8 @@ import {toDayKey} from '../../../../domain/dates';
 import {DEFAULT_MONTH_START_DAY, periodFor, periodKeyOf} from '../../../../domain/period';
 import {PrimaryView} from '../../../../ui/atoms/PrimaryView';
 import {FormScroll} from '../../../../ui/atoms/FormScroll';
-import {AppHeader} from '../../../../ui/atoms/AppHeader';
+import {AppBar} from '../../../../ui/molecules/AppBar';
+import {HintDisclosure} from '../../../../ui/molecules/HintDisclosure';
 import {PrimaryText} from '../../../../ui/atoms/PrimaryText';
 import {Amount} from '../../../../ui/atoms/Amount';
 import {PrimaryButton} from '../../../../ui/atoms/PrimaryButton';
@@ -16,7 +18,6 @@ import {AmountInput} from '../../../../ui/atoms/AmountInput';
 import {DatePicker} from '../../../../ui/atoms/DatePicker';
 import {RecordGate} from '../../../../ui/molecules/RecordGate';
 import {EntryLine} from '../../../../ui/molecules/EntryLine';
-import {Icon} from '../../../../ui/atoms/Icons';
 import {displayAccountName, displayCategoryName} from '../../../../i18n/displayNames';
 import {formatDisplayDate, formatMonthLabel, getMonthNames} from '../../../../platform/dateFormat';
 import {useMonthStartDay} from '../../../../ui/hooks/useMonthStartDay';
@@ -31,6 +32,8 @@ import {goBack} from '../../../../platform/navigationUtils';
 import {logRejection} from '../../../../platform/errorLog';
 import {gs} from '../../../../ui/globalStyles';
 import type {HomeStackParamList} from '../../../../navigation/types';
+import {useDiscardGuard} from '../../../../ui/hooks/useDiscardGuard';
+import {useAccountNames} from '../../hooks/useAccountNames';
 
 /** "Got money back" on one expense, or an edit of one of its refunds (board a-refund). */
 const RefundForm: React.FC<{expense: ExpenseWithCategory; refundId?: string}> = ({expense, refundId}) => {
@@ -39,8 +42,17 @@ const RefundForm: React.FC<{expense: ExpenseWithCategory; refundId?: string}> = 
   const formatAmount = useFormatAmount();
   const [showDatePicker, setShowDatePicker] = useState(false);
   const form = useRefundForm(expense, refundId);
+  // F143 (A4): Back asks before dropping a change; ready once the refund is read or the remainder prefilled.
+  useDiscardGuard(
+    [form.amount, form.date, form.note, form.account.chosen],
+    form.loaded && (refundId !== undefined || form.remainder <= 0 || form.amount !== ''),
+  );
   const backTo = form.account.selected ? displayAccountName(form.account.selected.name, t) : '';
   const categoryName = expense.category ? displayCategoryName(expense.category.name, t) : '';
+  // The card describes the expense as it was paid, never the account the money goes back to (I-451). Pro only,
+  // as the account names are.
+  const accountNames = useAccountNames();
+  const paidFrom = expense.accountId ? (accountNames.get(expense.accountId) ?? '') : '';
   const expenseDay = formatDisplayDate(expense.date, 'dayMonth');
   // The refund's month as the user's months are cut: its name from the 1st, else its days ("20 Nov – 19 Dec").
   const monthStartDay = useMonthStartDay();
@@ -73,19 +85,25 @@ const RefundForm: React.FC<{expense: ExpenseWithCategory; refundId?: string}> = 
 
   return (
     <PrimaryView colors={colors}>
-      <FormScroll>
-        <View style={[gs.mb20, gs.mt20]}>
-          <AppHeader
-            onPress={() => goBack()}
+      <AppBar
+        variant="form"
+        title={form.editing ? t('refund.editTitle') : t('refund.addTitle')}
+        leading="back"
+        onLeading={() => goBack()}
+      />
+      <FormScroll
+        footer={
+          <PrimaryButton
+            onPress={() => logRejection(form.save())}
             colors={colors}
-            text={form.editing ? t('refund.editTitle') : t('refund.addTitle')}
+            buttonTitle={form.editing ? t('common.update') : t('refund.save')}
+            disabled={!form.isValid || form.saving}
           />
-        </View>
-
+        }>
         {/* The expense it comes back on, as its row reads in the list. */}
         <View
           accessible
-          accessibilityLabel={[expense.title, categoryName, expenseDay, backTo, formatAmount(expense.amount)]
+          accessibilityLabel={[expense.title, categoryName, expenseDay, paidFrom, formatAmount(expense.amount)]
             .filter(Boolean)
             .join(', ')}
           style={[
@@ -96,25 +114,22 @@ const RefundForm: React.FC<{expense: ExpenseWithCategory; refundId?: string}> = 
             styles.expense,
             {backgroundColor: colors.containerColor},
           ]}>
-          <View style={[gs.size36, gs.center, gs.rounded10, gs.mr10, {backgroundColor: colors.iconContainer}]}>
-            <Icon
-              dynamicName={expense.category?.icon || 'circle-dot'}
-              size={18}
-              color={expense.category?.color || colors.secondaryText}
-            />
+          {/* C3: the Row's one tile (B1 §E), as on every category row. */}
+          <View style={gs.mr10}>
+            <RowTile dynamicIcon={expense.category?.icon || 'circle-dot'} tint={expense.category?.color} />
           </View>
           <View style={[gs.flex1, gs.gap2]}>
             <PrimaryText weight="medium" numberOfLines={1}>
               {expense.title}
             </PrimaryText>
-            <PrimaryText size={11} color={colors.secondaryText} numberOfLines={1}>
-              {[categoryName, expenseDay, backTo].filter(Boolean).join(' · ')}
+            <PrimaryText token="meta" color={colors.secondaryText} numberOfLines={1}>
+              {[categoryName, expenseDay, paidFrom].filter(Boolean).join(' · ')}
             </PrimaryText>
           </View>
           <Amount style={gs.ml10}>{formatAmount(expense.amount)}</Amount>
         </View>
 
-        <PrimaryText size={12} color={colors.secondaryText} style={[gs.mb5, gs.mt15]}>
+        <PrimaryText token="meta" color={colors.secondaryText} style={[gs.mb5, gs.mt15]}>
           {form.loaded ? t('refund.amountUpTo', {amount: formatAmount(form.remainder)}) : t('refund.amountLabel')}
         </PrimaryText>
         <AmountInput
@@ -123,13 +138,12 @@ const RefundForm: React.FC<{expense: ExpenseWithCategory; refundId?: string}> = 
           onBlur={form.onAmountBlur}
           returnKeyType="done"
           accessibilityLabel={t('refund.amountLabel')}
-          style={form.amountErrors.length > 0 ? gs.mb5 : gs.mb15}
+          // A new refund starts at what is left (F3): typing replaces it.
+          selectTextOnFocus
+          // Over what is left, below the minimum: in the field's own error line (X9).
+          error={form.amountErrors.length > 0 ? form.amountErrors.join('\n') : undefined}
+          style={form.amountErrors.length > 0 ? gs.mb10 : gs.mb15}
         />
-        {form.amountErrors.map(message => (
-          <PrimaryText key={message} size={12} color={colors.accentRed} style={gs.mb10}>
-            {message}
-          </PrimaryText>
-        ))}
 
         {/* Money comes back on or after the purchase day, and never in the future. */}
         <DatePicker
@@ -160,36 +174,31 @@ const RefundForm: React.FC<{expense: ExpenseWithCategory; refundId?: string}> = 
           />
         ) : null}
 
-        <View style={[gs.rounded12, styles.card, {backgroundColor: colors.containerColor}]}>
-          {after ? (
-            <PrimaryText size={11} style={styles.line}>
-              {after}
-            </PrimaryText>
-          ) : null}
-          <PrimaryText size={11} color={colors.secondaryText} style={[styles.line, after ? gs.mt4 : undefined]}>
-            {t('refund.tiedTo', {title: expense.title})}
-          </PrimaryText>
-        </View>
+        {/* P5-F3, P5-T6: the after line is the form's one help line. That a refund stays tied to
+          its expense (the row above names it) is said to a screen reader only. */}
+        {after ? (
+          <View
+            accessible
+            accessibilityLabel={[after, t('refund.tiedTo', {title: expense.title})].join(' ')}
+            style={[gs.rounded12, styles.card, {backgroundColor: colors.containerColor}]}>
+            <PrimaryText token="meta">{after}</PrimaryText>
+          </View>
+        ) : null}
 
-        <View style={[gs.mt15, gs.gap10]}>
-          <PrimaryButton
-            onPress={() => logRejection(form.save())}
-            colors={colors}
-            buttonTitle={form.editing ? t('common.update') : t('refund.save')}
-            disabled={!form.isValid || form.saving}
-          />
-          {form.editing ? (
+        <View style={styles.footnote}>
+          <HintDisclosure id="refund.beforeRecord" text={t('refund.beforeRecord')} />
+        </View>
+        {form.editing ? (
+          // F25: Delete last, after a gap, in `danger` text.
+          <View style={gs.mt24}>
             <PrimaryButton
               onPress={() => logRejection(form.remove())}
               colors={colors}
               buttonTitle={t('refund.delete')}
-              variant="ghost"
+              variant="dangerText"
             />
-          ) : null}
-        </View>
-        <PrimaryText size={11} color={colors.secondaryText} style={[gs.mx3, styles.line, styles.footnote]}>
-          {t('refund.beforeRecord')}
-        </PrimaryText>
+          </View>
+        ) : null}
       </FormScroll>
     </PrimaryView>
   );
@@ -204,6 +213,5 @@ export const RefundScreen = () => {
 const styles = StyleSheet.create({
   expense: {minHeight: 56},
   card: {marginTop: 12, paddingVertical: 12, paddingHorizontal: 14},
-  line: {lineHeight: 15},
   footnote: {marginTop: 12},
 });

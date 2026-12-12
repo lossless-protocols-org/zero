@@ -13,13 +13,15 @@ import {renderInApp} from '../../../../harness/render';
 import {resetEntitlement, setEntitlement} from '../../../../harness/mocks/entitlement';
 import {setMockTranslations} from '../../../../harness/mocks/reactI18next';
 import {setStoredMonthStartDay} from '../../../../../src/pro/monthStart';
+import {createRefund} from '../../../../../src/data/services/refundService';
 
 jest.mock('react-i18next', () => require('../../../../harness/mocks/reactI18next'));
 let mockExpenseId = '';
+let mockRefundId: string | undefined;
 jest.mock('@react-navigation/native', () => ({
   ...jest.requireActual('@react-navigation/native'),
   ...require('../../../../harness/mocks/focusEffect'),
-  useRoute: () => ({params: {expenseId: mockExpenseId}}),
+  useRoute: () => ({params: {expenseId: mockExpenseId, refundId: mockRefundId}}),
 }));
 jest.mock('../../../../../src/platform/navigationUtils', () => ({goBack: jest.fn(), navigate: jest.fn()}));
 jest.mock('../../../../../src/pro/entitlementStore', () =>
@@ -40,6 +42,7 @@ beforeEach(async () => {
   });
 });
 afterEach(async () => {
+  mockRefundId = undefined;
   setMockTranslations({});
   await act(async () => resetEntitlement());
 });
@@ -48,12 +51,15 @@ it('says how much can come back and, with Pro, what changes once it is saved', a
   await act(async () => setEntitlement({state: 'lifetime'}));
   await renderInApp(<RefundScreen />);
   await waitFor(() => expect(screen.getByText('Amount back (up to ₹223)')).toBeTruthy());
-  expect(screen.getByText('refund.tiedTo')).toBeTruthy();
+  // P5-F3: "tied to" is no longer a line of its own; the hint teaches for the first three views.
+  expect(screen.queryByText('refund.tiedTo')).toBeNull();
   expect(screen.getByText('refund.beforeRecord')).toBeTruthy();
   expect(screen.getByText('refund.backTo')).toBeTruthy();
   await fireEvent.changeText(screen.getByLabelText('refund.amountLabel'), '100');
   // The card owed 1,723 with Zepto on it; 100 back leaves 1,623 owed.
   await waitFor(() => expect(screen.getByText(/Snacks in .+ falls by ₹100\. Amex: you owe ₹1,623\./)).toBeTruthy());
+  // P5-T6: the after box says what it is tied to to a screen reader.
+  expect(screen.getByLabelText(/falls by ₹100\. Amex: you owe ₹1,623\. refund\.tiedTo$/)).toBeTruthy();
 });
 
 it('without Pro there is no account: no "Back to", and the after-line names the category only', async () => {
@@ -102,4 +108,61 @@ it("with months starting on the 20th, the after-line names the refund's month by
   } finally {
     setStoredMonthStartDay(1);
   }
+});
+
+/**
+ * F2 (design audit 2026-12): 300 typed on a 223 expense showed "falls by ₹300"
+ * under the error that says it cannot be saved. No preview for an amount that
+ * cannot be saved.
+ */
+it('an amount above what is left shows the error and no "falls by" line', async () => {
+  setMockTranslations({
+    'refund.amountUpTo': 'Amount back (up to {{amount}})',
+    'refund.afterCategory': '{{category}} in {{month}} falls by {{amount}}.',
+    'refund.exceedsExpense': 'That is more than is left on this expense ({{amount}}).',
+  });
+  await renderInApp(<RefundScreen />);
+  await waitFor(() => expect(screen.getByText('Amount back (up to ₹223)')).toBeTruthy());
+  await fireEvent.changeText(screen.getByLabelText('refund.amountLabel'), '300');
+  expect(screen.getByText('That is more than is left on this expense (₹223).')).toBeTruthy();
+  expect(screen.queryByText(/falls by/)).toBeNull();
+});
+
+/**
+ * F3 (design audit 2026-12; ZERO_2.8.md "amount prefilled with what is still
+ * refundable"): a new refund starts at the remainder, exact.
+ */
+it('a new refund starts at what is still refundable', async () => {
+  // 23.5 of the 223 already came back: 199.5 is left.
+  await createRefund(mockExpenseId, {amount: 23.5, date: '2026-11-13T10:00:00', note: ''});
+  await renderInApp(<RefundScreen />);
+  await waitFor(() => expect(screen.getByLabelText('refund.amountLabel').props['value']).toBe('199.5'));
+  expect(screen.getByText(/falls by ₹199\.50?\./)).toBeTruthy();
+});
+
+// C13, F48 (manual 2026-12): deleting a refund said "Deleted 'Zepto' (₹50)" as if the expense itself
+// had gone. The strip names the money back and the entry it came back on.
+it('deleting a refund names the money back, not the expense, in the undo strip', async () => {
+  mockRefundId = await createRefund(mockExpenseId, {amount: 50, date: '2026-11-13', note: ''});
+  setMockTranslations({
+    'transaction.refundDeleted': "Deleted {{amount}} back on '{{title}}'",
+    'transaction.undoDeletingRefund': "Undo deleting {{amount}} back on '{{title}}'",
+  });
+  await renderInApp(<RefundScreen />);
+  await waitFor(() => expect(screen.getByText('refund.delete')).toBeTruthy());
+  await act(async () => fireEvent.press(screen.getByText('refund.delete')));
+  await waitFor(() => expect(screen.getByText("Deleted ₹50 back on 'Zepto'")).toBeTruthy());
+  expect(screen.getByLabelText("Undo deleting ₹50 back on 'Zepto'")).toBeTruthy();
+  expect(screen.queryByText('transaction.deleted')).toBeNull();
+});
+
+// I-451 (R6): picking another "Back to" account rewrote the expense card at the top ("Shirt … Cash") though the
+// expense was paid from Bank A. The card always says the account the expense was paid from.
+it('keeps the expense card on the account the expense was paid from, whatever the money goes back to', async () => {
+  await act(async () => setEntitlement({state: 'lifetime'}));
+  mockRefundId = await createRefund(mockExpenseId, {amount: 50, date: '2026-11-13', note: '', accountId: seed.bank});
+  await renderInApp(<RefundScreen />);
+  // The refund goes back to the bank: its row says so.
+  await waitFor(() => expect(screen.getByText('refund.backTo')).toBeTruthy());
+  await waitFor(() => expect(screen.getByLabelText(/^Zepto, Snacks, .+, Amex, ₹223$/)).toBeTruthy());
 });

@@ -7,7 +7,7 @@ import {useThemeColors} from '../../../../ui/hooks/useThemeColors';
 import {useBudgetActions} from '../../../../ui/hooks/useBudgetActions';
 import {useMonthView} from '../../../../ui/hooks/useMonthView';
 import {usePreference} from '../../../../ui/hooks/usePreference';
-import {getWeekdayShortNames, formatMonthLabel} from '../../../../platform/dateFormat';
+import {getWeekdayShortNames} from '../../../../platform/dateFormat';
 import {rotateWeekdays, weekStartPreference} from '../../../../platform/weekStart';
 
 /**
@@ -34,12 +34,7 @@ export const useReports = () => {
 
   return {
     colors: useThemeColors(),
-    month: {
-      ...month,
-      label: monthLabel,
-      // The header pill shares its row with two stat tiles: "Oct 2026", in the locale's form.
-      shortLabel: formatMonthLabel(month.period, 'monthYear'),
-    },
+    month: {...month, label: monthLabel},
     totals,
     budget: {status: budget, byCategory: categoryBudgets, save: handleBudgetSave, remove: handleBudgetRemove},
     chart: {rows, dayNames, weekStart},

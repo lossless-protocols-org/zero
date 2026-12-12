@@ -3,12 +3,13 @@ import React, {useCallback} from 'react';
 import {useTranslation} from 'react-i18next';
 import {SheetManager, SheetProps} from 'react-native-actions-sheet';
 import {useThemeColors} from '../../../ui/hooks/useThemeColors';
-import {CustomBottomSheet} from '../../../ui/atoms/CustomBottomSheet';
+import {CustomBottomSheet} from '../../../ui/molecules/CustomBottomSheet';
 import {PrimaryText} from '../../../ui/atoms/PrimaryText';
 import {Icon} from '../../../ui/atoms/Icons';
 import {LIST_SORTS, listSortPreference, type ListSort} from '../listSort';
 import {useListSortLabel} from '../components/SortChip';
 import {gs} from '../../../ui/globalStyles';
+import {HintDisclosure} from '../../../ui/molecules/HintDisclosure';
 
 /** "Sort by" (2.8; board a-sort): a tap applies the order and closes; the choice is kept (listSortPreference). */
 export const ListSortSheet: React.FC<SheetProps<'list-sort-sheet'>> = React.memo(props => {
@@ -47,16 +48,16 @@ export const ListSortSheet: React.FC<SheetProps<'list-sort-sheet'>> = React.memo
               accessibilityRole="radio"
               accessibilityState={{checked: current === sort}}
               style={[gs.rowCenter, gs.gap12, styles.option]}>
-              <PrimaryText size={14} weight="medium" style={gs.flex1}>
+              <PrimaryText token="body" weight="medium" style={gs.flex1}>
                 {label(sort)}
               </PrimaryText>
-              {current === sort ? <Icon name="check" size={18} color={colors.accentGreen} /> : null}
+              {current === sort ? <Icon name="check" size={18} color={colors.positive} /> : null}
             </TouchableOpacity>
           ))}
         </View>
-        <PrimaryText size={11} color={colors.secondaryText} style={styles.note}>
-          {t('listSort.note')}
-        </PrimaryText>
+        <View style={styles.note}>
+          <HintDisclosure id="listSort.note" text={t('listSort.note')} />
+        </View>
       </View>
     </CustomBottomSheet>
   );
@@ -64,5 +65,5 @@ export const ListSortSheet: React.FC<SheetProps<'list-sort-sheet'>> = React.memo
 
 const styles = StyleSheet.create({
   option: {minHeight: 52},
-  note: {marginTop: 6, marginHorizontal: 3, lineHeight: 15},
+  note: {marginTop: 6, marginHorizontal: 3},
 });

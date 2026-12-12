@@ -1,11 +1,12 @@
 import {useEffect, useState} from 'react';
 import {useAppSelector} from '../../../store/hooks';
 import {selectUserId} from '../../../store/slices/userIdSlice';
-import {getAccountPeriod, getPersonBalances, type PersonBalance} from '../../../data/services/netWorthService';
+import {getAccountPeriod} from '../../../data/services/netWorthService';
 import {isPricedType} from '../../../domain/accounts';
 import {formatDate, shiftIsoDay} from '../../../domain/dates';
 import {appendErrorLog} from '../../../platform/errorLog';
 import {useNetWorth} from '../../../ui/hooks/useNetWorth';
+import {usePeopleUnits} from '../../../ui/hooks/usePeopleUnits';
 import {usePricedReadings} from '../../../ui/hooks/usePricedReadings';
 import {useCurrentPeriod} from '../../../ui/hooks/useMonthStartDay';
 
@@ -19,16 +20,18 @@ export interface ValueChangePart {
 /**
  * Everything the Net worth screen shows (board a-networth): net worth today
  * with every account's balance and every person's (people are owed-side
- * accounts), why it changed this month (thesis Result 4) with the value
- * change of each priced account, and S7 for the priced ones.
+ * accounts, read from the one source Debts reads, NEW-17), why it changed
+ * this month (thesis Result 4) with the value change of each priced
+ * account, and S7 for the priced ones.
  */
 export const useNetWorthDetail = () => {
   const userId = useAppSelector(selectUserId);
   const {worth, since, failed} = useNetWorth(true);
   const entriesSince = usePricedReadings(worth?.accounts);
   const monthStart = useCurrentPeriod().start;
-  const [people, setPeople] = useState<PersonBalance[]>([]);
   const [valueParts, setValueParts] = useState<ValueChangePart[]>([]);
+  /** Each person's balance today in units: above zero they owe you. */
+  const peopleUnits = usePeopleUnits();
 
   useEffect(() => {
     if (!userId || !worth) {
@@ -38,19 +41,15 @@ export const useNetWorthDetail = () => {
     const today = formatDate(undefined);
     const after = shiftIsoDay(monthStart, -1);
     const priced = worth.accounts.filter(account => isPricedType(account.type));
-    Promise.all([
-      getPersonBalances(userId, today),
-      Promise.all(
-        priced.map(async account => ({
-          accountId: account.accountId,
-          name: account.name,
-          amount: (await getAccountPeriod(userId, account.accountId, after, today)).revaluations,
-        })),
-      ),
-    ])
-      .then(([nextPeople, parts]) => {
+    Promise.all(
+      priced.map(async account => ({
+        accountId: account.accountId,
+        name: account.name,
+        amount: (await getAccountPeriod(userId, account.accountId, after, today)).revaluations,
+      })),
+    )
+      .then(parts => {
         if (live) {
-          setPeople(nextPeople);
           setValueParts(parts.filter(part => part.amount !== 0));
         }
       })
@@ -60,5 +59,5 @@ export const useNetWorthDetail = () => {
     };
   }, [userId, worth, monthStart]);
 
-  return {worth, since, failed, people, valueParts, entriesSince, monthStart};
+  return {worth, since, failed, peopleUnits, valueParts, entriesSince, monthStart};
 };

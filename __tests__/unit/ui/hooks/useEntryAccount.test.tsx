@@ -45,9 +45,19 @@ it('an edit shows its own account, archived or not, and offers only active ones 
   await setAccountArchived(seed.fund, true);
   await act(async () => setEntitlement({state: 'lifetime'}));
   const offered: string[][] = [];
+  const grouped: string[][] = [];
   jest.spyOn(SheetManager, 'show').mockImplementation(async (_id, options) => {
-    const payload = (options as {payload: {accounts: Array<{id: string}>; onSelect: (id: string) => void}}).payload; // the picker's own payload
+    const payload = (
+      options as {
+        payload: {
+          accounts: Array<{id: string}>;
+          onSelect: (id: string) => void;
+          groups: Array<{ids: readonly string[]}>;
+        };
+      }
+    ).payload; // the picker's own payload
     offered.push(payload.accounts.map(a => a.id));
+    grouped.push(payload.groups.flatMap(group => [...group.ids]));
     payload.onSelect(seed.bank);
     return undefined;
   });
@@ -55,6 +65,8 @@ it('an edit shows its own account, archived or not, and offers only active ones 
   await waitFor(() => expect(result.current.selected?.id).toBe(seed.fund));
   await act(async () => result.current.pick());
   expect(offered[0]).not.toContain(seed.fund);
+  // CU3: every offered account sits under a Money or Debts heading.
+  expect([...(grouped[0] ?? [])].sort()).toEqual([...(offered[0] ?? [])].sort());
   expect(result.current.chosen).toBe(seed.bank);
   expect(result.current.selected?.id).toBe(seed.bank);
 });

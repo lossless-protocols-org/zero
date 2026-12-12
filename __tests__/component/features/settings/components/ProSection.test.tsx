@@ -64,7 +64,7 @@ const open = async (entitlement: Partial<Entitlement> = {}) => {
   await waitFor(() => expect(screen.getByRole('header', {name: 'settings.sectionPro'})).toBeTruthy());
 };
 /** The first row's accessible name: "<label>. <subtitle>". */
-const proRow = (subtitle: string) => screen.getByRole('button', {name: `pro.title. ${subtitle}`});
+const proRow = (subtitle: string) => screen.getByRole('button', {name: `pro.title, ${subtitle}`});
 const has = (label: string) =>
   screen.queryByRole('button', {name: new RegExp(`^${label.replace('.', '\\.')}`)}) !== null;
 
@@ -91,7 +91,7 @@ it.each([
 
 it('a cancelled subscription says when Pro ends, where the store reports the date', async () => {
   await open({state: 'subscribed', willRenew: false, expiresAtMs: new Date(2026, 11, 12, 10).getTime()});
-  const row = screen.getByRole('button', {name: /^pro\.title\. Pro ends on /});
+  const row = screen.getByRole('button', {name: /^pro\.title, Pro ends on /});
   expect(row.props['accessibilityLabel']).toMatch(/12/);
   expect(row.props['accessibilityLabel']).toMatch(/Dec/);
 });
@@ -104,7 +104,7 @@ it('with no date from the store (Google Play), a cancelled subscription just rea
 it('a lifetime owner with a live subscription is told to cancel it, and given the way there', async () => {
   await open({state: 'lifetime', alsoSubscribed: true});
   expect(proRow('pro.alsoSubscribed')).toBeTruthy();
-  await fireEvent.press(screen.getByRole('button', {name: /^pro\.manage\./}));
+  await fireEvent.press(screen.getByRole('button', {name: /^pro\.manage, /}));
   expect(billing.calls).toEqual(['openManageSubscriptions']);
 });
 
@@ -149,7 +149,7 @@ describe('data only Pro shows (L9)', () => {
   it('is counted and explained when Pro is off', async () => {
     kept = 4;
     await open({state: 'expired'});
-    const row = await screen.findByRole('button', {name: 'pro.keptTitle. 4 hidden'});
+    const row = await screen.findByRole('button', {name: 'pro.keptTitle, 4 hidden'});
     await fireEvent.press(row);
     expect(dialogsSaid()).toEqual(['info: pro.keptBody']);
   });

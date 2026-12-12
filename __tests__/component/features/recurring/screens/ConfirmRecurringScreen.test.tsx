@@ -9,6 +9,9 @@ import {goBack} from '../../../../../src/platform/navigationUtils';
 import {seedAccounts} from '../../../../harness/accountsSeed';
 import {seedRule} from '../../../../harness/recurringSeed';
 import {renderInApp} from '../../../../harness/render';
+import * as services from '../../../../harness/services';
+import {store} from '../../../../../src/store/store';
+import {fetchCategories} from '../../../../../src/store/slices/categoryDataSlice';
 
 let mockParams = {ruleId: '', index: 0};
 jest.mock('react-i18next', () => require('../../../../harness/mocks/reactI18next'));
@@ -28,8 +31,12 @@ it('makes the entry with the typed amount and moves the rule on', async () => {
   await renderInApp(<ConfirmRecurringScreen />);
   await settle();
   expect(screen.getByRole('button', {name: 'common.add'})).toBeDisabled();
+  // P4-H8, CU10: the first row is the rule itself, with the account it comes from.
+  expect(screen.getByText('Electricity')).toBeTruthy();
+  expect(screen.getByText('recurring.fromAccount')).toBeTruthy();
   await fireEvent.changeText(screen.getByLabelText('recurring.amountLabel'), '1234.5');
-  await fireEvent.press(screen.getByText('common.add'));
+  // D-G: the button names the amount once one is typed.
+  await fireEvent.press(screen.getByText('transaction.addAmount'));
   await settle();
   const rows = (await database.get('expenses').query().unsafeFetchRaw()) as Array<Record<string, unknown>>;
   expect(rows.map(r => [r['title'], r['amount'], r['recurring_id']])).toEqual([['Electricity', 1234.5, id]]);
@@ -42,4 +49,30 @@ it('a rule deleted elsewhere says so', async () => {
   await renderInApp(<ConfirmRecurringScreen />);
   await settle();
   expect(screen.getByText('common.recordMissing')).toBeTruthy();
+});
+
+/** manual-2026-12 F140 (B21): an amount over the limit turned Add off with nothing said. */
+it('says the most allowed when the amount is over the limit', async () => {
+  const seed = await seedAccounts();
+  mockParams = {ruleId: await seedRule(seed, {title: 'Spare', amount: null}), index: 0};
+  await renderInApp(<ConfirmRecurringScreen />);
+  await settle();
+  expect(screen.queryByText(/^Amount cannot exceed/)).toBeNull(); // nothing said before typing
+  await fireEvent.changeText(screen.getByLabelText('recurring.amountLabel'), '100000000001');
+  expect(screen.getByText(/^Amount cannot exceed/)).toBeTruthy();
+  expect(screen.getByRole('button', {name: 'common.add'})).toBeDisabled();
+});
+
+/** manual-2026-12 F121, ruling C30: a money-in rule with no note is called by its category. */
+it('names an untitled money-in rule by its category', async () => {
+  const seed = await seedAccounts();
+  const salary = await services.createCategory('Salary', seed.userId, 'wallet', '#118811', 'income');
+  await store.dispatch(fetchCategories());
+  mockParams = {
+    ruleId: await seedRule(seed, {target: 'income', title: '', categoryId: salary, amount: null}),
+    index: 0,
+  };
+  await renderInApp(<ConfirmRecurringScreen />);
+  await settle();
+  expect(screen.getByText('Salary')).toBeTruthy();
 });

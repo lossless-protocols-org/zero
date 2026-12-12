@@ -58,3 +58,29 @@ describe('pickLast', () => {
     expect(pickLast([], active)).toBeNull();
   });
 });
+
+// manual-2026-12 F34 (A-301): "Add again" saved the copy to the default account, not the repeated entry's.
+describe("the repeated entry's account", () => {
+  const on = (source: AgainSource, accountId: string): AgainSource => ({...source, accountId});
+
+  it("keeps the repeated entry's account, the latest use's when they differ", () => {
+    const picked = pickAgain(
+      [
+        on(e('Milk', 60, 'food', '2026-11-01'), 'cash'),
+        on(e('Milk', 60, 'food', '2026-11-04'), 'bank_a'),
+        on(e('milk', 60, 'food', '2026-11-02'), 'cash'),
+      ],
+      active,
+    );
+    expect(picked).toEqual([{title: 'Milk', amount: 60, categoryId: 'food', accountId: 'bank_a'}]);
+  });
+
+  it("repeats the last expense on that expense's account", () => {
+    expect(pickLast([on(e('Milk', 60, 'food', '2026-11-04'), 'bank_a')], active)).toEqual({
+      title: 'Milk',
+      amount: 60,
+      categoryId: 'food',
+      accountId: 'bank_a',
+    });
+  });
+});

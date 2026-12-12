@@ -19,6 +19,7 @@ import {
   openingAtStart,
   openingBetween,
   partsOf,
+  shownParts,
   standingOf,
   type CheckpointPoint,
   type FlowsBetween,
@@ -80,7 +81,9 @@ describe('balanceOn', () => {
     expect(balanceOn([], opening, flowsOf(rows), '2026-11-01')).toBe(1400);
   });
 
-  it('a checkpoint is the balance at the end of its day: rows that day and before it no longer count', () => {
+  it('a checkpoint not made on its own day is the balance at the end of that day: rows that day and before it no longer count', () => {
+    // Ruling A1: a check made on its own day is the balance when it was made (positions.checkOrder.test.ts).
+    // createdAt 0 (1970) is not on its day, so this one is the end of its day.
     const ordered = [cp('2026-11-01', 2000)];
     expect(balanceOn(ordered, {units: 1000}, flowsOf(rows), '2026-11-01')).toBe(2000);
     expect(balanceOn(ordered, {units: 1000}, flowsOf(rows), '2026-11-03')).toBe(1950);
@@ -158,6 +161,56 @@ describe('partsOf (thesis S5)', () => {
         const {above, below} = partsOf(xs);
         expect(above + below).toBe(xs.reduce((a, b) => a + b, 0));
       }),
+    );
+  });
+});
+
+// FMT-005 (manual-2026-12, the F89 class): in yen Held read ¥220,876 while its parts read "Above zero
+// ¥220,877 · below zero ¥0", and Net worth −¥287,124 against ¥220,877 and −¥508,000: each part was
+// rounded on its own. Shown parts are rounded to the currency and add up to the shown total.
+describe('shownParts (FMT-005)', () => {
+  const units = (amount: number) => Math.round(amount * 10_000);
+  const roundTo = (x: number, decimals: number) => {
+    const step = 10 ** (4 - decimals);
+    return Math.sign(x) * Math.round(Math.abs(x) / step) * step + 0;
+  };
+
+  it('Held in yen: the parts add up to the ¥220,876 shown, and a part that rounds to nothing is none', () => {
+    const shown = shownParts({above: units(220876.85), below: units(-0.4)}, 0);
+    expect(shown).toEqual({above: units(220876), below: 0});
+  });
+
+  it('Net worth in yen: ¥220,877 and −¥508,001 add up to the −¥287,124 shown', () => {
+    const shown = shownParts({above: units(220876.85), below: units(-508000.4)}, 0);
+    expect(shown.above + shown.below).toBe(units(-287124));
+    expect(shown).toEqual({above: units(220877), below: units(-508001)});
+  });
+
+  it('leaves parts that already add up alone', () => {
+    expect(shownParts({above: units(500.25), below: units(-200.5)}, 2)).toEqual({
+      above: units(500.25),
+      below: units(-200.5),
+    });
+  });
+
+  it('at 0, 2 and 3 decimals the shown parts always add up to the shown sum, each within one step of its own', () => {
+    fc.assert(
+      fc.property(
+        fc.integer({min: 0, max: 1e12}),
+        fc.integer({min: -1e12, max: 0}),
+        fc.constantFrom(0, 2, 3),
+        (above, below, decimals) => {
+          const step = 10 ** (4 - decimals);
+          const shown = shownParts({above, below}, decimals);
+          expect(shown.above + shown.below).toBe(roundTo(above + below, decimals));
+          expect(shown.above % step).toBe(0);
+          expect(Math.abs(shown.below) % step).toBe(0); // -100 % 100 is -0
+          expect(shown.above).toBeGreaterThanOrEqual(0);
+          expect(shown.below).toBeLessThanOrEqual(0);
+          expect(Math.abs(shown.above - above)).toBeLessThan(step);
+          expect(Math.abs(shown.below - below)).toBeLessThan(step);
+        },
+      ),
     );
   });
 });

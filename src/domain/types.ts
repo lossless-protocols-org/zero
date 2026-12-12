@@ -182,6 +182,8 @@ export interface DebtData {
   type: DebtType;
   /** 3.0: the account the money moved through; null when it touched none. */
   accountId: string | null;
+  /** 3.0 (D-M): a let-go settlement's expense or money in; null or absent on every other row. */
+  flowId?: string | null;
 }
 
 export interface CurrencyData {

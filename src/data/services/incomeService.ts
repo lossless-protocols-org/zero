@@ -1,14 +1,16 @@
 import {Q} from '@nozbe/watermelondb';
 import type {Clause} from '@nozbe/watermelondb/QueryDescription';
 import {database} from '../database/database';
+import {prepareReopenPaid} from './recurringService';
 import {Income} from '../database/models/Income';
 import {RecurringRule} from '../database/models/RecurringRule';
 import {assertUserId} from './assertUserId';
 import {assertEntryAccount, isUsersActiveAccount, resolveDefaultAccount} from './accountService';
 import {isUsersCategoryOfKind} from './categoryKind';
 import {periodClauses} from './expenseDateRange';
+import {debtDateOnDay, findSettlementOf} from './settlementPair';
 import type {Period} from '../../domain/period';
-import {compareDateKeys, isCalendarDay, isIsoDay} from '../../domain/dates';
+import {compareDateKeys, isCalendarDay, isIsoDay, todayIsoDay} from '../../domain/dates';
 import {toMoneyUnits} from '../../domain/money';
 import type {IncomeData, IsoDay} from '../../domain/types';
 
@@ -142,7 +144,32 @@ export const updateIncome = async (
       date: patch.date ?? income.date,
       categoryId: patch.categoryId ?? income.categoryId,
     });
-    await income.update(i => {
+    // D-M: a let-go settlement's row moves with its money in (amount, day, account).
+    const settlement =
+      patch.amount !== undefined || patch.date !== undefined || patch.accountId !== undefined
+        ? await findSettlementOf(incomeId)
+        : null;
+    if (settlement !== null && patch.date !== undefined && patch.date > todayIsoDay()) {
+      // A debt row is never after today (the debt forms' rule), so neither is its pair.
+      throw new IncomeRuleError('notADay');
+    }
+    const pairedUpdate =
+      settlement === null
+        ? []
+        : [
+            settlement.prepareUpdate(d => {
+              if (patch.amount !== undefined) {
+                d.amount = patch.amount;
+              }
+              if (patch.date !== undefined) {
+                d.date = debtDateOnDay(d.date, patch.date);
+              }
+              if (patch.accountId !== undefined) {
+                d.accountId = patch.accountId;
+              }
+            }),
+          ];
+    const updated = income.prepareUpdate(i => {
       if (patch.categoryId !== undefined) {
         i.categoryId = patch.categoryId;
       }
@@ -159,13 +186,21 @@ export const updateIncome = async (
         i.accountId = patch.accountId;
       }
     });
+    await database.batch(updated, ...pairedUpdate);
   });
 };
 
+/** Deletes a money in. A let-go settlement's money in takes its debt row with it, in one batch (D-M). */
 export const deleteIncome = async (incomeId: string): Promise<void> => {
   await database.write(async () => {
     const income = await database.get<Income>('incomes').find(incomeId);
-    await income.destroyPermanently();
+    const settlement = await findSettlementOf(incomeId);
+    await database.batch(
+      income.prepareDestroyPermanently(),
+      ...(settlement === null ? [] : [settlement.prepareDestroyPermanently()]),
+      // Ruling A11: the entry a Paid made takes the Paid back with it.
+      ...(await prepareReopenPaid(income, todayIsoDay())),
+    );
   });
 };
 

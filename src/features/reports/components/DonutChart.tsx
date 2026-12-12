@@ -175,13 +175,13 @@ const DonutChartComponent: React.FC<DonutChartProps> = ({
 
       {selected ? (
         <View style={[gs.center, gs.absolute, {width: canvas, height: canvas}]} pointerEvents="none">
-          <PrimaryText size={12} color={colors.secondaryText} numberOfLines={1} style={{maxWidth: centreWidth}}>
+          <PrimaryText token="meta" color={colors.secondaryText} numberOfLines={1} style={{maxWidth: centreWidth}}>
             {selected.label ?? selected.key}
           </PrimaryText>
-          <Amount size={18} weight="semibold" color={colors.primaryText} style={{maxWidth: centreWidth}}>
+          <Amount token="barTitle" weight="semibold" color={colors.primaryText} style={{maxWidth: centreWidth}}>
             {formatValue ? formatValue(selected.value) : String(selected.value)}
           </Amount>
-          <PrimaryText size={11} weight="semibold" variant="number" color={selected.color}>
+          <PrimaryText token="micro" weight="semibold" variant="number" color={selected.color}>
             {formatPercent(percent)}
           </PrimaryText>
         </View>

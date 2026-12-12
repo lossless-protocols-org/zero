@@ -26,12 +26,15 @@ export const useAmountCalculator = ({
   onChangeText,
   decimals,
   enabled,
+  allowNegative = false,
 }: {
   value: string;
   onChangeText: (text: string) => void;
   /** The currency's own precision: a yen has no decimals, a dinar has three. */
   decimals: number;
   enabled: boolean;
+  /** One leading minus is kept (a balance below zero); only with the calculator off. */
+  allowNegative?: boolean;
 }) => {
   const [sum, setSum] = useState(value);
   // The last result this field reported, to tell a value the form set itself from our own echo.
@@ -78,8 +81,10 @@ export const useAmountCalculator = ({
 
   const type = useCallback(
     (text: string) =>
-      enabled ? showSum(normalizeAmountExpression(text, decimals)) : onChangeText(normalizeAmountInput(text, decimals)),
-    [enabled, showSum, onChangeText, decimals],
+      enabled
+        ? showSum(normalizeAmountExpression(text, decimals))
+        : onChangeText(normalizeAmountInput(text, decimals, {allowNegative})),
+    [enabled, showSum, onChangeText, decimals, allowNegative],
   );
 
   const press = useCallback(

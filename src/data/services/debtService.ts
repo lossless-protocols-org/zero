@@ -1,9 +1,11 @@
-import {Q} from '@nozbe/watermelondb';
+import {Q, type Model} from '@nozbe/watermelondb';
 import {database} from '../database/database';
 import {Debt} from '../database/models/Debt';
 import type {Debtor} from '../database/models/Debtor';
 import {assertUserId} from './assertUserId';
-import {isUsersActiveAccount, resolveDefaultAccount} from './accountService';
+import {assertEntryAccount, assertPayingAccount, isUsersActiveAccount, resolveDefaultAccount} from './accountService';
+import {assertExpenseEditKeepsRefunds, prepareDestroyRefundsOf} from './refundService';
+import {findFlowOf} from './settlementPair';
 import {normalizeDebtType} from '../../domain/debtType';
 import {isLocalIsoDate, toDayKey, todayIsoDay} from '../../domain/dates';
 import {toMoneyUnits} from '../../domain/money';
@@ -19,6 +21,7 @@ const toDebtData = (d: Debt): DebtData => ({
   date: d.date,
   type: normalizeDebtType(d.type),
   accountId: d.accountId || null,
+  flowId: d.flowId || null,
 });
 
 /** One debt, or null when the id no longer exists (M19). */
@@ -147,6 +150,44 @@ export const updateDebtById = async (
     }
     const {accountId: through, prepared} =
       newAccountId === null ? await resolveDefaultAccount(debt.userId) : {accountId: newAccountId, prepared: []};
+    // D-M: a let-go settlement's expense or money in moves with it (amount, date, account), or nothing does.
+    const flow = await findFlowOf(debt);
+    const pairedUpdate: Model[] = [];
+    if (flow !== null && (newAmount !== undefined || newDate !== undefined || through !== undefined)) {
+      const amount = newAmount ?? debt.amount;
+      const date = newDate ?? debt.date;
+      if (flow.kind === 'expense') {
+        const expense = flow.row;
+        if (through !== undefined) {
+          await assertPayingAccount(debt.userId, through, expense.accountId);
+        }
+        await assertExpenseEditKeepsRefunds(expense.id, {amount, date});
+        pairedUpdate.push(
+          expense.prepareUpdate(e => {
+            e.amount = amount;
+            e.date = date;
+            if (through !== undefined) {
+              e.accountId = through;
+            }
+          }),
+        );
+      } else {
+        const income = flow.row;
+        if (through !== undefined) {
+          await assertEntryAccount(debt.userId, through, income.accountId);
+        }
+        pairedUpdate.push(
+          income.prepareUpdate(i => {
+            i.amount = amount;
+            // Money in is a day: the debt row's time of day is not carried.
+            i.date = toDayKey(date);
+            if (through !== undefined) {
+              i.accountId = through;
+            }
+          }),
+        );
+      }
+    }
     const updated = debt.prepareUpdate(d => {
       if (through !== undefined) {
         d.accountId = through;
@@ -164,17 +205,26 @@ export const updateDebtById = async (
         d.type = newType;
       }
     });
-    await database.batch(...prepared, updated);
+    await database.batch(...prepared, updated, ...pairedUpdate);
   });
 };
 
 /**
- * Deletes a debt by ID
+ * Deletes a debt by ID. A let-go settlement row takes its expense (with any
+ * refunds) or money in with it, in the same batch (D-M): the forgiven amount
+ * is never left counted once in the person and again in Spent or Money in.
  */
 export const deleteDebtById = async (debtId: string): Promise<void> => {
   await database.write(async () => {
     const debt = await database.get<Debt>('debts').find(debtId);
-    await debt.destroyPermanently();
+    const flow = await findFlowOf(debt);
+    const paired =
+      flow === null
+        ? []
+        : flow.kind === 'expense'
+          ? [...(await prepareDestroyRefundsOf(flow.row.id)), flow.row.prepareDestroyPermanently()]
+          : [flow.row.prepareDestroyPermanently()];
+    await database.batch(...paired, debt.prepareDestroyPermanently());
   });
 };
 

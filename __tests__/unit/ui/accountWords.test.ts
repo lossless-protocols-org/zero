@@ -1,46 +1,43 @@
 /** The words the held-and-owed model shows: a class's one word, and the label an account's kind is shown under. */
 import type {TFunction} from 'i18next';
 import {
-  CLASS_ICON,
-  CLASS_LABEL,
-  CLASS_MEANING,
   balanceWordOf,
   formatBalance,
   headingOf,
-  kindLabelOf,
   pricedSentence,
+  signedAmount,
   standingWords,
+  toneOf,
 } from '../../../src/ui/accountWords';
-import {ACCOUNT_CLASSES} from '../../../src/domain/accounts';
 
 // The keys themselves stand in for the words: what is under test is which key is asked for.
 const t = ((key: string) => key) as unknown as TFunction;
 
-it('every class has its word, its meaning and its icon', () => {
-  for (const accountClass of ACCOUNT_CLASSES) {
-    expect(CLASS_LABEL[accountClass]).toMatch(/^accounts\.class/);
-    expect(CLASS_MEANING[accountClass]).toMatch(/^accounts\.means/);
-    expect(CLASS_ICON[accountClass]).not.toBe('');
-  }
-});
-
-it('a kind is the user’s own word, else the word its stored type stands for, else none', () => {
-  expect(kindLabelOf({type: 'bank', kind: '  Salary  '}, t)).toBe('Salary');
-  expect(kindLabelOf({type: 'bank', kind: ''}, t)).toBe('accounts.typeBank');
-  expect(kindLabelOf({type: 'cash', kind: ''}, t)).toBe('accounts.typeCash');
-  expect(kindLabelOf({type: 'wallet', kind: ''}, t)).toBe('accounts.typeWallet');
-  expect(kindLabelOf({type: 'card', kind: ''}, t)).toBe('accounts.kindCredit');
-  expect(kindLabelOf({type: 'card', kind: 'Later'}, t)).toBe('Later');
-  expect(kindLabelOf({type: 'loan', kind: ''}, t)).toBe('');
-  expect(kindLabelOf({type: 'investment', kind: ''}, t)).toBe('');
-  expect(kindLabelOf({type: 'other', kind: ''}, t)).toBe('');
-});
-
 it('a balance below zero reads with a minus sign', () => {
   const format = (n: number) => `₹${n}`;
-  expect(formatBalance(format, -200)).toBe('−₹200');
+  expect(formatBalance(format, -200)).toBe('−\u2060₹200');
   expect(formatBalance(format, 200)).toBe('₹200');
   expect(formatBalance(format, 0)).toBe('₹0');
+});
+
+// B15 part 1 (F89, A-097, I-108): the sign is chosen after rounding, so −0.40 yen is "¥0", never "−¥0".
+it('prints no sign for a balance that rounds to zero in the currency', () => {
+  const yen = (n: number) => `¥${Math.round(n) === 0 ? 0 : Math.round(n)}`;
+  expect(formatBalance(yen, -0.4)).toBe('¥0');
+  expect(signedAmount(yen, -0.4)).toBe('¥0');
+  expect(signedAmount(yen, 0.4)).toBe('¥0');
+  expect(formatBalance(yen, -0.6)).toBe('−\u2060¥1');
+  expect(signedAmount(yen, 0.6)).toBe('+\u2060¥1');
+});
+
+// NEW-16 (design audit 2026-12): the one signed-amount helper; the accounts and reports twins are gone.
+it('a change shows its direction: a plus before a rise, a minus sign before a fall, nothing before zero', () => {
+  const format = (n: number) => `₹${n}`;
+  expect(signedAmount(format, 2400)).toBe('+\u2060₹2400');
+  expect(signedAmount(format, 289)).toBe('+\u2060₹289');
+  expect(signedAmount(format, -300)).toBe('−\u2060₹300');
+  expect(signedAmount(format, 0)).toBe('₹0');
+  expect(signedAmount(format, -0)).toBe('₹0');
 });
 
 describe('the Money and Debts words (build brief 2026-11-22)', () => {
@@ -62,7 +59,7 @@ describe('the Money and Debts words (build brief 2026-11-22)', () => {
     expect(balanceWordOf('owed', 5)).toBe('owesYou');
     expect(standingWords(format, 'owed', -3180, fill)).toBe('accounts.youOweLower|₹3180');
     expect(standingWords(format, 'owed', 14_000, fill)).toBe('accounts.owesYouLower|₹14000');
-    expect(standingWords(format, 'held', -5, fill)).toBe('−₹5');
+    expect(standingWords(format, 'held', -5, fill)).toBe('−\u2060₹5');
   });
 
   it('S7: one sentence per day the priced accounts were last counted', () => {
@@ -104,4 +101,14 @@ describe('the Money and Debts words (build brief 2026-11-22)', () => {
       ),
     ).toBe('accounts.pricedCheckedQuiet|Mutual funds|11-01 accounts.pricedCheckedMoved|Fixed deposit|11-01');
   });
+});
+
+// X20 (design audit 2026-12): one tone rule — `owed` below zero, `positive` above, neutral (undefined) at zero
+// and −0. Phase 2 (B1 spec C) names the roles, not the hues.
+describe('toneOf', () => {
+  const colors = {owed: 'red', positive: 'green'};
+  it('is red below zero', () => expect(toneOf(-5, colors)).toBe('red'));
+  it('is neutral at zero', () => expect(toneOf(0, colors)).toBeUndefined());
+  it('is neutral at −0', () => expect(toneOf(-0, colors)).toBeUndefined());
+  it('is green above zero', () => expect(toneOf(5, colors)).toBe('green'));
 });

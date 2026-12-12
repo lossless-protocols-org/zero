@@ -8,18 +8,27 @@ import {navigate} from '../../../../platform/navigationUtils';
 import {useDialog} from '../../../../ui/context/DialogContext';
 import {isOnboardedPreference} from '../../../../platform/onboarding';
 import {appendErrorLog} from '../../../../platform/errorLog';
+import {formatNumber} from '../../../../platform/numberFormat';
 import {wipeUserStorage} from '../../../../platform/storageInventory';
+import {useAppDispatch} from '../../../../store/hooks';
+import {resetSession} from '../../../../store/rootReducer';
 
-type ShowDialog = ReturnType<typeof useDialog>['showDialog'];
+type Dialogs = Pick<ReturnType<typeof useDialog>, 'showDialog' | 'showChoice'>;
 
 /** 'delete' for an empty or seeded-only device; otherwise only after an explicit yes. */
 const askAboutExistingRecords = async (
   counts: RecordCounts,
-  showDialog: ShowDialog,
+  {showDialog, showChoice}: Dialogs,
   t: TFunction,
 ): Promise<'keep' | 'delete' | 'cancel'> => {
   const confirmDelete = async (message: string) =>
-    (await showDialog({type: 'warning', message, okLabel: t('common.delete'), cancelLabel: t('common.cancel')}))
+    (await showDialog({
+      type: 'warning',
+      tone: 'danger',
+      message,
+      okLabel: t('common.delete'),
+      cancelLabel: t('common.cancel'),
+    }))
       ? 'delete'
       : 'cancel';
 
@@ -32,21 +41,25 @@ const askAboutExistingRecords = async (
     return 'delete';
   }
   const expenses = counts.byTable['expenses'] ?? 0;
+  // `count` picks the plural; the copy prints `countText`, grouped the locale's way ("12,000", I-450).
+  const howMany = {count: expenses, countText: formatNumber(expenses)};
   if ((counts.byTable['users'] ?? 0) > 0) {
     const hasTransactions = expenses > 0;
-    const keep = await showDialog({
+    const keep = await showChoice({
       type: 'info',
-      message: hasTransactions
-        ? t('welcome.existingDataPrompt', {count: expenses})
-        : t('welcome.existingRecordsPrompt'),
+      message: hasTransactions ? t('welcome.existingDataPrompt', howMany) : t('welcome.existingRecordsPrompt'),
       okLabel: t('welcome.keepData'),
       cancelLabel: t('welcome.startFresh'),
     });
-    if (keep) {
+    if (keep === 'ok') {
       return 'keep';
     }
+    // A dismiss (backdrop, back) is not "Start fresh": nothing happens (X1).
+    if (keep === 'dismissed') {
+      return 'cancel';
+    }
     return confirmDelete(
-      hasTransactions ? t('welcome.deleteExistingConfirm', {count: expenses}) : t('welcome.deleteRecordsConfirm'),
+      hasTransactions ? t('welcome.deleteExistingConfirm', howMany) : t('welcome.deleteRecordsConfirm'),
     );
   }
   // No user row: Zero cannot show these records, so keeping is not on offer,
@@ -57,7 +70,8 @@ const askAboutExistingRecords = async (
 export const useWelcome = () => {
   const colors = useThemeColors();
   const {t} = useTranslation();
-  const {showDialog, showAlert} = useDialog();
+  const {showDialog, showChoice, showAlert} = useDialog();
+  const dispatch = useAppDispatch();
   const busyRef = useRef(false);
   const [isBusy, setIsBusy] = useState(false);
 
@@ -94,7 +108,7 @@ export const useWelcome = () => {
         return;
       }
 
-      const choice = await askAboutExistingRecords(counts, showDialog, t);
+      const choice = await askAboutExistingRecords(counts, {showDialog, showChoice}, t);
       if (choice === 'keep') {
         isOnboardedPreference.set(true);
         return;
@@ -121,12 +135,15 @@ export const useWelcome = () => {
       } catch (error) {
         appendErrorLog(error, false);
       }
+      // The session ends with the data, as after Delete all data (useDataActions): a user id kept
+      // from a name saved earlier pointed at a deleted row, and the next name could not be saved (B01).
+      dispatch(resetSession());
       navigate('PersonalizeScreen');
     } finally {
       busyRef.current = false;
       setIsBusy(false);
     }
-  }, [showAlert, showDialog, t]);
+  }, [dispatch, showAlert, showChoice, showDialog, t]);
 
   return {
     colors,

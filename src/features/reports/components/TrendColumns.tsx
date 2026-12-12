@@ -85,7 +85,7 @@ export const TrendColumns: React.FC<TrendColumnsProps> = ({columns, selectedKey,
                     style={[
                       styles.part,
                       styles.onAnother,
-                      {height: partHeight(column.over, true), backgroundColor: colors.accentRed},
+                      {height: partHeight(column.over, true), backgroundColor: colors.owed},
                     ]}
                   />
                 ) : null}
@@ -95,7 +95,7 @@ export const TrendColumns: React.FC<TrendColumnsProps> = ({columns, selectedKey,
                     style={[
                       styles.part,
                       column.spent > 0 && styles.onAnother,
-                      {height: partHeight(column.kept, column.spent > 0), backgroundColor: colors.accentGreen},
+                      {height: partHeight(column.kept, column.spent > 0), backgroundColor: colors.positiveFill},
                     ]}
                   />
                 ) : null}
@@ -128,7 +128,7 @@ export const TrendColumns: React.FC<TrendColumnsProps> = ({columns, selectedKey,
           <View key={column.key} style={[gs.flex1, gs.itemsCenter]}>
             {!everyOther || (columns.length - 1 - index) % 2 === 0 ? (
               <PrimaryText
-                size={10}
+                token="micro"
                 color={column.key === selectedKey ? colors.primaryText : colors.secondaryText}
                 weight={column.key === selectedKey ? 'bold' : 'regular'}
                 numberOfLines={1}

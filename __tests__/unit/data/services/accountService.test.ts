@@ -14,7 +14,6 @@ import {
   AccountRuleError,
   createAccount,
   EntryAccountError,
-  renameAccountKind,
   resolveDefaultAccount,
   setAccountArchived,
   setDefaultAccount,
@@ -187,47 +186,6 @@ describe('archive and default', () => {
     const other = await createAccount(userId, fields());
     await updateAccount(other, {type: 'card'});
     expect((await find(other)).type).toBe('card');
-  });
-});
-
-describe('renameAccountKind', () => {
-  it('gives the accounts named the new word, cleaned, in one batch, archived ones included', async () => {
-    const gold = await createAccount(userId, fields({name: 'Gold bond', type: 'investment', kind: 'Gold'}));
-    const coins = await createAccount(userId, fields({name: 'Coins', type: 'investment', kind: 'gold'}));
-    const funds = await createAccount(userId, fields({name: 'Index', type: 'investment', kind: 'Funds'}));
-    await setAccountArchived(coins, true);
-    const batch = jest.spyOn(database, 'batch');
-    await renameAccountKind(userId, 'save', [gold, coins], '  Precious   metal ');
-    expect(batch).toHaveBeenCalledTimes(1);
-    batch.mockRestore();
-    expect((await find(gold)).kind).toBe('Precious metal');
-    expect((await find(coins)).kind).toBe('Precious metal');
-    expect((await find(funds)).kind).toBe('Funds');
-  });
-
-  it('gives an account that had no word of its own one, and leaves its stored type alone', async () => {
-    await renameAccountKind(userId, 'spend', [cash], 'Pocket');
-    expect(await find(cash)).toMatchObject({kind: 'Pocket', type: 'cash'});
-  });
-
-  it('passes over an account of another class or another user, and writes nothing when nothing differs', async () => {
-    const card = await createAccount(userId, fields({name: 'Amex', type: 'card', kind: 'Later'}));
-    const other = await services.createUser('Ravi', '');
-    const theirs = defaultAccountId(other);
-    const batch = jest.spyOn(database, 'batch');
-    await renameAccountKind(userId, 'spend', [card, theirs], 'Pocket');
-    await renameAccountKind(userId, 'card', [card], 'Later');
-    expect(batch).not.toHaveBeenCalled();
-    batch.mockRestore();
-    expect((await find(card)).kind).toBe('Later');
-    expect((await find(theirs)).kind ?? '').toBe('');
-  });
-
-  it('refuses an empty word or one too long, and changes nothing', async () => {
-    const card = await createAccount(userId, fields({name: 'Amex', type: 'card', kind: 'Later'}));
-    expect(await accountRule(renameAccountKind(userId, 'card', [card], '   '))).toBe('kindEmpty');
-    expect(await accountRule(renameAccountKind(userId, 'card', [card], 'x'.repeat(21)))).toBe('kindTooLong');
-    expect((await find(card)).kind).toBe('Later');
   });
 });
 

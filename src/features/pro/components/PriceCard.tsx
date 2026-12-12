@@ -26,17 +26,17 @@ export const PriceCard: React.FC<PriceCardProps> = ({title, price, terms, note, 
   const off = disabled || busy;
   return (
     <View style={[gs.flex1, gs.rounded12, styles.card, {backgroundColor: colors.primaryBackground}]}>
-      <PrimaryText size={14} weight="semibold" accessibilityRole="header">
+      <PrimaryText token="body" weight="semibold" accessibilityRole="header">
         {title}
       </PrimaryText>
-      <PrimaryText size={13} variant="number" style={styles.price}>
+      <PrimaryText token="meta" variant="number" style={styles.price}>
         {price}
       </PrimaryText>
-      <PrimaryText size={11} color={colors.secondaryText} style={styles.terms}>
+      <PrimaryText token="meta" color={colors.secondaryText} style={styles.terms}>
         {terms}
       </PrimaryText>
       {note ? (
-        <PrimaryText size={11} color={colors.accentGreen} style={styles.note}>
+        <PrimaryText token="meta" color={colors.positive} style={styles.note}>
           {note}
         </PrimaryText>
       ) : null}
@@ -53,12 +53,12 @@ export const PriceCard: React.FC<PriceCardProps> = ({title, price, terms, note, 
           gs.rounded12,
           gs.center,
           styles.pill,
-          {backgroundColor: disabled && !busy ? colors.secondaryText : colors.primaryText},
+          {backgroundColor: disabled && !busy ? colors.disabledFill : colors.primaryText},
         ]}>
         {busy ? (
-          <ActivityIndicator color={colors.buttonText} />
+          <ActivityIndicator color={colors.onInk} />
         ) : (
-          <PrimaryText size={13} weight="semibold" color={colors.buttonText}>
+          <PrimaryText token="meta" weight="semibold" color={colors.onInk}>
             {action}
           </PrimaryText>
         )}

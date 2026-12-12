@@ -11,6 +11,8 @@ export const insightText = (
   t: TFunction,
   money: (amount: number) => string,
   categoryName: (categoryId: string) => string,
+  /** A month key ('YYYY-MM') as a month and year ("May 2026"). */
+  monthYear: (key: string) => string,
 ): string => {
   switch (insight.kind) {
     case 'spentAboveAverage':
@@ -39,10 +41,11 @@ export const insightText = (
         percent: insight.percent,
         spent: money(insight.spent),
       });
+    // T4 (design audit 2026-12): named by the month the stretch runs from, not a count of months.
     case 'highestOfMonths':
-      return t('trends.insightHighest', {months: insight.months});
+      return t('trends.insightHighestSince', {month: monthYear(insight.since)});
     case 'lowestOfMonths':
-      return t('trends.insightLowest', {months: insight.months});
+      return t('trends.insightLowestSince', {month: monthYear(insight.since)});
     case 'keptShare':
       return t('trends.insightKept', {
         percent: insight.percent,
