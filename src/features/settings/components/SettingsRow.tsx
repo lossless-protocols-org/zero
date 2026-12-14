@@ -7,6 +7,8 @@ interface SettingsRowProps {
   icon: IconName;
   label: string;
   subtitle?: string;
+  /** The subtitle wraps in full at every size (Row `subtitleWraps`). */
+  subtitleWraps?: boolean;
   value?: string;
   /** A control at the end (a chip, a badge). An on/off setting is a ToggleRow instead. */
   valueNode?: React.ReactNode;
@@ -24,6 +26,7 @@ const SettingsRowView: React.FC<SettingsRowProps> = ({
   icon,
   label,
   subtitle,
+  subtitleWraps,
   value,
   valueNode,
   onPress,
@@ -37,6 +40,7 @@ const SettingsRowView: React.FC<SettingsRowProps> = ({
       title={label}
       titleColor={destructive ? colors.danger : undefined}
       subtitle={subtitle}
+      subtitleWraps={subtitleWraps}
       value={value}
       trailing={valueNode}
       chevron={Boolean(onPress) && !valueNode}

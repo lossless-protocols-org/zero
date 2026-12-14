@@ -9,6 +9,7 @@ import React, {
   type ReactNode,
 } from 'react';
 import type {IconName} from '../atoms/IconRegistry';
+import {markSheetShown} from '../hooks/useSheetShown';
 
 export type DialogType = 'success' | 'warning' | 'error' | 'info';
 
@@ -107,8 +108,14 @@ interface InternalDialog extends DialogDisplay {
   reject: (reason: Error) => void;
 }
 
-/** Fade-out time of the Modal before the next queued dialog is presented. */
-const DISMISS_DELAY_MS = 400;
+/**
+ * Fade-out time of the Modal before the next queued dialog is presented. Also what a caller waits
+ * before presenting or dismissing a view of its own after a dialog closed (useAskDiscard, N-64).
+ */
+export const DISMISS_DELAY_MS = 400;
+
+/** The dialog's id among the windows that block a sheet (useSheetShown). */
+const DIALOG_WINDOW = 'app-dialog';
 
 /**
  * Rejection for dialogs still open when the provider unmounts (the app is
@@ -154,6 +161,8 @@ export const DialogProvider: React.FC<DialogProviderProps> = ({children, DialogV
 
   const present = useCallback((dialog: InternalDialog) => {
     activeRef.current = dialog;
+    // G-08: while a dialog is up no sheet may be presented over it (iOS refuses a second Modal).
+    markSheetShown(DIALOG_WINDOW, true);
     setDisplay(dialog);
     setVisible(true);
   }, []);
@@ -169,6 +178,8 @@ export const DialogProvider: React.FC<DialogProviderProps> = ({children, DialogV
       }
     }
     activeRef.current = null;
+    // The last dialog's fade-out is over: its Modal is gone.
+    markSheetShown(DIALOG_WINDOW, false);
   }, [present]);
 
   // Idempotent (M5, v2.7.1): a second tap during the fade used to schedule
@@ -200,6 +211,7 @@ export const DialogProvider: React.FC<DialogProviderProps> = ({children, DialogV
       // Full reset, so a remount of this instance (Fast Refresh) starts clean.
       showNextTimerRef.current = null;
       dismissingRef.current = false;
+      markSheetShown(DIALOG_WINDOW, false);
       const pending = [activeRef.current, ...queueRef.current];
       activeRef.current = null;
       queueRef.current = [];

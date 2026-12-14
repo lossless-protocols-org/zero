@@ -17,8 +17,12 @@ afterEach(() => jest.restoreAllMocks());
 it('says what stays free before it says what is new', async () => {
   await renderWithTheme(<WhatsNewScreen />);
   expect(screen.getByRole('header', {name: 'pro.whatsNewTitle'})).toBeTruthy();
-  const lines = screen.getAllByText(/^pro\.whatsNew(Free|Pro|Where)$/).map(node => node.props['children'] as string);
-  expect(lines).toEqual(['pro.whatsNewFree', 'pro.whatsNewPro', 'pro.whatsNewWhere']);
+  const lines = screen
+    .getAllByText(/^pro\.whatsNew(Free|Moved|Pro|Where)$/)
+    // Cast: these Text nodes render one plain string each.
+    .map(node => node.props['children'] as string);
+  // E-04: what moved (money in to Home, debts to their own tab) comes above the Pro line.
+  expect(lines).toEqual(['pro.whatsNewFree', 'pro.whatsNewMoved', 'pro.whatsNewPro', 'pro.whatsNewWhere']);
 });
 
 it('Done goes back and opens nothing', async () => {

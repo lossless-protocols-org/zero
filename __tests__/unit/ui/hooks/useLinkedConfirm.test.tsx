@@ -55,7 +55,7 @@ jest.mock('@react-navigation/native', () => ({
 
 const WHEN = '2026-11-21T10:00:00';
 const ALSO_DELETES_EXPENSE =
-  'This also deletes “Anindita” ₹2000. The two were written together when a debt was let go, so they go together.';
+  'This also deletes “Mira” ₹2000. The two were written together when a debt was let go, so they go together.';
 
 let userId = '';
 let friend = '';
@@ -72,7 +72,7 @@ beforeEach(async () => {
   userId = await services.createUser('Asha', '');
   await services.createCurrency('INR', '₹', 'Indian Rupee', userId);
   gifts = await services.createCategory('Gifts', userId, 'gift', '#111111', 'expense');
-  friend = await services.createDebtor('Anindita', userId, 'user', 'Friends', '#222222');
+  friend = await services.createDebtor('Mira', userId, 'user', 'Friends', '#222222');
   await store.dispatch(fetchUserData());
   await store.dispatch(fetchCurrency());
   await store.dispatch(fetchCategories());
@@ -87,7 +87,7 @@ const letGo = (amount: number, categoryId: string) =>
     categoryId,
     accountId: null,
     description: SETTLEMENT_DESCRIPTION,
-    title: 'Anindita',
+    title: 'Mira',
   });
 
 /** They owe 5,000; 2,000 of it let go: the settlement row and its expense. */
@@ -264,10 +264,10 @@ it('a linked expense edit of the title alone moves nothing and asks nothing', as
     throw new Error('no expense');
   }
   const {result} = await renderHookInApp(() => useExpenseForm(expense));
-  await act(() => result.current.setExpenseTitle('Anindita, trip'));
+  await act(() => result.current.setExpenseTitle('Mira, trip'));
   await act(() => result.current.save());
   expect(dialogsShown()).toEqual([]);
-  expect((await getExpenseById(expenseId))?.title).toBe('Anindita, trip');
+  expect((await getExpenseById(expenseId))?.title).toBe('Mira, trip');
 });
 
 it('a linked money-in edit of the note alone moves nothing and asks nothing', async () => {
@@ -277,8 +277,8 @@ it('a linked money-in edit of the note alone moves nothing and asks nothing', as
     throw new Error('no money in');
   }
   const {result} = await renderHookInApp(() => useIncomeForm(income));
-  await act(() => result.current.setNote('Anindita, loan'));
+  await act(() => result.current.setNote('Mira, loan'));
   await act(() => result.current.save());
   expect(dialogsShown()).toEqual([]);
-  expect((await getIncomeById(incomeId))?.note).toBe('Anindita, loan');
+  expect((await getIncomeById(incomeId))?.note).toBe('Mira, loan');
 });

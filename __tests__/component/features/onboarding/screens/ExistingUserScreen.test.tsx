@@ -57,7 +57,8 @@ it('blocks leaving the screen while a restore is running or once it has finished
 
   await chooseFile();
 
-  expect(screen.getByText('existingUser.allDone')).toBeTruthy();
+  // Waits: under a loaded run the restore's last write can land after the press resolves (W7).
+  expect(await screen.findByText('existingUser.allDone', {}, {timeout: 4000})).toBeTruthy();
   expect(leavingBlocked()).toBe(true);
   expect(screen.queryByLabelText('common.goBack')).toBeNull();
 });

@@ -18,7 +18,7 @@ export const storeDiagnosticLines = (
         ? `answered, ${lastAnswer.records} ${lastAnswer.records === 1 ? 'record' : 'records'}`
         : `did not say (${lastAnswer.reason})`;
   return [
-    `pro: ${entitlement.state}${entitlement.alsoSubscribed ? ' (a subscription is still renewing)' : ''}`,
+    `pro: ${entitlement.state}`,
     `product: ${entitlement.productId ?? 'none'}`,
     `period ends: ${entitlement.expiresAtMs === null ? 'not known' : new Date(entitlement.expiresAtMs).toISOString()}`,
     `renews: ${entitlement.willRenew === null ? 'not known' : entitlement.willRenew ? 'yes' : 'no'}`,

@@ -40,7 +40,7 @@ afterEach(async () => {
 });
 
 it('with Pro: the period’s gaps, and a change in net worth that is Kept + value change + Unexplained', async () => {
-  await act(async () => setEntitlement({state: 'lifetime'}));
+  await act(async () => setEntitlement({state: 'subscribed'}));
   const {result} = await renderHookInApp(() => usePeriodArticulation('2026-11-01', '2026-11-30'));
   await waitFor(() => expect(result.current).not.toBeNull());
   const sum = result.current;
@@ -52,7 +52,7 @@ it('with Pro: the period’s gaps, and a change in net worth that is Kept + valu
 });
 
 it('counts the moves dated in the days asked for, and only those', async () => {
-  await act(async () => setEntitlement({state: 'lifetime'}));
+  await act(async () => setEntitlement({state: 'subscribed'}));
   const day = await renderHookInApp(() => usePeriodArticulation('2026-11-12', '2026-11-12'));
   await waitFor(() => expect(day.result.current?.moveCount).toBe(1));
   const other = await renderHookInApp(() => usePeriodArticulation('2026-11-11', '2026-11-11'));

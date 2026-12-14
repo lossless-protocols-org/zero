@@ -40,12 +40,12 @@ it('shows no name error while default chips are picked and the name is blank', a
   const name = screen.getByLabelText('category.nameLabel');
   await fireEvent.changeText(name, 'x');
   await fireEvent.changeText(name, '');
-  expect(screen.getByText(/at least 1 character/)).toBeTruthy();
+  expect(screen.getByText(/Enter a category name/)).toBeTruthy();
   const chip = screen.getAllByRole('button').find(button => button.props['accessibilityState']?.selected === false);
   expect(chip).toBeDefined();
   // Safe: asserted defined on the line above.
   await fireEvent.press(chip!);
-  expect(screen.queryByText(/at least 1 character/)).toBeNull();
+  expect(screen.queryByText(/Enter a category name/)).toBeNull();
   expect(screen.queryByText(/can only contain/)).toBeNull();
   expect(screen.getByRole('button', {name: 'common.add'}).props['accessibilityState']).toMatchObject({disabled: false});
 });

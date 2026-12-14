@@ -9,6 +9,7 @@ import {useThemeColors} from '../../../ui/hooks/useThemeColors';
 import {RowTile} from '../../../ui/molecules/Row';
 import {displayCategoryName} from '../../../i18n/displayNames';
 import {gs} from '../../../ui/globalStyles';
+import {logRejection} from '../../../platform/errorLog';
 
 /**
  * Where the entries of a category being deleted should go (thesis section 4,
@@ -21,15 +22,14 @@ export const CategoryMergeSheet: React.FC<SheetProps<'category-merge-sheet'>> = 
   const {name, uses, categories, onSelect, onArchive} = props.payload ?? {};
 
   const archiveInstead = useCallback(() => {
-    void SheetManager.hide(props.sheetId);
-    setTimeout(() => onArchive?.(), 250);
+    // N-02: once the sheet's Modal is gone, not on a timer (I-038, as BudgetSheet).
+    logRejection(SheetManager.hide(props.sheetId).then(() => onArchive?.()));
   }, [props.sheetId, onArchive]);
 
   const pick = useCallback(
     (id: string) => {
-      void SheetManager.hide(props.sheetId);
-      // Let the sheet finish closing before the confirmation opens.
-      setTimeout(() => onSelect?.(id), 250);
+      // The confirmation opens once the sheet's Modal is gone (N-02).
+      logRejection(SheetManager.hide(props.sheetId).then(() => onSelect?.(id)));
     },
     [props.sheetId, onSelect],
   );

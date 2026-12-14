@@ -25,11 +25,6 @@ data class StoreResult(val code: Code, val name: String) {
   }
 }
 
-enum class ProductType {
-  SUBSCRIPTION,
-  ONE_TIME,
-}
-
 /** A purchase as Play's client returns it (`com.android.billingclient.api.Purchase`). */
 data class StorePurchase(
     val productIds: List<String>,
@@ -58,20 +53,27 @@ interface PlayStore {
   fun connect(done: (StoreResult) -> Unit)
 
   /**
-   * What this Google account holds of [type], from the Play Store's own cache.
+   * The subscriptions this Google account holds, from the Play Store's own cache.
    * [includeSuspended] also asks for subscriptions that are paused or on hold;
    * a Play Store too old to know the question answers FEATURE_NOT_SUPPORTED.
    */
-  fun purchases(type: ProductType, includeSuspended: Boolean, done: (StoreResult, List<StorePurchase>) -> Unit)
+  fun purchases(includeSuspended: Boolean, done: (StoreResult, List<StorePurchase>) -> Unit)
 
-  /** The products of [type] among [ids] that Play offers this buyer; one it does not is simply absent. */
-  fun products(ids: List<String>, type: ProductType, done: (StoreResult, List<PlayProduct>) -> Unit)
+  /** The subscriptions among [ids] that Play offers this buyer; one it does not is simply absent. */
+  fun products(ids: List<String>, done: (StoreResult, List<PlayProduct>) -> Unit)
 
   /**
    * Opens Play's purchase sheet for [productId]. [done] says only whether the
    * sheet opened; how the purchase ends arrives through [onPurchasesUpdated].
    */
-  fun launch(activity: Activity, productId: String, type: ProductType, offerToken: String?, done: (StoreResult) -> Unit)
+  fun launch(activity: Activity, productId: String, offerToken: String?, done: (StoreResult) -> Unit)
+
+  /**
+   * Opens Play's purchase sheet for the one-time product [productId]. Used only by the capture
+   * build's key check ([PlayBilling.keyCheck], [PurchaseSample.KEY_CHECK]); zero sells no
+   * one-time product. As with [launch], the outcome arrives through [onPurchasesUpdated].
+   */
+  fun launchOneTime(activity: Activity, productId: String, done: (StoreResult) -> Unit)
 
   /** Tells Play the purchase was delivered. Without it Play refunds the purchase after three days. */
   fun acknowledge(token: String, done: (StoreResult) -> Unit)

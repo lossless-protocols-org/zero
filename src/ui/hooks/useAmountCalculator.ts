@@ -13,7 +13,8 @@ import {
  * The amount field's text and what it reports to the form (AmountInput).
  *
  * Calculator off: the field shows `value`; typing is normalised (a comma
- * keyboard's decimal becomes a dot, extra decimals are dropped) and reported.
+ * keyboard's decimal becomes a dot, a second point is dropped; decimals past
+ * the currency's are kept, F82) and reported.
  *
  * Calculator on: the field shows the SUM the user types ("120+35"); the form
  * only ever receives its RESULT ("155"), or '' while it is not one, so every
@@ -81,15 +82,13 @@ export const useAmountCalculator = ({
 
   const type = useCallback(
     (text: string) =>
-      enabled
-        ? showSum(normalizeAmountExpression(text, decimals))
-        : onChangeText(normalizeAmountInput(text, decimals, {allowNegative})),
-    [enabled, showSum, onChangeText, decimals, allowNegative],
+      enabled ? showSum(normalizeAmountExpression(text)) : onChangeText(normalizeAmountInput(text, {allowNegative})),
+    [enabled, showSum, onChangeText, allowNegative],
   );
 
   const press = useCallback(
-    (key: AmountOperator | '=') => (key === '=' ? settle() : showSum(appendAmountOperator(sum, key, decimals))),
-    [settle, showSum, sum, decimals],
+    (key: AmountOperator | '=') => (key === '=' ? settle() : showSum(appendAmountOperator(sum, key))),
+    [settle, showSum, sum],
   );
 
   return {

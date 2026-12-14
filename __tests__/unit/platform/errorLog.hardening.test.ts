@@ -135,7 +135,8 @@ describe('appendErrorLog takes any thrown value', () => {
     clearErrorLog();
     appendErrorLog('disk full');
     appendErrorLog({code: 'E_PICKER', detail: 'cancelled'});
-    expect(getErrorLog().map(e => e.message)).toEqual(['disk full', '{"code":"E_PICKER","detail":"cancelled"}']);
+    // E-09 (launch fix run): an object's keys and its error code; other text in it is replaced.
+    expect(getErrorLog().map(e => e.message)).toEqual(['disk full', '{code: E_PICKER, detail: <text>}']);
   });
 });
 

@@ -137,8 +137,13 @@ const PeriodTable: React.FC<{view: AccountView; owedTerms: boolean}> = ({view, o
   return (
     <View style={[gs.rounded12, gs.px14, gs.py12, {backgroundColor: colors.containerColor}]} testID="account-period">
       <FigureLine
-        label={owedTerms ? t('accounts.youOwedOn', {date: onDay}) : t('accounts.onDay', {date: onDay})}
-        figure={formatBalance(formatAmount, turn * p.start)}
+        // N-79: paid past zero it "Owed you", the figure with no sign, as the last line says "Owes you now".
+        label={
+          owedTerms
+            ? t(p.start > 0 ? 'accounts.owedYouOn' : 'accounts.youOwedOn', {date: onDay})
+            : t('accounts.onDay', {date: onDay})
+        }
+        figure={owedTerms ? formatAmount(Math.abs(p.start)) : formatBalance(formatAmount, p.start)}
       />
       {person ? null : (
         <FigureLine

@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- About 4×3 and up: a bigger figure, the category chips, the budget and money in. -->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layoutDirection="ltr"
     android:id="@android:id/background"
     style="@style/ZeroWidget.Root"
     android:orientation="vertical"
@@ -20,6 +21,7 @@
 
         <TextView
             android:id="@+id/spent_month"
+            android:importantForAccessibility="no"
             style="@style/ZeroWidget.Figure"
             android:layout_height="48dp"
             android:autoSizeMaxTextSize="40sp" />
@@ -31,6 +33,7 @@
 
             <TextView
                 android:id="@+id/today_label"
+                android:importantForAccessibility="no"
                 style="@style/ZeroWidget.Label"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
@@ -39,6 +42,7 @@
 
             <TextView
                 android:id="@+id/spent_today"
+                android:importantForAccessibility="no"
                 style="@style/ZeroWidget.Value"
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"

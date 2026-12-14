@@ -10,6 +10,7 @@ import {usePreference} from '../../../ui/hooks/usePreference';
 import {useFormatAmount} from '../../../ui/hooks/useFormatAmount';
 import {useFormatSpend} from '../../../ui/hooks/useFormatSpend';
 import {useOpenEntry} from '../../../ui/hooks/useOpenEntry';
+import {useToday} from '../../../ui/hooks/useFreshWhileFocused';
 import type {ExpenseWithCategory, RefundListRow} from '../../../domain/types';
 import {arrangeRows, listSortPreference} from '../listSort';
 import {toListRows, type IncomeListInput, type IncomeListItemRow, type ListRow} from '../listRows';
@@ -147,9 +148,13 @@ const TransactionListComponent: React.FC<TransactionListProps> = ({
     [openIncome],
   );
 
+  // A-22: a day header's words ("Today", "Yesterday") depend on today, not only on the rows: a new
+  // day (midnight, or a return from the background) names them again even when no row changed.
+  const today = useToday();
   const groupedData = useMemo(
     () => arrangeRows(rows, sort, row => (row.category?.name ? displayCategoryName(row.category.name, t) : '')),
-    [rows, sort, t],
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- today: arrangeRows → groupExpensesByDay → formatCalendar writes "Today" from the clock
+    [rows, sort, t, today],
   );
   const listData: ListItem[] = useMemo(() => {
     const items = flattenDayGroups(groupedData, NO_PENDING, hidden);

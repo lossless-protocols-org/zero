@@ -96,7 +96,7 @@ const incomeCategory = async (s: AccountsSeed) => {
   return id;
 };
 const person = async (s: AccountsSeed) => {
-  const debtorId = await services.createDebtor('Anindita', s.userId, 'user', 'Friends', '#222222');
+  const debtorId = await services.createDebtor('Mira', s.userId, 'user', 'Friends', '#222222');
   const debtId = await services.createDebt(s.userId, 1000, 'lent', debtorId, '2026-11-04T10:00:00', 'Lend', {
     accountId: s.bank,
   });
@@ -118,7 +118,7 @@ const untouched: Array<[string, Opener]> = [
   [
     'a settle',
     async s => {
-      const debtorId = await services.createDebtor('Anindita', s.userId, 'user', 'Friends', '#222222');
+      const debtorId = await services.createDebtor('Mira', s.userId, 'user', 'Friends', '#222222');
       await services.createDebt(s.userId, 1000, 'lent', debtorId, '2026-11-04T10:00:00', 'Lend', {accountId: s.bank});
       return () => ref.navigate('SettleScreen', {debtorId});
     },

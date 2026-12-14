@@ -33,7 +33,6 @@ const same = (a: Entitlement, b: Entitlement): boolean =>
   a.productId === b.productId &&
   a.expiresAtMs === b.expiresAtMs &&
   a.willRenew === b.willRenew &&
-  a.alsoSubscribed === b.alsoSubscribed &&
   a.endedAtMs === b.endedAtMs;
 
 /** The entitlement as last decided. Screens read it through `useEntitlement` (src/ui/hooks). */
@@ -62,6 +61,51 @@ export const getStoreStatus = (): {entitlement: Entitlement; lastAnswer: LastSto
 let queue: Promise<unknown> = Promise.resolve();
 
 /**
+ * How long the store has to answer the ordinary question. Questions go one at a time, so one
+ * the store never answers would hold up every later refresh and every Restore until the app is
+ * restarted. Longer than anything the native side waits for itself (Google Play: 20 s in
+ * all, its 10 s to connect included), so its own, more exact reason arrives first.
+ * @internal Read outside this file only by its tests.
+ */
+export const STORE_ANSWER_TIMEOUT_MS = 30_000;
+
+/**
+ * The same for Restore purchases, which on the App Store waits on a person: `AppStore.sync()`
+ * shows the system's sign-in sheet, and typing a password takes as long as it takes.
+ * @internal Read outside this file only by its tests.
+ */
+export const RESTORE_TIMEOUT_MS = 5 * 60_000;
+
+const TIMED_OUT: StoreAnswer = {kind: 'unknown', reason: 'timeout'};
+
+/**
+ * The store's answer, or "cannot say" once `timeoutMs` has passed without one. An answer that
+ * comes after that is dropped: it is "cannot say" already, which changes nothing (L3), and the
+ * next question reads the store's own cache afresh.
+ */
+const answerWithin = (ask: () => Promise<StoreAnswer>, timeoutMs: number): Promise<StoreAnswer> =>
+  new Promise<StoreAnswer>((resolve, reject) => {
+    const timer = setTimeout(() => resolve(TIMED_OUT), timeoutMs);
+    // Asked inside a promise, so a store that throws instead of rejecting is caught the same way.
+    new Promise<StoreAnswer>(asked => asked(ask())).then(
+      answer => {
+        clearTimeout(timer);
+        resolve(answer);
+      },
+      (error: unknown) => {
+        clearTimeout(timer);
+        reject(error);
+      },
+    );
+  });
+
+interface Decided {
+  entitlement: Entitlement;
+  /** What the store said to this very question; null when asking it broke. */
+  answer: LastStoreAnswer | null;
+}
+
+/**
  * Asks the store, decides, stores the decision if it changed, and reconciles
  * (always: effects follow what is true now, not what just changed, law L4).
  * Never rejects. The store is asked and answered one call at a time, so two
@@ -70,7 +114,7 @@ let queue: Promise<unknown> = Promise.resolve();
  * store.
  */
 export const refreshEntitlement = (billing: Billing, now: () => number = Date.now): Promise<Entitlement> =>
-  decide(() => billing.getEntitlements(), now);
+  decide(() => billing.getEntitlements(), now, STORE_ANSWER_TIMEOUT_MS).then(decided => decided.entitlement);
 
 /**
  * The same, after asking the store to restore first: the Restore purchases
@@ -94,18 +138,11 @@ export const NO_PURCHASES = 'noPurchases';
  * while the restore sheet was up (the app coming back to the front) must not
  * put its own answer in the restore's place.
  */
-export const restoreAndSay = async (
+export const restoreAndSay = (
   billing: Billing,
   now: () => number = Date.now,
-): Promise<{entitlement: Entitlement; answer: LastStoreAnswer | null}> => {
-  let answer: LastStoreAnswer | null = null;
-  const entitlement = await decide(async () => {
-    const said = await billing.restore();
-    answer = summarise(said);
-    return said;
-  }, now);
-  return {entitlement, answer};
-};
+): Promise<{entitlement: Entitlement; answer: LastStoreAnswer | null}> =>
+  decide(() => billing.restore(), now, RESTORE_TIMEOUT_MS);
 
 /** Whether a restore's answer says the store has no purchase for this account, not that it could not say. */
 export const restoreFoundNothing = (answer: LastStoreAnswer | null): boolean =>
@@ -116,11 +153,13 @@ const summarise = (answer: StoreAnswer): LastStoreAnswer =>
     ? {kind: 'known', records: answer.entitlements.length}
     : {kind: 'unknown', reason: answer.reason};
 
-const decide = (ask: () => Promise<StoreAnswer>, now: () => number): Promise<Entitlement> => {
-  const decided = queue.then(async () => {
+const decide = (ask: () => Promise<StoreAnswer>, now: () => number, timeoutMs: number): Promise<Decided> => {
+  const decided = queue.then(async (): Promise<Decided> => {
+    let said: LastStoreAnswer | null = null;
     try {
-      const answer = await ask();
-      lastAnswer = summarise(answer);
+      const answer = await answerWithin(ask, timeoutMs);
+      said = summarise(answer);
+      lastAnswer = said;
       const last = stored.get();
       const next = reduce(answer, last, now());
       if (!same(last, next)) {
@@ -130,12 +169,12 @@ const decide = (ask: () => Promise<StoreAnswer>, now: () => number): Promise<Ent
       // Nothing above throws by contract; if something does, the entitlement stays as it was.
       appendErrorLog(error, false);
     }
-    return stored.get();
+    return {entitlement: stored.get(), answer: said};
   });
   // Whatever happens to this call, the next one still gets its turn.
   queue = decided.then(ignore, ignore);
-  return decided.then(async entitlement => {
-    await reconcile(entitlement);
-    return entitlement;
+  return decided.then(async result => {
+    await reconcile(result.entitlement);
+    return result;
   });
 };

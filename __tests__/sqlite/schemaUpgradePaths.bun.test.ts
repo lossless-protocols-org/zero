@@ -3,27 +3,33 @@
  * in one step with its rows intact, because Play and the App Store deliver
  * a release to all of them at once: schema 1 (2.0: no status indexes),
  * schema 2 (2.1–2.4.2: no budgets table), schema 3 (2.6.x), schema 4
- * (2.7.1: composite index) and schema 5 (2.8: the exact SQL a fresh 2.8.0
- * install runs, frozen from the tag, md5-checked). Since v5 (2.8) the backfill is also checked by
- * VALUE: a structure-only comparison passes even when every UPDATE is a
- * silent no-op. The test runs exactly
- * what the SQLite adapter runs on a device — `stepsForMigration` encoded by
- * `encodeMigrationSteps` — against a database built from the historic schema,
- * and compares the result with a fresh install. Runs under `bun test` only.
+ * (2.7.1: composite index) and schema 5 (2.8).
+ *
+ * Every "before" database here is the exact SQL a fresh install of that
+ * release ran, frozen from its tag and md5-checked (launch item A-09): none is
+ * rebuilt from today's files, so a later edit to a shared definition cannot
+ * make the test agree with itself. How each was derived, and the re-derive
+ * that proves it: references/qa/launch-3.0/A-09/ (fixtures/README.md here).
+ * Since v5 (2.8) the backfill is also checked by VALUE: a structure-only
+ * comparison passes even when every UPDATE is a silent no-op. The test runs
+ * exactly what the SQLite adapter runs on a device (`stepsForMigration`
+ * encoded by `encodeMigrationSteps`) and compares the result with a fresh
+ * install. Runs under `bun test` only.
+ *
+ * Schema 6 (3.0.0) is CLOSED (launch item A-01): today's schema.ts and the
+ * toVersion 6 migration block must equal their frozen copies. A change to
+ * either is a new schema version, 7, with its own block and fixture.
  */
 // describe/it/expect are bun globals, typed here through @types/jest.
 import {Database} from 'bun:sqlite';
 import {createHash} from 'node:crypto';
 import {readFileSync} from 'node:fs';
 import path from 'node:path';
-import {appSchema, tableSchema} from '@nozbe/watermelondb';
 import {stepsForMigration} from '@nozbe/watermelondb/Schema/migrations/stepsForMigration';
 import {encodeMigrationSteps, encodeSchema} from '@nozbe/watermelondb/adapters/sqlite/encodeSchema';
 import {schema} from '../../src/data/database/schema';
 import {migrations} from '../../src/data/database/migrations';
-import {V5_TABLES} from '../../src/data/database/v5Tables';
 import {V6_TABLES} from '../../src/data/database/v6Tables';
-import {EXPENSES_USER_DATE_INDEX_SQL} from '../../src/data/database/indexes';
 import {epochFromIsoDate} from '../../src/domain/isoEpoch';
 import {positionSumsArgs, positionSumsSql} from '../../src/data/services/positionSumsQuery';
 
@@ -33,45 +39,42 @@ interface SchemaRow {
 }
 
 type Historic = 1 | 2 | 3 | 4 | 5;
-type Rebuilt = Exclude<Historic, 5>;
 
-const V5_TABLE_NAMES = new Set(V5_TABLES.map(t => t.name));
 const V6_TABLE_NAMES = new Set(V6_TABLES.map(t => t.name));
-const V5_COLUMNS = new Set(['account_id', 'created_at', 'updated_at', 'kind', 'sort_order']);
-/** Columns v6 adds to tables that existed before it (debts' account_id is already above). */
-const V6_COLUMNS = new Set(['recurring_id', 'month_start_day', 'flow_id']);
-
-/** The tables as they were at `version` (1 to 4), rebuilt from today's definitions. */
-const historicSchema = (version: Rebuilt) =>
-  appSchema({
-    version,
-    tables: Object.values(schema.tables)
-      .filter(table => !V5_TABLE_NAMES.has(table.name) && !V6_TABLE_NAMES.has(table.name))
-      .filter(table => version >= 3 || table.name !== 'budgets')
-      .map(table =>
-        tableSchema({
-          name: table.name,
-          columns: Object.values(table.columns)
-            .filter(column => !V5_COLUMNS.has(column.name) && !V6_COLUMNS.has(column.name))
-            .map(column =>
-              // 2.0 shipped category_status / debtor_status without indexes.
-              version === 1 && (column.name === 'category_status' || column.name === 'debtor_status')
-                ? {...column, isIndexed: false}
-                : column,
-            ),
-          // 2.7.1 (v4) created the composite index on fresh installs.
-          unsafeSql: version === 4 && table.name === 'expenses' ? sql => sql + EXPENSES_USER_DATE_INDEX_SQL : undefined,
-        }),
-      ),
-  });
 
 /**
- * Schema 5 as 2.8.0 shipped it: the SQL a fresh 2.8.0 install runs, frozen from the tag. Not
- * rebuilt from today's files, so a later edit to a shared v5 definition cannot make the test
- * agree with itself. Its checksum guards it against an edit by hand.
+ * The fresh-install SQL of every release that changed the schema, encoded once from that
+ * release's own schema file and never edited; the checksum guards each against an edit by hand.
+ * Schema 1 has no tag: it is commit 30feea9, the last one before the bump to 2 (package 2.0,
+ * versionCode 2). Schema 6 is 3.0.0's.
  */
-const FROZEN_V5 = path.join(__dirname, 'fixtures', 'schema-v5-2.8.0.sql');
-const FROZEN_V5_MD5 = '7058c06cb22384587318c2960a10d8c1';
+const FROZEN_SCHEMAS: Readonly<Record<Historic | 6, {file: string; md5: string}>> = {
+  1: {file: 'schema-v1-2.0.sql', md5: '21c46f5720c76b907941cccc22f7340a'},
+  2: {file: 'schema-v2-2.4.2.sql', md5: 'c5632443ad3ed77a0776c4068b00c5d5'},
+  3: {file: 'schema-v3-2.6.7.sql', md5: '905844672a66034d0d089f85d9dfa4e1'},
+  4: {file: 'schema-v4-2.7.1.sql', md5: 'cb15f692cee1ea805b66f4acd3176d05'},
+  5: {file: 'schema-v5-2.8.0.sql', md5: '7058c06cb22384587318c2960a10d8c1'},
+  6: {file: 'schema-v6-3.0.0.sql', md5: '6785678471d2ba41800b61e36cc448d6'},
+};
+/** The SQL 3.0.0 runs on a 2.8 database: the toVersion 6 block, encoded as the adapter does. */
+const FROZEN_V6_MIGRATION = {file: 'migration-v5-to-v6-3.0.0.sql', md5: '54acb16cc90a0442e26b7bd3e94dceb0'};
+
+/** A frozen file's text, refused if its checksum is not the recorded one. */
+const frozen = ({file, md5}: {file: string; md5: string}): string => {
+  const sql = readFileSync(path.join(__dirname, 'fixtures', file), 'utf8');
+  expect({file, md5: createHash('md5').update(sql).digest('hex')}).toEqual({file, md5});
+  return sql;
+};
+
+/** A file's statements: its three comment lines dropped, then split as SQLite would run them. */
+const statements = (sql: string): string[] =>
+  sql
+    .split('\n')
+    .filter(line => !line.startsWith('--'))
+    .join('\n')
+    .split(';')
+    .map(statement => statement.trim())
+    .filter(Boolean);
 
 /** The v5 tables' rows, as 2.8 writes them (ids as createUser and the v5 backfill give them). */
 const V5_SAMPLE_ROWS: Record<string, string> = {
@@ -118,16 +121,10 @@ const userTables = (db: Database): string[] =>
     .all()
     .map(row => row.name);
 
-/** A historic database with one row in every table it had. */
+/** A database as release `from` made it, from its frozen SQL, with one row in every table it had. */
 const historicDb = (from: Historic): Database => {
   const db = new Database(':memory:');
-  if (from === 5) {
-    const sql = readFileSync(FROZEN_V5, 'utf8');
-    expect(createHash('md5').update(sql).digest('hex')).toBe(FROZEN_V5_MD5);
-    db.exec(sql);
-  } else {
-    db.exec(encodeSchema(historicSchema(from)));
-  }
+  db.exec(frozen(FROZEN_SCHEMAS[from]));
   db.exec(`pragma user_version = ${from}`);
   for (const table of userTables(db)) {
     if (from === 5 && table in V5_SAMPLE_ROWS) {
@@ -207,7 +204,7 @@ describe('schema upgrade paths', () => {
 
   it('the v4 migration SQL is idempotent: a retried upgrade cannot fail', () => {
     const db = new Database(':memory:');
-    db.exec(encodeSchema(historicSchema(3)));
+    db.exec(frozen(FROZEN_SCHEMAS[3]));
     const sql = encodeMigrationSteps(stepsForMigration({migrations, fromVersion: 3, toVersion: 4}) ?? []);
     db.exec(sql);
     expect(() => db.exec(sql)).not.toThrow();
@@ -282,7 +279,7 @@ describe('schema v5 backfill, by value (2.8)', () => {
 
   it('a user without a currency row still gets an account, with an empty currency; a garbage date gets the upgrade time', () => {
     const db = new Database(':memory:');
-    db.exec(encodeSchema(historicSchema(4)));
+    db.exec(frozen(FROZEN_SCHEMAS[4]));
     db.exec(SAMPLE_ROWS['users'] ?? '');
     db.exec(
       "insert into expenses (id, _changed, _status, title, amount, description, category_id, user_id, date) values ('e9', '', 'created', 'Odd', 1, null, 'c1', 'u1', 'not a date')",
@@ -476,37 +473,87 @@ describe('schema v6 (3.0): additive, and every debt row stamped with its account
   });
 });
 
-describe('the schemas as releases shipped them, frozen from their tags', () => {
-  /** Fresh-install SQL of each release, encoded from that tag's schema file once, never edited. 2.0's schema 1 has no tag. */
-  const FROZEN: ReadonlyArray<{version: 2 | 3 | 4; file: string; md5: string}> = [
-    {version: 2, file: 'schema-v2-2.4.2.sql', md5: 'c5632443ad3ed77a0776c4068b00c5d5'},
-    {version: 3, file: 'schema-v3-2.6.7.sql', md5: '905844672a66034d0d089f85d9dfa4e1'},
-    {version: 4, file: 'schema-v4-2.7.1.sql', md5: 'cb15f692cee1ea805b66f4acd3176d05'},
-  ];
+describe('schema 6 is closed (3.0.0, launch item A-01)', () => {
+  it('today’s schema.ts is the frozen 3.0.0 schema, statement for statement', () => {
+    expect(schema.version).toBe(6);
+    expect(statements(encodeSchema(schema))).toEqual(statements(frozen(FROZEN_SCHEMAS[6])));
+  });
 
-  it.each(FROZEN)(
-    'schema $version as shipped upgrades to the current schema, every row kept',
-    ({version, file, md5}) => {
-      const sql = readFileSync(path.join(__dirname, 'fixtures', file), 'utf8');
-      expect(createHash('md5').update(sql).digest('hex')).toBe(md5);
-      const db = new Database(':memory:');
+  it('the toVersion 6 block runs the frozen 3.0.0 SQL, statement for statement, data step included', () => {
+    const steps = stepsForMigration({migrations, fromVersion: 5, toVersion: 6});
+    expect(statements(encodeMigrationSteps(steps ?? []))).toEqual(statements(frozen(FROZEN_V6_MIGRATION)));
+  });
+
+  // Held without today's files at all: if both frozen files were regenerated together after a
+  // change, they would still have to agree with each other and with 2.8.0's database.
+  it('2.8.0’s frozen database plus the frozen 3.0.0 steps is the frozen 3.0.0 schema', () => {
+    const upgraded = new Database(':memory:');
+    upgraded.exec(frozen(FROZEN_SCHEMAS[5]));
+    upgraded.exec(frozen(FROZEN_V6_MIGRATION));
+    const installed = new Database(':memory:');
+    installed.exec(frozen(FROZEN_SCHEMAS[6]));
+    expect(structure(upgraded)).toEqual(structure(installed));
+    upgraded.close();
+    installed.close();
+  });
+
+  it('every frozen file is the one recorded: none was edited by hand', () => {
+    for (const file of [...Object.values(FROZEN_SCHEMAS), FROZEN_V6_MIGRATION]) {
+      frozen(file);
+    }
+  });
+});
+
+describe('a failed upgrade changes nothing (launch item A-09)', () => {
+  const everything = (db: Database): unknown => ({
+    version: db.query<{user_version: number}>('pragma user_version').get()?.user_version,
+    structure: structure(db),
+    rows: Object.fromEntries(userTables(db).map(t => [t, db.query(`select * from ${t} order by id`).all()])),
+  });
+
+  /**
+   * The upgrade as WatermelonDB's native driver runs it (native/shared/Database.cpp `migrate`,
+   * WMDatabaseDriver.java `migrate`): one transaction around the steps and the version stamp,
+   * rolled back when anything in it throws. This runs the same SQL in the same order under
+   * SQLite itself; the driver's own code is read, not run, here.
+   */
+  const migrateAsTheDriverDoes = (db: Database, sql: string, toVersion: number): void => {
+    db.exec('begin transaction');
+    try {
       db.exec(sql);
-      db.exec(`pragma user_version = ${version}`);
-      for (const table of userTables(db)) {
-        db.exec(SAMPLE_ROWS[table] ?? '');
-      }
-      const before = Object.fromEntries(userTables(db).map(t => [t, count(db, t)]));
-      // The frozen schema is the one this test otherwise rebuilds from today's files.
-      expect(structure(db)).toEqual(structure(historicDb(version)));
-      upgrade(db, version);
+      db.exec(`pragma user_version = ${toVersion}`);
+      db.exec('commit');
+    } catch (error) {
+      db.exec('rollback');
+      throw error;
+    }
+  };
+
+  it.each([1, 2, 3, 4, 5] as const)(
+    'from schema %i: when the last statement fails, the database is as it was, at its old version',
+    from => {
+      const db = historicDb(from);
+      const before = everything(db);
+      const sql = encodeMigrationSteps(stepsForMigration({migrations, fromVersion: from, toVersion: 6}) ?? []);
+      // Every real step has run by the time this one fails: tables made, columns added, rows rewritten.
+      expect(() =>
+        migrateAsTheDriverDoes(db, `${sql}insert into no_such_table (id) values ('x');`, schema.version),
+      ).toThrow(/no such table/);
+      expect(everything(db)).toEqual(before);
+      // And the next launch, which starts again from the old version, succeeds on it.
+      migrateAsTheDriverDoes(db, sql, schema.version);
       expect(structure(db)).toEqual(structure(fresh));
-      for (const [table, n] of Object.entries(before)) {
-        expect({table, rows: count(db, table)}).toEqual({table, rows: table === 'categories' ? n + 1 : n});
-      }
-      expect(one<{account_id: string}>(db, "select account_id from expenses where id = 'e1'").account_id).toBe(
-        'acct_u1',
-      );
+      expect(db.query<{user_version: number}>('pragma user_version').get()?.user_version).toBe(6);
       db.close();
     },
   );
+
+  it('the check can see a half-applied upgrade: without the transaction the same failure leaves new tables behind', () => {
+    const db = historicDb(5);
+    const before = everything(db);
+    const sql = encodeMigrationSteps(stepsForMigration({migrations, fromVersion: 5, toVersion: 6}) ?? []);
+    expect(() => db.exec(`${sql}insert into no_such_table (id) values ('x');`)).toThrow(/no such table/);
+    expect(everything(db)).not.toEqual(before);
+    db.close();
+  });
 });

@@ -37,7 +37,7 @@ beforeEach(async () => {
   store.dispatch(resetSession());
   userId = await services.createUser('Asha', '');
   await services.createCurrency('INR', '₹', 'Indian Rupee', userId);
-  friend = await services.createDebtor('Anindita', userId, 'user', 'Friends', '#222222');
+  friend = await services.createDebtor('Mira', userId, 'user', 'Friends', '#222222');
   await store.dispatch(fetchUserData());
   await store.dispatch(fetchCurrency());
 });
@@ -49,7 +49,7 @@ it('reads the person with no Pro: what they owe today and every row this month',
   await services.createDebt(userId, 500, '', friend, `${today}T10:00:00`, 'Borrow');
   const {result} = await renderHookInApp(() => usePersonDetail(friend));
   await waitFor(() => expect(result.current.view?.balance).toBe(1500));
-  expect(result.current.view?.name).toBe('Anindita');
+  expect(result.current.view?.name).toBe('Mira');
   expect(result.current.view?.type).toBeNull();
   expect(result.current.view?.entries.map(row => row.effect).sort((a, b) => a - b)).toEqual([-500, 2000]);
   expect(result.current.missing).toBe(false);

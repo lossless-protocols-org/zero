@@ -35,7 +35,7 @@ beforeAll(async () => {
   await services.deleteAllData();
   store.dispatch(resetSession());
   await services.createUser('Ravi', '');
-  setEntitlement({state: 'lifetime'});
+  setEntitlement({state: 'subscribed'});
   await store.dispatch(fetchUserData());
   stop = followSession(store.dispatch);
   setMockTranslations({'settings.monthStartDay': 'Day {{day}}'});

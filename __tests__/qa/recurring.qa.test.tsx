@@ -121,7 +121,7 @@ describe('REC-1: "I updated one recurring entry from Cash to SBI but it is not u
   });
 
   it('reading 1: Paid on a Coming up row after the edit records the entry on SBI', async () => {
-    await act(async () => setEntitlement({state: 'lifetime'}));
+    await act(async () => setEntitlement({state: 'subscribed'}));
     const ruleId = await seedRule(seed, {accountId: seed.cash, startDate: '2026-11-25'}, TODAY);
     await updateRule(ruleId, {accountId: sbi}, TODAY);
     const [due] = await getUpcoming(seed.userId, TODAY, 7);
@@ -146,7 +146,7 @@ describe('REC-1: "I updated one recurring entry from Cash to SBI but it is not u
   });
 
   it('reading 2 (entry form, "Just this one"): a rule-made expense moves to SBI', async () => {
-    await act(async () => setEntitlement({state: 'lifetime'}));
+    await act(async () => setEntitlement({state: 'subscribed'}));
     const ruleId = await seedRule(seed, {accountId: seed.cash, startDate: '2026-11-01', amount: 500}, '2026-11-01');
     await materialiseDue(seed.userId, TODAY);
     const [made] = await expensesOf(ruleId);
@@ -379,7 +379,7 @@ describe('making entries: materialise, catch-up, skip, confirm', () => {
 
 describe('Paid from Coming up', () => {
   it('REC-2 an entry recorded with Paid is linked to its rule (repeat mark, "which to edit" ask)', async () => {
-    await act(async () => setEntitlement({state: 'lifetime'}));
+    await act(async () => setEntitlement({state: 'subscribed'}));
     const ruleId = await seedRule(seed, {accountId: seed.cash, startDate: '2026-11-25', amount: 199}, TODAY);
     const [due] = await getUpcoming(seed.userId, TODAY, 7);
     if (!due) {
@@ -418,7 +418,7 @@ describe('the add form Repeat path (saveRepeating)', () => {
   });
 
   it('through useExpenseForm with Pro: the picked account goes on the rule and its entry', async () => {
-    await act(async () => setEntitlement({state: 'lifetime'}));
+    await act(async () => setEntitlement({state: 'subscribed'}));
     pickerAnswers(sbi);
     const {result} = await renderHookInApp(() => useExpenseForm());
     await waitFor(() => expect(result.current.account.shown).toBe(true));

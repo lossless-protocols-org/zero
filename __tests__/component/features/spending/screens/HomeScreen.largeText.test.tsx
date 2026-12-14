@@ -37,7 +37,7 @@ jest.mock('react-native/Libraries/Utilities/useWindowDimensions', () => ({
 let seed: AccountsSeed;
 beforeEach(async () => {
   seed = await seedAccounts();
-  await act(async () => setEntitlement({state: 'lifetime'}));
+  await act(async () => setEntitlement({state: 'subscribed'}));
 });
 afterEach(async () => {
   mockWindow.fontScale = 1;

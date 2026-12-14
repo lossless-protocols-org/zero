@@ -29,7 +29,7 @@ interface DailyAllowanceHintInput {
 
 /**
  * The "daily budget · left today" line under the amount: what Home's meter
- * will say ("Today ₹X left") once this entry is saved (F1): budgetStatus over
+ * will say ("₹X left today") once this entry is saved (F1): budgetStatus over
  * the month with the entry in it, less the recurring bills still due (Pro).
  * Null without a budget for the entry's month, and for an entry dated any
  * day but today, which has no "today" to speak of. Informational only; never

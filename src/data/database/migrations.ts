@@ -40,10 +40,13 @@ export const migrations = schemaMigrations({
       // It runs in the migration's transaction and touches only rows with no account, so a
       // retry changes nothing.
       //
-      // OPEN until the 3.0 release build: the 3.0 phases that add a table or column (P9, P11,
-      // P13) append their steps here, so 3.0 ships one schema version. Never append to it once a
-      // build that ran it has reached anyone outside development; a later change is toVersion 7.
-      // A development install that ran an earlier v6 is reinstalled, not migrated.
+      // CLOSED (launch item A-01, 2026-12-12): this block is what 3.0.0 runs, and closed testers
+      // keep their database into production, so a step added here would never run for them.
+      // Never append to it or change a step, a column or an index it names: ANY later schema
+      // change is a new block, toVersion 7, with schema.ts at version 7. Search and tags (plan
+      // P13) are not in schema 6. Two frozen files hold it to this, and a test fails if either
+      // differs (__tests__/sqlite/schemaUpgradePaths.bun.test.ts): fixtures/schema-v6-3.0.0.sql
+      // (what a fresh 3.0.0 install runs) and fixtures/migration-v5-to-v6-3.0.0.sql (these steps).
       toVersion: 6,
       steps: [
         ...V6_TABLES.map(table => createTable(table)),

@@ -30,7 +30,7 @@ const coldStart = (stored?: string | null): Loaded => {
   return loaded as Loaded; // isolateModules runs synchronously
 };
 
-const LIFETIME = fakeRecord('zero_pro_lifetime');
+const YEARLY = fakeRecord('zero_pro_yearly');
 let billing: FakeBilling;
 
 beforeEach(() => {
@@ -40,7 +40,7 @@ beforeEach(() => {
 it('starts from the stored entitlement', async () => {
   expect(coldStart().gate.getAppliedPro()).toBe(false);
   const {store, storage} = coldStart();
-  billing.owns(LIFETIME);
+  billing.owns(YEARLY);
   await store.refreshEntitlement(billing);
   expect(coldStart(storage.StorageService.getItemSync(KEY)).gate.getAppliedPro()).toBe(true);
 });
@@ -49,7 +49,7 @@ it('applies an upgrade at once, and tells whoever is listening', async () => {
   const {gate, store} = coldStart();
   const heard = jest.fn();
   gate.subscribeAppliedPro(heard);
-  billing.owns(LIFETIME);
+  billing.owns(YEARLY);
   await store.refreshEntitlement(billing);
   expect(gate.getAppliedPro()).toBe(true);
   expect(heard).toHaveBeenCalledTimes(1);
@@ -57,22 +57,22 @@ it('applies an upgrade at once, and tells whoever is listening', async () => {
 
 it('applies a downgrade at once when no Pro screen is open', async () => {
   const {gate, store} = coldStart();
-  billing.owns(LIFETIME);
+  billing.owns(YEARLY);
   await store.refreshEntitlement(billing);
-  billing.owns(fakeRecord('zero_pro_lifetime', 'revoked'));
+  billing.owns(fakeRecord('zero_pro_yearly', 'revoked'));
   await store.refreshEntitlement(billing);
   expect(gate.getAppliedPro()).toBe(false);
 });
 
 it('holds a downgrade while a Pro screen is open, and applies it when the user leaves', async () => {
   const {gate, store} = coldStart();
-  billing.owns(LIFETIME);
+  billing.owns(YEARLY);
   await store.refreshEntitlement(billing);
   gate.setProScreenOpen(true);
   const heard = jest.fn();
   gate.subscribeAppliedPro(heard);
 
-  billing.owns(fakeRecord('zero_pro_lifetime', 'revoked'));
+  billing.owns(fakeRecord('zero_pro_yearly', 'revoked'));
   await store.refreshEntitlement(billing);
   expect(store.getEntitlement().state).toBe('revoked');
   expect(gate.getAppliedPro()).toBe(true);
@@ -85,10 +85,10 @@ it('holds a downgrade while a Pro screen is open, and applies it when the user l
 
 it('a cold start never holds: what was open died with the process', async () => {
   const {gate, store, storage} = coldStart();
-  billing.owns(LIFETIME);
+  billing.owns(YEARLY);
   await store.refreshEntitlement(billing);
   gate.setProScreenOpen(true);
-  billing.owns(fakeRecord('zero_pro_lifetime', 'revoked'));
+  billing.owns(fakeRecord('zero_pro_yearly', 'revoked'));
   await store.refreshEntitlement(billing);
   expect(gate.getAppliedPro()).toBe(true);
   const stored = storage.StorageService.getItemSync(KEY);
@@ -104,12 +104,12 @@ it('a Pro screen open without Pro does not switch it on', () => {
 
 it('Pro coming back while a downgrade waits cancels it', async () => {
   const {gate, store} = coldStart();
-  billing.owns(LIFETIME);
+  billing.owns(YEARLY);
   await store.refreshEntitlement(billing);
   gate.setProScreenOpen(true);
   billing.owns();
   await store.refreshEntitlement(billing);
-  billing.owns(LIFETIME);
+  billing.owns(YEARLY);
   await store.refreshEntitlement(billing);
   gate.setProScreenOpen(false);
   expect(gate.getAppliedPro()).toBe(true);
@@ -119,7 +119,7 @@ it('stops telling a listener that left', async () => {
   const {gate, store} = coldStart();
   const heard = jest.fn();
   gate.subscribeAppliedPro(heard)();
-  billing.owns(LIFETIME);
+  billing.owns(YEARLY);
   await store.refreshEntitlement(billing);
   expect(heard).not.toHaveBeenCalled();
 });

@@ -19,7 +19,14 @@ export const ProSection: React.FC<{
   const pro = useProRows();
   return (
     <SettingsSection title={t('settings.sectionPro')}>
-      <SettingsRow icon="sparkles" label={t('pro.title')} subtitle={pro.status} onPress={pro.openUpgrade} />
+      {/* B-32: the status can be an instruction ("Payment problem. Update your payment method…"): read to the end. */}
+      <SettingsRow
+        icon="sparkles"
+        label={t('pro.title')}
+        subtitle={pro.status}
+        subtitleWraps
+        onPress={pro.openUpgrade}
+      />
       {pro.showManage ? (
         <SettingsRow
           icon="credit-card"
@@ -28,7 +35,7 @@ export const ProSection: React.FC<{
           onPress={() => logRejection(pro.manageSubscription())}
         />
       ) : null}
-      {/* Always there, Pro on or not (canvas a-settings: "Active · Lifetime", then Restore purchases). */}
+      {/* Always there, Pro on or not (canvas a-settings: the status line, such as "Active · Yearly", then Restore purchases). */}
       <SettingsRow
         icon="rotate-ccw"
         label={t('pro.restore')}

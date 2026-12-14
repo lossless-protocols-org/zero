@@ -14,6 +14,7 @@ import React from 'react';
 import {act, fireEvent, render, screen} from '@testing-library/react-native';
 import {DialogProvider, DialogUnmountedError, useDialog} from '../../../../src/ui/context/DialogContext';
 import {DialogView} from '../../../../src/ui/molecules/DialogView';
+import {getAnySheetShown} from '../../../../src/ui/hooks/useSheetShown';
 import {ThemeProvider} from '../../../../src/ui/context/ThemeContext';
 import {handlerOf} from '../../../harness/handlers';
 
@@ -47,6 +48,21 @@ const mount = () =>
   );
 
 describe('DialogContext', () => {
+  // G-08: on iOS no second Modal can be presented over the dialog's; what zero says unasked (a sheet)
+  // waits while the dialog is up, including its fade-out.
+  it('counts as up from its show until its fade-out is over', async () => {
+    await mount();
+    expect(getAnySheetShown()).toBe(false);
+    await act(() => {
+      void api().showDialog({message: 'first'});
+    });
+    expect(getAnySheetShown()).toBe(true);
+    await fireEvent.press(okButton());
+    expect(getAnySheetShown()).toBe(true);
+    await wait(450);
+    expect(getAnySheetShown()).toBe(false);
+  });
+
   it('OK tapped twice during the fade still lets the queued dialog resolve', async () => {
     await mount();
     const settled: string[] = [];

@@ -50,10 +50,10 @@ export const UndoBar: React.FC<UndoBarProps> = memo(({message, undoLabel, onUndo
 
 UndoBar.displayName = 'UndoBar';
 
-// Drawn 36 pt tall; the slop keeps the 44 pt target (M30).
+// Drawn at least 36 pt tall (it grows with large text, E-11); the slop keeps the 44 pt target (M30).
 const UNDO_HIT_SLOP = {top: 6, bottom: 6, left: 8, right: 8};
 
 const styles = StyleSheet.create({
   bar: {left: 16, right: 16, elevation: 6},
-  undo: {height: 36, justifyContent: 'center'},
+  undo: {minHeight: 36, paddingVertical: 4, justifyContent: 'center'},
 });

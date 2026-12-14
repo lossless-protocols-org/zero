@@ -129,6 +129,17 @@ type DisplayDateStyle = keyof typeof DISPLAY_DATE_OPTIONS;
 // One formatter per locale + shape (+ clock): the day label runs once per list group.
 const displayDateFormatters = new Map<string, Intl.DateTimeFormat>();
 
+/**
+ * Drops the cached display formatters. An Intl.DateTimeFormat fixes the time
+ * zone when it is made, so one kept across a zone move shows every date in the
+ * old zone: a 30 Nov row read "29 Nov" after a warm return (A-22, W8 Android).
+ * The day clock (ui/hooks/useFreshWhileFocused) calls it on every return to the
+ * foreground and at midnight; the next label makes them again, in the zone of now.
+ */
+export const forgetDisplayDateFormatters = (): void => {
+  displayDateFormatters.clear();
+};
+
 /** The phone's 24-hour switch; a failed native read keeps the language's own clock. */
 const phoneUses24HourClock = (): boolean | null => {
   try {
@@ -151,16 +162,62 @@ const optionsFor = (style: DisplayDateStyle, clock24: boolean | null): Intl.Date
 };
 
 /**
+ * `locale` with the Gregorian calendar in its Unicode extension
+ * (`ar-SA` → `ar-SA-u-ca-gregory`), replacing any calendar it named; its
+ * other keywords and a private use part are kept (E-08). The `calendar`
+ * option alone is not enough on iOS: Hermes passes "gregory" to
+ * `[NSCalendar initWithCalendarIdentifier:]`, which knows it as "gregorian",
+ * gets nil, and NSDateFormatter keeps the locale's own calendar (Umm al-Qura
+ * for ar-SA, Persian for fa-IR, Buddhist for th-TH). NSLocale does read the
+ * tag's extension.
+ * @internal Exported for its tests; formatDisplayDate is the way in.
+ */
+export const withGregorianCalendar = (locale: string): string => {
+  const subtags = locale.split('-');
+  const isSingleton = (subtag: string): boolean => subtag.length === 1;
+  const u = subtags.findIndex(subtag => subtag.toLowerCase() === 'u');
+  if (u === -1) {
+    // Singletons stand in letter order; the private use part ('x') is always last.
+    const after = subtags.findIndex((subtag, at) => at > 0 && isSingleton(subtag) && subtag.toLowerCase() > 'u');
+    const at = after === -1 ? subtags.length : after;
+    return [...subtags.slice(0, at), 'u', 'ca', 'gregory', ...subtags.slice(at)].join('-');
+  }
+  const end = subtags.findIndex((subtag, at) => at > u && isSingleton(subtag));
+  const stop = end === -1 ? subtags.length : end;
+  const extension = subtags.slice(u + 1, stop);
+  // Attributes (3 to 8 characters) come before the first two-character key; a key owns the longer subtags after it.
+  const firstKey = extension.findIndex(subtag => subtag.length === 2);
+  const attributes = firstKey === -1 ? extension : extension.slice(0, firstKey);
+  const keywords: string[][] = [];
+  for (const subtag of firstKey === -1 ? [] : extension.slice(firstKey)) {
+    const last = keywords[keywords.length - 1];
+    if (subtag.length === 2 || last === undefined) {
+      keywords.push([subtag]);
+    } else {
+      last.push(subtag);
+    }
+  }
+  const kept = keywords.filter(([key]) => key?.toLowerCase() !== 'ca');
+  return [...subtags.slice(0, u + 1), ...attributes, 'ca', 'gregory', ...kept.flat(), ...subtags.slice(stop)].join('-');
+};
+
+/**
  * A tag this engine's Intl rejects (a stale override, say), or an option it
  * does not know (calendar, hourCycle), must not take every list down. The
- * fallbacks drop those options: first in the user's locale, then in en-US.
- * Logged once: the caller caches the result under its key.
+ * fallbacks drop those options: first in the user's locale (still Gregorian by
+ * its tag), then in en-US. Logged once: the caller caches the result under its key.
  */
 const makeFormatter = (locale: string, style: DisplayDateStyle, clock24: boolean | null): Intl.DateTimeFormat => {
+  const gregorian = withGregorianCalendar(locale);
   try {
-    return new Intl.DateTimeFormat(locale, optionsFor(style, clock24));
+    return new Intl.DateTimeFormat(gregorian, optionsFor(style, clock24));
   } catch (error) {
     appendErrorLog(error, false);
+  }
+  try {
+    return new Intl.DateTimeFormat(gregorian, DISPLAY_DATE_OPTIONS[style]);
+  } catch {
+    // Not every engine takes every extension: the plain tag next.
   }
   try {
     return new Intl.DateTimeFormat(locale, DISPLAY_DATE_OPTIONS[style]);

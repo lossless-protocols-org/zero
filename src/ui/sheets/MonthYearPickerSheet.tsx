@@ -10,6 +10,7 @@ import {getMonthNamesShort} from '../../platform/dateFormat';
 import {gs} from '../globalStyles';
 import {monthIndexOfKey, yearOfKey} from '../../domain/period';
 import {monthKeyNow} from '../../pro/monthStart';
+import {logRejection} from '../../platform/errorLog';
 
 export const MonthYearPickerSheet: React.FC<SheetProps<'month-year-picker-sheet'>> = React.memo(props => {
   const {t, i18n} = useTranslation();
@@ -146,8 +147,8 @@ export const MonthYearPickerSheet: React.FC<SheetProps<'month-year-picker-sheet'
           <View style={gs.mt10}>
             <PrimaryButton
               onPress={() => {
-                void SheetManager.hide(props.sheetId);
-                onCustomRange();
+                // N-68: the range sheet opens once this one's Modal is gone (I-038, as BudgetSheet).
+                logRejection(SheetManager.hide(props.sheetId).then(() => onCustomRange()));
               }}
               colors={colors}
               buttonTitle={t('reports.rangeOpen')}
@@ -161,11 +162,13 @@ export const MonthYearPickerSheet: React.FC<SheetProps<'month-year-picker-sheet'
   );
 });
 
-/** The years from the earliest given (or this year) to the latest given (or this year), one each. */
+/**
+ * The years from the earliest given (or this year) to this year, one each. None after this year
+ * (N-69): every month of a later year is disabled, so an entry dated ahead gave a chip that led nowhere.
+ */
 const yearsFrom = (withEntries: readonly number[], currentYear: number): number[] => {
   const first = Math.min(currentYear, ...withEntries);
-  const last = Math.max(currentYear, ...withEntries);
-  return Array.from({length: last - first + 1}, (_, index) => first + index);
+  return Array.from({length: currentYear - first + 1}, (_, index) => first + index);
 };
 
 const styles = StyleSheet.create({

@@ -24,8 +24,6 @@ class BillingModule(context: ReactApplicationContext) : NativeBillingSpec(contex
 
   override fun openManageSubscriptions(promise: Promise) = promise.resolve(null)
 
-  override fun getOriginalInstall(promise: Promise) = promise.resolve("""{"signed":false,"build":null}""")
-
   private companion object {
     const val NO_STORE = """{"kind":"unknown","reason":"noStore"}"""
   }

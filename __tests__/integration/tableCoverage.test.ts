@@ -353,7 +353,7 @@ describe('every table is in every data path', () => {
 
   it.each([
     ['without Pro', []],
-    ['with Pro', [fakeRecord('zero_pro_lifetime')]],
+    ['with Pro', [fakeRecord('zero_pro_yearly')]],
   ] as const)(
     '%s, export → restore → export gives the same file: no data path asks who is paying (L1)',
     async (_tier, owned) => {

@@ -133,7 +133,6 @@ it('every Objective-C call into ZeroBillingStore names an @objc Swift method', (
   const swift = read('ios/ZeroBilling/ZeroBillingStore.swift');
   expect(declared.sort()).toEqual([
     'getEntitlements',
-    'getOriginalInstall',
     'getProducts',
     'isAvailable',
     'openManageSubscriptions',

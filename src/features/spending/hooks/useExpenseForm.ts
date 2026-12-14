@@ -58,7 +58,12 @@ const matchCategory = (categories: CategoryData[], target: {id: string} | undefi
  * `draft` pre-fills an add from the quick-add sheet's "More details"; `carried`, from
  * the Money in side of the same add screen (its switch).
  */
-export const useExpenseForm = (editing?: EditedExpense, draft?: QuickAddDraft, carried?: EntryFields) => {
+export const useExpenseForm = (
+  editing?: EditedExpense,
+  draft?: QuickAddDraft,
+  carried?: EntryFields,
+  keptCategoryId?: string,
+) => {
   const userId = useAppSelector(selectUserId);
   const currencyCode = useAppSelector(selectCurrencyCode);
   const active = useAppSelector(selectActiveCategories);
@@ -71,7 +76,11 @@ export const useExpenseForm = (editing?: EditedExpense, draft?: QuickAddDraft, c
   }, [active, all, editedCategoryId]);
   const [hasInteracted, setHasInteracted] = useState(false);
   const [selectedCategories, setSelectedCategories] = useState<CategoryData[]>(
-    editing ? matchCategory(categories, editing.category) : [],
+    editing
+      ? matchCategory(categories, editing.category)
+      : keptCategoryId
+        ? matchCategory(categories, {id: keptCategoryId})
+        : [],
   );
   const [createdAt, setCreatedAt] = useState(editing?.date ?? draft?.date ?? carried?.date ?? getISODateTime());
   const [expenseTitle, setExpenseTitle] = useState(editing?.title ?? draft?.title ?? carried?.text ?? '');
@@ -121,7 +130,8 @@ export const useExpenseForm = (editing?: EditedExpense, draft?: QuickAddDraft, c
   // before the category slice is populated, which would leave the expense
   // looking uncategorised (and the button disabled). Re-sync once the
   // categories actually arrive.
-  const targetCategoryId = editing?.category?.id ?? draft?.categoryId;
+  // D-09: or the one picked here before a look at Money in.
+  const targetCategoryId = editing?.category?.id ?? draft?.categoryId ?? keptCategoryId;
   useEffect(() => {
     if (!targetCategoryId) {
       return;

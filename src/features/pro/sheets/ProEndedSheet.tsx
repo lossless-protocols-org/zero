@@ -1,7 +1,7 @@
 import React, {useCallback} from 'react';
 import {View} from 'react-native';
 import {useTranslation} from 'react-i18next';
-import {SheetManager, type SheetProps} from 'react-native-actions-sheet';
+import {ScrollView, SheetManager, type SheetProps} from 'react-native-actions-sheet';
 import {logRejection} from '../../../platform/errorLog';
 import {CustomBottomSheet} from '../../../ui/molecules/CustomBottomSheet';
 import {PrimaryButton} from '../../../ui/atoms/PrimaryButton';
@@ -12,11 +12,16 @@ import {usePreference} from '../../../ui/hooks/usePreference';
 import {autoBackupLastAtPreference, autoBackupOnPreference} from '../../../platform/backupPreferences';
 import {formatDisplayDate} from '../../../platform/dateFormat';
 import {DEFAULT_MONTH_START_DAY} from '../../../domain/period';
-import {getStoredMonthStartDay} from '../../../pro/monthStart';
+import {getStoredMonthStartDay, monthKeyNow} from '../../../pro/monthStart';
+import {useAppSelector} from '../../../store/hooks';
+import {selectCurrentBudget} from '../../../store/slices/budgetDataSlice';
+import {useProEndedFacts} from '../hooks/useProEndedFacts';
 
 /**
  * Said once when Pro ends (3.0, entitlement design §6): what stopped, and
- * that nothing was lost. No countdown and no second prompt; Resume opens the
+ * that nothing was lost. Every figure that reads differently without Pro is
+ * named, each line only when it applies to this user (launch item A-06): a
+ * figure that looks right and is no longer whole must not change in silence. No countdown and no second prompt; Resume opens the
  * upgrade sheet, OK closes this for good for this ending.
  */
 export const ProEndedSheet: React.FC<SheetProps<'pro-ended-sheet'>> = ({sheetId}) => {
@@ -27,6 +32,9 @@ export const ProEndedSheet: React.FC<SheetProps<'pro-ended-sheet'>> = ({sheetId}
   const lastBackupAt = usePreference(autoBackupLastAtPreference);
   // P11: someone whose month ran payday to payday must hear that it is the calendar month again.
   const monthStartDay = getStoredMonthStartDay();
+  const facts = useProEndedFacts();
+  // The budget in force this month, as Home's meter reads it: the bills line is about that meter.
+  const hasBudget = useAppSelector(state => selectCurrentBudget(state, monthKeyNow())) !== null;
   const close = useCallback(() => SheetManager.hide(sheetId), [sheetId]);
   const resume = useCallback(async () => {
     await close();
@@ -38,25 +46,43 @@ export const ProEndedSheet: React.FC<SheetProps<'pro-ended-sheet'>> = ({sheetId}
       sheetId={sheetId}
       header={{title: t('pro.endedTitle'), showCloseButton: true, onClosePress: () => logRejection(close())}}
       gestureEnabled>
-      <View style={[gs.px20, gs.pb10, gs.pt5, gs.gap12]}>
-        <PrimaryText token="body">{t('pro.endedBody')}</PrimaryText>
-        {monthStartDay !== DEFAULT_MONTH_START_DAY ? (
-          <PrimaryText token="body">{t('pro.endedMonthStart', {day: monthStartDay})}</PrimaryText>
-        ) : null}
-        {autoBackupWasOn ? (
-          <PrimaryText token="body">
-            {lastBackupAt > 0
-              ? t('pro.endedAutoBackupLast', {when: formatDisplayDate(lastBackupAt, 'dateTime')})
-              : t('pro.endedAutoBackup')}
-          </PrimaryText>
-        ) : null}
-        <PrimaryButton onPress={() => logRejection(resume())} colors={colors} buttonTitle={t('pro.resume')} />
-        <PrimaryButton
-          onPress={() => logRejection(close())}
-          colors={colors}
-          buttonTitle={t('common.ok')}
-          variant="ghost"
-        />
+      <View testID="pro-ended-sheet" style={[gs.flexShrink, gs.pb10]}>
+        {/* Fix run 2026-12-13 (as F106): with every line shown at a large text size the buttons fell
+            below the sheet. The lines scroll in the sheet's own ScrollView and give way; Resume and OK
+            sit under them, outside the scroll, so they stay in reach above the inset the sheet pads. */}
+        <ScrollView testID="pro-ended-body" style={gs.flexShrink} showsVerticalScrollIndicator={false}>
+          <View style={[gs.px20, gs.pt5, gs.gap12]}>
+            <PrimaryText token="body">{t('pro.endedBody')}</PrimaryText>
+            {facts.recurring > 0 ? (
+              <PrimaryText token="body">{t('pro.endedRecurring', {count: facts.recurring})}</PrimaryText>
+            ) : null}
+            {facts.billsLeftBudget && hasBudget ? <PrimaryText token="body">{t('pro.endedBudget')}</PrimaryText> : null}
+            {facts.hiddenAccounts > 0 ? (
+              <PrimaryText token="body">{t('pro.endedAccounts', {count: facts.hiddenAccounts})}</PrimaryText>
+            ) : null}
+            {facts.owedLeftDebts ? <PrimaryText token="body">{t('pro.endedOwed')}</PrimaryText> : null}
+            {facts.incomeFolded ? <PrimaryText token="body">{t('pro.endedIncomeCategories')}</PrimaryText> : null}
+            {monthStartDay !== DEFAULT_MONTH_START_DAY ? (
+              <PrimaryText token="body">{t('pro.endedMonthStart', {day: monthStartDay})}</PrimaryText>
+            ) : null}
+            {autoBackupWasOn ? (
+              <PrimaryText token="body">
+                {lastBackupAt > 0
+                  ? t('pro.endedAutoBackupLast', {when: formatDisplayDate(lastBackupAt, 'dateTime')})
+                  : t('pro.endedAutoBackup')}
+              </PrimaryText>
+            ) : null}
+          </View>
+        </ScrollView>
+        <View style={[gs.px20, gs.gap12, gs.mt12]}>
+          <PrimaryButton onPress={() => logRejection(resume())} colors={colors} buttonTitle={t('pro.resume')} />
+          <PrimaryButton
+            onPress={() => logRejection(close())}
+            colors={colors}
+            buttonTitle={t('common.ok')}
+            variant="ghost"
+          />
+        </View>
       </View>
     </CustomBottomSheet>
   );

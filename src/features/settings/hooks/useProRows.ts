@@ -124,7 +124,7 @@ export const useProRows = () => {
   return {
     status,
     openUpgrade,
-    showManage: HAS_SUBSCRIPTION.includes(entitlement.state) || entitlement.alsoSubscribed,
+    showManage: HAS_SUBSCRIPTION.includes(entitlement.state),
     manageSubscription,
     restore,
     restoring,

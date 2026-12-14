@@ -7,6 +7,7 @@ import {Transfer} from '../database/models/Transfer';
 import {Account} from '../database/models/Account';
 import {Category} from '../database/models/Category';
 import {assertUserId} from './assertUserId';
+import {appendErrorLog} from '../../platform/errorLog';
 import {assertExpenseEditKeepsRefunds} from './refundService';
 import {dayDateClauses} from './expenseDateRange';
 import {toCategoryKind} from './categoryKind';
@@ -636,45 +637,77 @@ export const materialiseDue = async (userId: string, today: IsoDay): Promise<Mat
   await database.write(async () => {
     const [rules, refs] = await Promise.all([dueRulesOf(userId, today), refsOf(userId)]);
     const prepared: Model[] = [];
+    const failures: unknown[] = [];
     for (const rule of rules) {
-      if (statusOf(rule, refs) !== 'active') {
-        continue;
+      // One rule that throws must not stop the others (launch item A-10): it is left where it
+      // is, to be tried on the next run, and nothing of it is written.
+      try {
+        const rows = await prepareDue(rule, refs, today, result);
+        prepared.push(...rows.models);
+        result.written += rows.written;
+      } catch (error) {
+        failures.push(error);
       }
-      const recurrence = recurrenceOf(fieldsOf(rule));
-      // Counted as far as catchUp would make them, so "40 missed" adds 40 (audit M13).
-      const due = dueIndexes(recurrence, rule.nextIndex, today, MAX_CATCH_UP);
-      const [index] = due;
-      if (index === undefined) {
-        continue;
-      }
-      // A rule whose amount varies is never filled, behind or not: its oldest due occurrence waits to
-      // be confirmed (or skipped), then the next. "Add the missed entries" could not know the amounts.
-      if (due.length > 1 && rule.amount !== null) {
-        result.behind.push({ruleId: rule.id, title: rule.title, missed: due.length});
-        continue;
-      }
-      if (rule.amount === null) {
-        result.asks.push({
-          ruleId: rule.id,
-          index,
-          day: occurrence(recurrence, index),
-          target: toRuleTarget(rule.target),
-          title: rule.title,
-        });
-        continue;
-      }
-      const row = await prepareOccurrence(rule, occurrence(recurrence, index), rule.amount);
-      if (row) {
-        prepared.push(row);
-        result.written++;
-      }
-      prepared.push(prepareAdvance(rule, index));
     }
     if (prepared.length > 0) {
       await database.batch(prepared);
     }
+    const [first] = failures;
+    if (first !== undefined) {
+      // One line a run, however many failed, and never a rule's title: the log can be shared.
+      appendErrorLog(
+        new Error(
+          `recurring: ${failures.length} of ${rules.length} due rules could not be made: ${
+            first instanceof Error ? first.message : String(first)
+          }`,
+        ),
+        false,
+      );
+    }
   });
   return result;
+};
+
+/**
+ * One due rule's part of a run: the rows to write (its entry, and the rule moved on), or the
+ * note it adds to `result` when it is behind or asks for its amount. Nothing is written here.
+ */
+const prepareDue = async (
+  rule: RecurringRule,
+  refs: Refs,
+  today: IsoDay,
+  result: MaterialiseResult,
+): Promise<{models: Model[]; written: number}> => {
+  const nothing = {models: [], written: 0};
+  if (statusOf(rule, refs) !== 'active') {
+    return nothing;
+  }
+  const recurrence = recurrenceOf(fieldsOf(rule));
+  // Counted as far as catchUp would make them, so "40 missed" adds 40 (audit M13).
+  const due = dueIndexes(recurrence, rule.nextIndex, today, MAX_CATCH_UP);
+  const [index] = due;
+  if (index === undefined) {
+    return nothing;
+  }
+  // A rule whose amount varies is never filled, behind or not: its oldest due occurrence waits to
+  // be confirmed (or skipped), then the next. "Add the missed entries" could not know the amounts.
+  if (due.length > 1 && rule.amount !== null) {
+    result.behind.push({ruleId: rule.id, title: rule.title, missed: due.length});
+    return nothing;
+  }
+  if (rule.amount === null) {
+    result.asks.push({
+      ruleId: rule.id,
+      index,
+      day: occurrence(recurrence, index),
+      target: toRuleTarget(rule.target),
+      title: rule.title,
+    });
+    return nothing;
+  }
+  const row = await prepareOccurrence(rule, occurrence(recurrence, index), rule.amount);
+  const advance = prepareAdvance(rule, index);
+  return row ? {models: [row, advance], written: 1} : {models: [advance], written: 0};
 };
 
 /**

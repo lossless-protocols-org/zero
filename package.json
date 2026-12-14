@@ -1,6 +1,6 @@
 {
   "name": "zero",
-  "version": "2.8.0",
+  "version": "3.0.0",
   "private": true,
   "license": "GPL-3.0-or-later",
   "author": "Lossless Protocols",
@@ -11,8 +11,10 @@
   },
   "scripts": {
     "android": "react-native run-android --mode playDebug",
-    "android:release": "node scripts/check-licence-key.mjs && cd android && ./gradlew bundlePlayRelease",
-    "android:release:apk": "node scripts/check-licence-key.mjs && cd android && ./gradlew assemblePlayRelease -PreactNativeArchitectures=arm64-v8a,armeabi-v7a",
+    "android:release": "bash scripts/release.sh android",
+    "android:release:apk": "bash scripts/release.sh android --apk",
+    "android:release:foss": "bash scripts/release.sh android --foss",
+    "ios:release": "bash scripts/release.sh ios",
     "size:android": "node scripts/size-android.mjs",
     "android:clean": "cd android && rm -rf app/.cxx app/build build && ./gradlew clean",
     "ios": "react-native run-ios",
@@ -28,7 +30,7 @@
     "check": "bun run typecheck && bun run lint && bun run format:check && bun run test:coverage --ci && bun run test:sqlite && bun run check:no-read && bun run check:licence-key && node scripts/contrast-check.mjs && node scripts/check-type-scale.mjs",
     "test:android": "cd android && ./gradlew :app:testPlayDebugUnitTest :app:testFossDebugUnitTest -q",
     "test:ios": "sh scripts/test-ios.sh",
-    "test:e2e": "maestro test __tests__/e2e",
+    "test:e2e": "maestro test __tests__/e2e -e APP_ID=com.anotherwhy.zero.e2e",
     "test:coverage": "jest --coverage",
     "typecheck": "tsc --strict && tsc --strict -p __tests__",
     "version:set": "node scripts/bump-version.js",
@@ -117,7 +119,8 @@
   },
   "packageManager": "bun@1.4.4",
   "patchedDependencies": {
-    "@nozbe/watermelondb@0.28.0": "patches/@nozbe%2Fwatermelondb@0.28.0.patch"
+    "@nozbe/watermelondb@0.28.0": "patches/@nozbe%2Fwatermelondb@0.28.0.patch",
+    "react-native-mmkv@4.3.2": "patches/react-native-mmkv@4.3.2.patch"
   },
   "codegenConfig": {
     "name": "ZeroSpecs",

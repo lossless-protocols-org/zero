@@ -39,7 +39,7 @@ const settle = () => act(() => new Promise<void>(resolve => setTimeout(resolve, 
 
 it.each([
   ['without Pro', null],
-  ['with Pro', 'lifetime'],
+  ['with Pro', 'subscribed'],
 ] as const)('%s: two tabs, Expense and Income, and no account is read', async (_name, state) => {
   if (state) {
     await act(async () => setEntitlement({state}));

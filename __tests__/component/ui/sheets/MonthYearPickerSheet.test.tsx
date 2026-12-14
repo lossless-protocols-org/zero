@@ -140,8 +140,9 @@ it('does not open a future month left selected after switching to this year', as
 it('opens this month, not a future January, when Done is pressed on a year after this one', async () => {
   fakeDateOnly(new Date(2026, 5, 15, 12));
   try {
-    const onSelect = await show({selectedMonth: 3, selectedYear: 2026, availableYears: [2026, 2027]});
-    await fireEvent.press(screen.getByRole('button', {name: '2027'}));
+    // N-69 (launch fix run): a later year is no longer a chip, so the sheet is opened on one.
+    const onSelect = await show({selectedMonth: 3, selectedYear: 2027, availableYears: [2026, 2027]});
+    expect(screen.queryByRole('button', {name: '2027'})).toBeNull();
     await fireEvent.press(screen.getByText('common.done'));
     expect(onSelect.mock.calls).toEqual([[5, 2026]]);
   } finally {

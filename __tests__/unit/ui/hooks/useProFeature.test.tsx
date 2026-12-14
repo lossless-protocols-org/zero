@@ -22,8 +22,8 @@ afterEach(async () => {
 it('is off without Pro and on with it, for every state', async () => {
   const {result} = await renderHook(() => ({pro: useAppliedPro(), accounts: useProFeature('accounts')}));
   expect(result.current).toEqual({pro: false, accounts: false});
-  for (const state of ['trial', 'subscribed', 'grace', 'lifetime'] as const) {
-    await act(async () => setEntitlement({state, productId: 'zero_pro_lifetime'}));
+  for (const state of ['trial', 'subscribed', 'grace'] as const) {
+    await act(async () => setEntitlement({state, productId: 'zero_pro_yearly'}));
     expect(result.current).toEqual({pro: true, accounts: true});
   }
   for (const state of ['none', 'pending', 'onHold', 'expired', 'revoked'] as const) {
@@ -34,7 +34,7 @@ it('is off without Pro and on with it, for every state', async () => {
 
 it('stays on through a downgrade while a Pro screen is open, until the user leaves it', async () => {
   const {result} = await renderHook(() => useProFeature('recurring'));
-  await act(async () => setEntitlement({state: 'lifetime'}));
+  await act(async () => setEntitlement({state: 'subscribed'}));
   await act(async () => setProScreenOpen(true));
   await act(async () => setEntitlement({state: 'revoked'}));
   expect(result.current).toBe(true);

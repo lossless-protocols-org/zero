@@ -47,7 +47,7 @@ let seed: AccountsSeed;
 beforeEach(async () => {
   seed = await seedAccounts();
   jest.mocked(navigate).mockClear();
-  await act(async () => setEntitlement({state: 'lifetime'}));
+  await act(async () => setEntitlement({state: 'subscribed'}));
 });
 afterEach(async () => {
   await act(async () => resetEntitlement());

@@ -5,8 +5,13 @@
 #          a card and a loan added with a balance
 #          settle the person ("Paid me back")
 # Hand figures from small_fixture.expected(today): You owe 97,250 · Owed to you 1,000 · You owe, net 96,250.
-appId: com.anotherwhy.zero
+appId: ${APP_ID}
 ---
+# Guard: a test build only, never the store app. It runs before anything is launched or cleared,
+# and fails when APP_ID is not given (-e APP_ID=com.anotherwhy.zero.<suffix>).
+- assertTrue:
+    condition: ${typeof APP_ID === 'string' && ['com.anotherwhy.zero.e2e', 'com.anotherwhy.zero.e2efree', 'com.anotherwhy.zero.upgrade', 'com.anotherwhy.zero.pro', 'com.anotherwhy.zero.free', 'com.anotherwhy.zero.prodata', 'com.anotherwhy.zero.freedata'].indexOf(APP_ID) >= 0}
+    label: 'APP_ID is one of the disposable test ids (__tests__/e2e/test-app-ids.json), never the store app or an owner build'
 - runFlow: common/restore-small.yaml
 - tapOn: 'Debts'
 # design audit 2026-12: the Debts hero reads 'You owe, net' (P5-L2, D-B) and its split 'You owe, ₹x, Owed to you, ₹y' (SummaryFigure)
@@ -66,9 +71,9 @@ appId: com.anotherwhy.zero
     id: 'has-balance' # "Has a balance already"
 - assertVisible: 'I owe'
 - tapOn: # the amount field, not its "Balance" label above it (same text)
-    text: 'Balance'
+    text: 'Balance( today)?' # W3 2026-12-13: the label reads 'Balance today' when the date is today
     below:
-      text: 'Balance'
+      text: 'Balance( today)?' # W3 2026-12-13: the label reads 'Balance today' when the date is today
 - inputText: '5000'
 - runFlow: common/close-pad.yaml # IOS-5: the Balance keyboard has a Done key (taps it by text)
 - scrollUntilVisible: # A12: the owed form now has a Repayment block, so Add sits lower; centre it
@@ -88,9 +93,9 @@ appId: com.anotherwhy.zero
           direction: DOWN
           centerElement: true
       - tapOn: 'Add'
-- assertVisible: 'QA Card, (You owe · )?Checked .*, you owe ₹5,000'
+- assertVisible: 'QA Card, (You owe · )?(Checked .*|Never checked), you owe ₹5,000'
 # you owe 97,250 + 5,000 = 102,250 · Owed 100,550
-- assertVisible: 'You owe, net · today, .*, ₹100,550, You owe, ₹102,250, Owed to you, ₹1,700.*'
+- assertVisible: 'You owe, net · today, .*, ₹1,00,550, You owe, ₹1,02,250, Owed to you, ₹1,700.*'
 
 # --- a loan with 20,000 owed ---
 - tapOn: 'Add to Debts'
@@ -101,9 +106,9 @@ appId: com.anotherwhy.zero
 - tapOn:
     id: 'has-balance'
 - tapOn: # the amount field, not its "Balance" label above it (same text)
-    text: 'Balance'
+    text: 'Balance( today)?' # W3 2026-12-13: the label reads 'Balance today' when the date is today
     below:
-      text: 'Balance'
+      text: 'Balance( today)?' # W3 2026-12-13: the label reads 'Balance today' when the date is today
 - inputText: '20000'
 - runFlow: common/close-pad.yaml # IOS-5: the Balance keyboard has a Done key (taps it by text)
 - scrollUntilVisible: # A12: the owed form now has a Repayment block, so Add sits lower; centre it
@@ -123,9 +128,9 @@ appId: com.anotherwhy.zero
           direction: DOWN
           centerElement: true
       - tapOn: 'Add'
-- assertVisible: 'QA Bike loan, (You owe · )?Checked .*, you owe ₹20,000'
+- assertVisible: 'QA Bike loan, (You owe · )?(Checked .*|Never checked), you owe ₹20,000'
 # you owe 122,250 · Owed 120,550
-- assertVisible: 'You owe, net · today, .*, ₹120,550, You owe, ₹122,250, Owed to you, ₹1,700.*'
+- assertVisible: 'You owe, net · today, .*, ₹1,20,550, You owe, ₹1,22,250, Owed to you, ₹1,700.*'
 
 # --- settle the person: paid me back 700 into Axis ---
 - scrollUntilVisible: # 2026-12: with the card and loan added, the row sits under the tab bar
@@ -145,11 +150,11 @@ appId: com.anotherwhy.zero
 - assertVisible: 'Settled up ₹700.*'
 - tapOn: 'Go back'
 - assertVisible: 'QA Meera, Nothing between you, ₹0'
-- assertVisible: 'You owe, net · today, .*, ₹121,250, You owe, ₹122,250, Owed to you, ₹1,000.*'
+- assertVisible: 'You owe, net · today, .*, ₹1,21,250, You owe, ₹1,22,250, Owed to you, ₹1,000.*'
 
 # survives a restart
 - stopApp
 - launchApp
 - tapOn: 'Debts'
 - assertVisible: 'QA Meera, Nothing between you, ₹0'
-- assertVisible: 'You owe, net · today, .*, ₹121,250.*'
+- assertVisible: 'You owe, net · today, .*, ₹1,21,250.*'

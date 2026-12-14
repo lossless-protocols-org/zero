@@ -9,7 +9,7 @@ import {pick, types, isErrorWithCode, errorCodes} from '@react-native-documents/
 import RNFS from 'react-native-fs';
 import {getAllUsers} from '../../../../data/services/userService';
 import {importAllData} from '../../../../data/services/importService';
-import {rerunProducers} from '../../../../pro/producers';
+import {rerunProducers, takeRowsMadeByRules} from '../../../../pro/producers';
 import {bootstrapSession} from '../../../../store/bootstrapSession';
 import {isOnboardedPreference} from '../../../../platform/onboarding';
 import {useAppDispatch} from '../../../../store/hooks';
@@ -60,7 +60,11 @@ interface SyncStats {
   rejectedTransfers: number;
   rejectedRefunds: number;
   rejectedRules: number;
+  /** A-08: a second budget for one month, or one whose category is not in the file. */
+  rejectedBudgets: number;
   reassignedToDefaultAccount: number;
+  /** W7: entries the restored rules came due for since the backup, made as the restore ended (Pro). */
+  madeByRules: number;
 }
 
 const allStatuses = (status: EntityStatus): SyncStatus => ({
@@ -150,7 +154,9 @@ const EMPTY_STATS: SyncStats = {
   rejectedTransfers: 0,
   rejectedRefunds: 0,
   rejectedRules: 0,
+  rejectedBudgets: 0,
   reassignedToDefaultAccount: 0,
+  madeByRules: 0,
 };
 
 export const useExistingUser = () => {
@@ -406,6 +412,9 @@ export const useExistingUser = () => {
           appendErrorLog(outcome.reason, false);
         }
       }
+      // The restored rules ran at once (with Pro) and made what came due since the backup: said, never silent (W7).
+      // Counted for the user the import minted, so rows a pass already running made for it are told too (A-05).
+      const madeByRules = takeRowsMadeByRules(userId);
 
       setSyncStats({
         categories: stats.categories,
@@ -423,7 +432,9 @@ export const useExistingUser = () => {
         rejectedTransfers: stats.rejectedTransfers,
         rejectedRefunds: stats.rejectedRefunds,
         rejectedRules: stats.rejectedRules,
+        rejectedBudgets: stats.rejectedBudgets,
         reassignedToDefaultAccount: stats.reassignedToDefaultAccount,
+        madeByRules,
       });
       setIsSyncing(false);
       setIsSyncComplete(true);

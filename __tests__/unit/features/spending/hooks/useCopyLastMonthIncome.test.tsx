@@ -126,7 +126,7 @@ describe('money in a recurring rule made', () => {
     (await getIncomesByMonth(userId, periodFor('2026-11'))).map(row => [row.note, row.amount]).sort();
 
   it('with Pro is not copied: the rule makes this month’s on its day, once', async () => {
-    await act(async () => setEntitlement({state: 'lifetime'}));
+    await act(async () => setEntitlement({state: 'subscribed'}));
     await salaryRule();
     await createIncome(userId, {categoryId: `inc_${userId}`, amount: 2_000, date: '2026-10-05', note: 'Gift'});
     await novemberAfterCopy();
@@ -138,7 +138,7 @@ describe('money in a recurring rule made', () => {
   });
 
   it('with Pro, alone, is not offered: there is nothing to copy', async () => {
-    await act(async () => setEntitlement({state: 'lifetime'}));
+    await act(async () => setEntitlement({state: 'subscribed'}));
     await salaryRule();
     const view = await show('2026-11');
     expect(view.result.current.from).toBeNull();
@@ -152,7 +152,7 @@ describe('money in a recurring rule made', () => {
   });
 
   it('with Pro, a paused rule posts nothing, so its salary is copied', async () => {
-    await act(async () => setEntitlement({state: 'lifetime'}));
+    await act(async () => setEntitlement({state: 'subscribed'}));
     await setRulePaused(await salaryRule(), true);
     await novemberAfterCopy();
     expect(await november()).toEqual([['Salary', 80_000]]);

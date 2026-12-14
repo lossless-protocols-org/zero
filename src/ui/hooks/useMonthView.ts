@@ -16,9 +16,7 @@ import {useFreshWhileFocused, useToday} from './useFreshWhileFocused';
 import {useUndo} from '../context/UndoContext';
 import {MONTH_TABLES, takeMonthLoadedAtStart} from '../../store/startSession';
 import {useAvailableYears} from './useAvailableYears';
-
-/** The longest month name shown alone; a longer one (a long locale) takes the short form (as PeriodTitle). */
-const TITLE_NAME_MAX = 10;
+import {shownPeriodName} from '../periodTitleText';
 
 /** A month's names, as PeriodTitle draws it (P4-H7). */
 export interface MonthTitle {
@@ -41,7 +39,7 @@ export const monthTitleOf = (period: Period, currentYear: number = Number(monthK
   const name =
     Number(period.start.slice(8, 10)) === 1 ? (getMonthNames()[Number(period.start.slice(5, 7)) - 1] ?? label) : label;
   const isCurrentYear = Number(period.start.slice(0, 4)) === currentYear;
-  const shown = isCurrentYear && name.length <= TITLE_NAME_MAX ? name : shortLabel;
+  const shown = shownPeriodName({name, shortLabel, isCurrentYear});
   return {label, name, shortLabel, isCurrentYear, shown};
 };
 

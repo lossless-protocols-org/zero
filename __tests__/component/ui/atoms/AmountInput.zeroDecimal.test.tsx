@@ -58,6 +58,7 @@ it('keeps a pasted comma amount as a decimal, never as more yen', async () => {
   await renderWithTheme(<Form reported={reported} />);
   await fireEvent(input(), 'focus');
   await fireEvent.changeText(input(), '1,5');
-  expect(input().props['value']).toBe('1.5');
+  // Shown as keyed while the field has focus (E-02, iOS addendum 3); the amount is 1.5.
+  expect(input().props['value']).toBe('1,5');
   expect(reported.at(-1)).toBe('1.5');
 });

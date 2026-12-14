@@ -44,6 +44,9 @@
  *   total is right either way.
  * - v6: a transfer whose two ends are the same account moves nothing; it is
  *   left out and counted in `rejectedTransfers`.
+ * - a category budget whose category is not in the file, and a second budget
+ *   for the same month, type and category, are left out and counted in
+ *   `rejectedBudgets` (launch item A-08); the first of a pair is kept.
  * - a debt that names no account (every file before v6) is stored on the
  *   default account, as every debt write is (audit 2026-11-29 H1): changing
  *   the default later moves nothing.
@@ -197,6 +200,11 @@ export interface ImportStats {
   recurringRules: number;
   /** v6 (P9): rules left out: a ref the file used twice, or a transfer rule whose ends are one account. */
   rejectedRules: number;
+  /**
+   * Budgets left out (launch item A-08): a category budget whose category is not in the file
+   * (or that names none), and a second budget for the same month, type and category.
+   */
+  rejectedBudgets: number;
 }
 
 interface ImportPlan {
@@ -408,24 +416,30 @@ export const buildImportPlan = (data: ExportData, now: number = Date.now()): Imp
     return defaultAccount.name;
   };
 
+  let rejectedBudgets = 0;
   const budgetsByKey = new Map<string, PlannedBudget>();
   for (const budget of data.budgets) {
     const isCategoryBudget = budget.budgetType === 'category';
     const categoryName = isCategoryBudget ? budget.category?.name : undefined;
     // A category budget without a category (or whose category is not in the
-    // file) has nothing to attach to; drop it rather than import an orphan.
+    // file) has nothing to attach to; leave it out, counted, rather than import an orphan.
     if (isCategoryBudget && (!categoryName || !categoriesByKey.has(categoryKey('expense', categoryName)))) {
+      rejectedBudgets++;
       continue;
     }
+    // One budget per month, type and category: the first in the file is kept, a later one is
+    // left out and counted.
     const key = `${budget.month}|${budget.budgetType}|${categoryName ?? ''}`;
-    if (!budgetsByKey.has(key)) {
-      budgetsByKey.set(key, {
-        amount: budget.amount,
-        month: budget.month,
-        budgetType: budget.budgetType,
-        categoryName,
-      });
+    if (budgetsByKey.has(key)) {
+      rejectedBudgets++;
+      continue;
     }
+    budgetsByKey.set(key, {
+      amount: budget.amount,
+      month: budget.month,
+      budgetType: budget.budgetType,
+      categoryName,
+    });
   }
 
   // D-M: a handle links a let-go settlement's debt row to its expense or money in only when
@@ -648,6 +662,7 @@ export const buildImportPlan = (data: ExportData, now: number = Date.now()): Imp
       rejectedTransfers,
       recurringRules: rulesByRef.size,
       rejectedRules,
+      rejectedBudgets,
     },
   };
 };

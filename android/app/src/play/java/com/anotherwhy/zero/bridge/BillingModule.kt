@@ -2,10 +2,8 @@ package com.anotherwhy.zero.bridge
 
 import android.content.Intent
 import androidx.core.net.toUri
-import com.anotherwhy.zero.billing.GooglePlayStore
 import com.anotherwhy.zero.billing.PlayBilling
-import com.anotherwhy.zero.billing.PlayCatalogue
-import com.anotherwhy.zero.billing.PurchaseVerifier
+import com.anotherwhy.zero.billing.SharedBilling
 import com.facebook.react.bridge.Promise
 import com.facebook.react.bridge.ReactApplicationContext
 import com.facebook.react.bridge.ReadableArray
@@ -49,14 +47,10 @@ class BillingModule(context: ReactApplicationContext) : NativeBillingSpec(contex
     UiThreadUtil.runOnUiThread {
       try {
         val context = reactApplicationContext
-        // Google's documented deep link to one subscription; the Play Store app opens it.
-        val page =
-            "https://play.google.com/store/account/subscriptions"
-                .toUri()
-                .buildUpon()
-                .appendQueryParameter("sku", PlayCatalogue.SUBSCRIPTION)
-                .appendQueryParameter("package", context.packageName)
-                .build()
+        // The Play Store's list of the buyer's subscriptions. Not Google's deep link to one
+        // subscription (`?sku=…&package=…`): zero sells two, and this call does not say which
+        // one is held, so a link to one could open the plan the buyer does not have.
+        val page = "https://play.google.com/store/account/subscriptions".toUri()
         val intent = Intent(Intent.ACTION_VIEW, page).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         (context.currentActivity ?: context).startActivity(intent)
         promise.resolve(null)
@@ -67,21 +61,15 @@ class BillingModule(context: ReactApplicationContext) : NativeBillingSpec(contex
     }
   }
 
-  /** Play signs no "first installed version"; the app's own first-seen record stands in (src/platform/firstSeenVersion.ts). */
-  override fun getOriginalInstall(promise: Promise) = promise.resolve("""{"signed":false,"build":null}""")
-
   override fun invalidate() {
     UiThreadUtil.runOnUiThread { shared?.abandon(changed) }
     super.invalidate()
   }
 
   companion object {
-    // One client for the life of the process, whatever happens to the React instance. Main thread only.
-    private var shared: PlayBilling? = null
+    private fun billing(context: ReactApplicationContext): PlayBilling = SharedBilling.get(context)
 
-    private fun billing(context: ReactApplicationContext): PlayBilling =
-        shared
-            ?: PlayBilling(GooglePlayStore(context), PurchaseVerifier(PlayCatalogue.LICENCE_KEY, context.packageName))
-                .also { shared = it }
+    private val shared: PlayBilling?
+      get() = SharedBilling.current
   }
 }

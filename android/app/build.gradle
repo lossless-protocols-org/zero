@@ -91,14 +91,30 @@ def enableProguardInReleaseBuilds = true
 def qaIdSuffix = ".qa"
 
 /**
- * Two builds of one app (3.0 plan, P2): `play` is the store build and is the
- * only one that will ever link Google Play Billing (src/play); `foss` is the
- * build without it (src/foss) and is what proves the app needs no store code.
- * They are identical until billing lands, and CI checks the permissions of
- * each against its own allow list (scripts/check-no-read.mjs --flavour).
+ * Two builds of one app (3.0 plan, P2): `play` is the store build and the
+ * only one that links Google Play Billing (src/play, in since 3.0); `foss` is
+ * the build without it (src/foss): the free app only, and what proves the app
+ * needs no store code. `foss` is also the GitHub release of 3.0, under the
+ * same application id and upload key as the sideloaded 2.8 APK, so it installs
+ * over that one (launch decision 4; `scripts/release.sh android --foss`).
+ * CI checks the permissions of each against its own allow list
+ * (scripts/check-no-read.mjs --flavour).
  * Every variant now carries its flavour: assemblePlayRelease, bundlePlayRelease,
  * assemblePlayQa, testPlayDebugUnitTest, lintPlayDebug, and the same for Foss.
  */
+
+/**
+ * The purchase-sample capture build (launch items B-11, B-17): `./gradlew bundlePlayRelease
+ * -PzeroCapturePurchaseSample` sets BuildConfig.LOG_PURCHASE_SAMPLE, and the Play billing module
+ * then logs each purchase's signed JSON and signature (tag ZeroPurchaseSample) and opens Play's
+ * sheet without a licence key. Read from gradle's own command line only, never from
+ * gradle.properties or ORG_GRADLE_PROJECT_ variables, so nothing but a deliberate -P turns it on;
+ * no script passes it, and scripts/release.sh refuses an environment that names it
+ * (__tests__/scripts/capturePurchaseSample.test.ts). Any value turns it on. Never upload such a
+ * build beyond the internal testing track. The same switch enables the play-only KeyCheckActivity
+ * (its manifest placeholder below), which buys the hidden one-time product zero_key_check from adb.
+ */
+def capturePurchaseSample = gradle.startParameter.projectProperties.containsKey("zeroCapturePurchaseSample")
 
 android {
     ndkVersion rootProject.ext.ndkVersion
@@ -110,8 +126,8 @@ android {
         applicationId "com.anotherwhy.zero"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
-        versionCode 24
-        versionName "2.8.0"
+        versionCode 43
+        versionName "3.0.0"
     }
 
     flavorDimensions "store"
@@ -119,6 +135,9 @@ android {
         play {
             dimension "store"
             isDefault = true
+            buildConfigField "boolean", "LOG_PURCHASE_SAMPLE", capturePurchaseSample.toString()
+            // The key check activity (src/play/AndroidManifest.xml, CAPTURE.md §7): disabled unless the same switch is on.
+            manifestPlaceholders = [keyCheckEnabled: capturePurchaseSample.toString()]
         }
         foss {
             dimension "store"
@@ -178,7 +197,9 @@ android {
             // Signed only when the upload keystore is here. Without it (CI) the build is an
             // explicit unsigned release, app-<flavour>-release-unsigned.apk, used to check the merged
             // manifest (scripts/check-no-read.mjs --apk); it can never be uploaded by mistake.
-            signingConfig keystorePropertiesFile.exists() ? signingConfigs.release : null
+            // -PzeroUnsigned makes the same unsigned build on a Mac that holds the keystore (to check
+            // an APK's manifest and code without making an installable store-id build).
+            signingConfig keystorePropertiesFile.exists() && !project.hasProperty("zeroUnsigned") ? signingConfigs.release : null
             minifyEnabled enableProguardInReleaseBuilds
             shrinkResources enableProguardInReleaseBuilds
             proguardFiles getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro"

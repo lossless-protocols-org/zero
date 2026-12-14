@@ -181,7 +181,7 @@ describe('names are checked as they are saved, without outer spaces', () => {
     expect(nameSchema.issues('')).toHaveLength(1);
     expect(nameSchema.issues('')[0]?.message).toBe('Name must be at least 3 characters long.');
     expect(categorySchema.issues('')).toHaveLength(1);
-    expect(categorySchema.issues('')[0]?.message).toContain('at least 1 character');
+    expect(categorySchema.issues('')[0]?.message).toContain('Enter a category name');
   });
 });
 

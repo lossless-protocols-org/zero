@@ -48,7 +48,7 @@ afterEach(async () => {
 });
 
 it('says how much can come back and, with Pro, what changes once it is saved', async () => {
-  await act(async () => setEntitlement({state: 'lifetime'}));
+  await act(async () => setEntitlement({state: 'subscribed'}));
   await renderInApp(<RefundScreen />);
   await waitFor(() => expect(screen.getByText('Amount back (up to ₹223)')).toBeTruthy());
   // P5-F3: "tied to" is no longer a line of its own; the hint teaches for the first three views.
@@ -94,7 +94,7 @@ it('more than is left is said while the amount is still being typed, and Save st
  * the month "20 Nov – 19 Dec" (in the test locale "Nov 20 – Dec 19"), not a calendar month's name.
  */
 it("with months starting on the 20th, the after-line names the refund's month by its days", async () => {
-  await act(async () => setEntitlement({state: 'lifetime'}));
+  await act(async () => setEntitlement({state: 'subscribed'}));
   setStoredMonthStartDay(20);
   try {
     await renderInApp(<RefundScreen />);
@@ -159,7 +159,7 @@ it('deleting a refund names the money back, not the expense, in the undo strip',
 // I-451 (R6): picking another "Back to" account rewrote the expense card at the top ("Shirt … Cash") though the
 // expense was paid from Bank A. The card always says the account the expense was paid from.
 it('keeps the expense card on the account the expense was paid from, whatever the money goes back to', async () => {
-  await act(async () => setEntitlement({state: 'lifetime'}));
+  await act(async () => setEntitlement({state: 'subscribed'}));
   mockRefundId = await createRefund(mockExpenseId, {amount: 50, date: '2026-11-13', note: '', accountId: seed.bank});
   await renderInApp(<RefundScreen />);
   // The refund goes back to the bank: its row says so.

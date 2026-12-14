@@ -342,6 +342,7 @@ describe('WID the widget against Home', () => {
     incomeLine: (r: string, _k: number, k: string) => `Received ${r} · Kept ${k}`,
     summary: (m: string, s: string, t: string) => `${m} ${s} ${t}`,
     hiddenSummary: '%@ spending hidden',
+    hiddenIncome: 'Money in hidden',
     templates: {left: '', over: '', back: '', received: '', overReceived: '', summary: ''},
   };
   const figures = {

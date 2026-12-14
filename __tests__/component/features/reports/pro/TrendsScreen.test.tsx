@@ -56,7 +56,7 @@ jest.mock('../../../../../src/ui/hooks/useFormatAmount', () => ({useFormatAmount
 beforeAll(async () => {
   await mockI18n.init({lng: 'en', resources: {en: {translation: en}}, interpolation: {escapeValue: false}});
   jest.useFakeTimers({now: REPORTS_NOW, advanceTimers: true});
-  setEntitlement({state: 'lifetime'});
+  setEntitlement({state: 'subscribed'});
   await seedReports();
 });
 afterAll(() => {

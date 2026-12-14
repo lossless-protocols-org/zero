@@ -9,9 +9,11 @@ import {store} from '../../../../../../src/store/store';
 import {resetSession} from '../../../../../../src/store/rootReducer';
 import {fetchUserData} from '../../../../../../src/store/slices/userIdSlice';
 import {fetchCategories} from '../../../../../../src/store/slices/categoryDataSlice';
+import {database} from '../../../../../../src/data/database/database';
 import {defaultIncomeCategoryId} from '../../../../../../src/data/database/defaultIncomeCategory';
 import {useCategory} from '../../../../../../src/features/categories/screens/CategoryScreen/useCategory';
 import * as services from '../../../../../harness/services';
+import {seedCategory} from '../../../../../harness/seedCategory';
 import * as categoryService from '../../../../../../src/data/services/categoryService';
 import {seedIncomeCategory} from '../../../../../harness/incomeCategories';
 import {answerNextDialog, dialogsSaid, resetDialogs} from '../../../../../harness/mocks/dialogs';
@@ -55,7 +57,7 @@ it('without Pro, lists the one income category and refuses to delete it, asking 
 });
 
 it('with Pro, lists both, and one of them may go', async () => {
-  await act(async () => setEntitlement({state: 'lifetime'}));
+  await act(async () => setEntitlement({state: 'subscribed'}));
   const {result} = await renderHookInApp(() => useCategory());
   expect(result.current.incomeCategories.map(c => c.id)).toEqual([primary, 'freelance']);
   answerNextDialog(true);
@@ -65,7 +67,7 @@ it('with Pro, lists both, and one of them may go', async () => {
 });
 
 it('with Pro, explains why the only income category cannot be removed, before asking anything', async () => {
-  await act(async () => setEntitlement({state: 'lifetime'}));
+  await act(async () => setEntitlement({state: 'subscribed'}));
   await services.softDeleteCategoryById('freelance');
   await store.dispatch(fetchCategories());
   await services.createIncome(userId, {categoryId: primary, amount: 900, date: '2026-11-04', note: ''});
@@ -226,7 +228,9 @@ describe('archive and bring back (M14b)', () => {
   it('says so, and changes nothing, when an active category already has its name', async () => {
     await services.createExpense(userId, 'Lunch', 120, '', food, '2026-11-02');
     await services.softDeleteCategoryById(food);
-    await services.createCategory('food', userId, null, null, 'expense');
+    // An active twin, as older data can hold. Written straight to the table: since launch item
+    // A-05 the service refuses a new category that takes an archived one's name.
+    await seedCategory(database, 'twin', {userId, name: 'food'});
     await store.dispatch(fetchCategories());
     const {result} = await renderHookInApp(() => useCategory());
     await waitFor(() => expect(ids(result.current.archivedCategories)).toEqual([food]));
@@ -237,7 +241,7 @@ describe('archive and bring back (M14b)', () => {
   });
 
   it('without Pro, archived income categories are not offered back (Free has one income category)', async () => {
-    await act(async () => setEntitlement({state: 'lifetime'}));
+    await act(async () => setEntitlement({state: 'subscribed'}));
     await services.createIncome(userId, {categoryId: 'freelance', amount: 900, date: '2026-11-04', note: ''});
     const {result} = await renderHookInApp(() => useCategory());
     answerNextDialog(true);

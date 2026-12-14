@@ -30,7 +30,7 @@ jest.mock('../../../../../src/pro/entitlementStore', () =>
 let seed: ReportsSeed;
 beforeAll(async () => {
   jest.useFakeTimers({now: REPORTS_NOW, advanceTimers: true});
-  setEntitlement({state: 'lifetime'});
+  setEntitlement({state: 'subscribed'});
   seed = await seedReports();
 });
 afterAll(() => {

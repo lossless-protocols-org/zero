@@ -22,7 +22,8 @@ jest.mock('../../../src/navigation/proLinks', () => ({
 }));
 jest.mock('../../../src/navigation/ProStack', () => {
   const {Text: T} = require('react-native');
-  return {PRO_SCREENS: [{name: 'FakeProScreen', component: () => <T>a Pro screen</T>}]};
+  // E-03 (launch fix run): the Money tab is handed over by ProStack too.
+  return {PRO_SCREENS: [{name: 'FakeProScreen', component: () => <T>a Pro screen</T>}], PRO_MONEY_TAB: () => null};
 });
 // Every real screen is blank here: this suite is about which routes exist.
 jest.mock('../../../src/features/spending/screens/HomeScreen', () => ({HomeScreen: () => null}));
@@ -89,7 +90,7 @@ it.each(['none', 'pending', 'onHold', 'expired', 'revoked'] as const)(
   },
 );
 
-it.each(['trial', 'subscribed', 'grace', 'lifetime'] as const)('with Pro (%s) it exists and opens', async state => {
+it.each(['trial', 'subscribed', 'grace'] as const)('with Pro (%s) it exists and opens', async state => {
   await act(async () => setEntitlement({state}));
   await mount();
   expect(routeNames()).toContain('FakeProScreen');
@@ -131,7 +132,7 @@ it('a Pro screen under another screen still holds the downgrade: what was typed 
 it('Pro arriving adds the screen at once', async () => {
   await mount();
   expect(routeNames()).not.toContain('FakeProScreen');
-  await act(async () => setEntitlement({state: 'lifetime'}));
+  await act(async () => setEntitlement({state: 'subscribed'}));
   expect(routeNames()).toContain('FakeProScreen');
 });
 
@@ -144,7 +145,7 @@ it('without Pro there are four tabs and no Money tab', async () => {
 });
 
 it('with Pro the Money tab sits between Reports and Debts', async () => {
-  await act(async () => setEntitlement({state: 'lifetime'}));
+  await act(async () => setEntitlement({state: 'subscribed'}));
   await mount();
   expect(tabNames()).toEqual(['HomeScreen', 'ReportsScreen', 'MoneyScreen', 'DebtsScreen', 'CategoryScreen']);
 });

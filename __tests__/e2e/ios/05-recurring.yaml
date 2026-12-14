@@ -1,6 +1,6 @@
 # Recurring (Pro): M13 "N missed" adds exactly N; M2 a yearly rule every 8 years.
-# Dates: written for a run on 2026-12-05 (date wheel steps count back from today; re-dated
-# from 2026-11-29 on the 2026-12 device pass).
+# Dates: written for a run on 2026-12-12 (the date wheel steps count back from today to Dec 1;
+# re-dated from 2026-12-05 for D-18). On another day change the day-back steps under "First on".
 #
 # Hand figures (qa-b-missed.json = small fixture + "QA Paper" ₹100 Wallet Other,
 # monthly from Aug 15 2026 (push-fixtures: the 15th four months back), never run):
@@ -8,33 +8,86 @@
 #   after "Add them": Wallet 1,450 - 400 = 1,050; December Spent stays 4,000 (all four are in
 #   earlier months); Held 66,500 - 400 = 66,100.
 # M2: "QA Passport" ₹1,500 yearly, every 8 years, first on Dec 1 2026 (before today, in the run month).
-#   createRule starts at the first occurrence on/after today, so next run = Dec 1 2034.
-#   The UI shows only the day ("1"); the year is checked in the DB after the flow:
+#   Ruling B4 (manual-2026-12 F144, in c634b6c; src/features/recurring/hooks/useRuleForm.ts): a
+#   back-dated "First on" starts the rule on that day and the days up to today are written with the
+#   rule. So saving makes one ₹1,500 entry on Dec 1 2026 (December Spent 4,000 + 1,500 = 5,500) and
+#   the next run is Dec 1 2034. Before B4 the rule started on/after today and made nothing; this
+#   flow asserted Spent ₹4,000 then, and was changed for D-18 on 2026-12-12.
+#   The UI shows the next day without its year ("next Dec 1"); the year is checked in the DB after the flow:
 #   sqlite3 watermelon.db "select next_run from recurring_rules where title='QA Passport'"
-#   -> 2034-11-01 (seen 2026-11-29, first on Nov 1); 2034-12-01 expected on the 2026-12-05 run.
-appId: com.anotherwhy.zero
+#   -> 2034-12-01 expected on a December 2026 run.
+# D-18 (2026-12-12): the app id comes from the command line and the restore steps are written out
+# here. Maestro launches a subflow under the subflow's own appId (proved on the iPhone 17 simulator:
+# a subflow headed "appId: com.example.doesnotexist" failed to launch that id), and
+# common/restore-missed.yaml names the store app, so running it would clear the store app's data.
+# The other common/ flows used below only tap and type; they never launch, stop or clear an app.
+#   maestro --device <udid> test __tests__/e2e/ios/05-recurring.yaml -e APP_ID=com.anotherwhy.zero.e2e
+# Without -e APP_ID the flow fails at once and touches nothing.
+appId: ${APP_ID}
 ---
-- runFlow: common/restore-missed.yaml
+# Guard: a test build only, never the store app. It runs before anything is launched or cleared,
+# and fails when APP_ID is not given (-e APP_ID=com.anotherwhy.zero.<suffix>).
+- assertTrue:
+    condition: ${typeof APP_ID === 'string' && ['com.anotherwhy.zero.e2e', 'com.anotherwhy.zero.e2efree', 'com.anotherwhy.zero.upgrade', 'com.anotherwhy.zero.pro', 'com.anotherwhy.zero.free', 'com.anotherwhy.zero.prodata', 'com.anotherwhy.zero.freedata'].indexOf(APP_ID) >= 0}
+    label: 'APP_ID is one of the disposable test ids (__tests__/e2e/test-app-ids.json), never the store app or an owner build'
+# Fresh app, then restore qa-b-missed.json (small fixture + rule "QA Paper"). Run push-fixtures.sh first.
+- launchApp:
+    clearState: true
+- tapOn: 'I have a backup' # O1: Welcome is the first screen
+- tapOn: 'Choose your backup file.*'
+- tapOn: 'Browse'
+- tapOn: 'Browse' # a second tap pops the picker back to Locations
+- tapOn: 'On My iPhone'
+- waitForAnimationToEnd
+- tapOn: # the file's cell, by name
+    text: 'qa-b-missed\.json, json.*'
+    point: '50%,25%' # its icon; tapping the name under it does not pick it
+- extendedWaitUntil:
+    visible: '.*Restored'
+    timeout: 30000
+- assertVisible: 'Repeating entries'
+- scrollUntilVisible:
+    element:
+      text: 'Continue'
+    direction: DOWN
+- tapOn: 'Continue'
+- waitForAnimationToEnd
+- extendedWaitUntil:
+    visible: '.*Some recurring entries came due while zero was not open.*'
+    timeout: 30000
 - assertVisible: '.*Some recurring entries came due while zero was not open.*'
 - tapOn: 'See them'
-- assertVisible: 'QA Paper, 4 missed while zero was not open'
+# D-18: on the redesigned Coming up the missed rule is a card under "1 needs you", and its label
+# carries the "Needs you" tag (it read 'QA Paper, 4 missed while zero was not open' before).
+- assertVisible: '1 needs you'
+- assertVisible: 'QA Paper, Needs you, 4 missed while zero was not open'
+# A tap on the card opens a sheet named for the rule with its two ways out (Add them, Start from
+# today); while it is open the screen behind it is not in the tree. (Seen 2026-12-12: a tap on the
+# card's own 'Add them' label lands on the card and opens the same sheet.)
+- tapOn: 'QA Paper, Needs you, 4 missed while zero was not open'
+- assertVisible: 'Start from today'
 - tapOn: 'Add them'
 - waitForAnimationToEnd
+- assertVisible: 'Coming up' # back on the screen, the sheet is closed
 - assertNotVisible: '.*missed while zero was not open'
+- assertNotVisible: '.*needs you'
 - tapOn: 'Go back'
 - tapOn:
     text: 'Got it'
     optional: true
 - assertVisible: 'Spent, ₹4,000, .*'
 - tapOn: 'Money'
-- assertVisible: 'Held · today, Dec 5, ₹66,100.*'
+- assertVisible: 'Held · today, Dec [0-9]+, ₹66,100.*'
 - assertVisible: 'Wallet, .*, ₹1,050'
 - tapOn: 'Wallet.*'
 - assertVisible: 'On Nov 30, ₹1,100' # 1,500 − 400 of QA Paper before this month
 # the four missed rows are dated in earlier months
 - scrollUntilVisible:
     element: 'Earlier entries'
+    centerElement: true # 2026-12-12: at the screen's bottom edge the tap did not open it
+- waitForAnimationToEnd # FLOW-02: a tap while the list still glides lands on the row it was over
 - tapOn: 'Earlier entries'
+- waitForAnimationToEnd
 - scrollUntilVisible:
     element: 'QA Paper.*'
 - tapOn: 'Go back'
@@ -50,8 +103,29 @@ appId: com.anotherwhy.zero
 - tapOn: 'Home'
 
 # M2
-- tapOn:
-    id: 'home-coming-up' # 2026-12: Home's heading reads 'Spending bills still to come, ₹X'
+# D-18: Home has one way into Coming up. With a budget and bills still due (this fixture: Gym ₹999
+# and QA Paper ₹100 on Dec 15) it is the meter's "Bills due ₹1,099" link; otherwise it is the row
+# with id home-coming-up ("Spending bills still to come, ₹X"). Home never shows both.
+# On iOS the meter (id budget-meter) is one element to the accessibility tree and the link inside
+# it is not in the tree (seen 2026-12-12, iPhone 17), so the link is tapped by its place in the
+# meter: the right end of its last line.
+- runFlow:
+    when:
+      visible:
+        id: 'budget-meter'
+    commands:
+      - assertVisible: '.*, ₹1,099 held for bills'
+      - tapOn:
+          id: 'budget-meter'
+          point: '80%,88%'
+- runFlow:
+    when:
+      visible:
+        id: 'home-coming-up'
+    commands:
+      - tapOn:
+          id: 'home-coming-up'
+- assertVisible: 'Coming up'
 - tapOn: 'Add recurring entry'
 - tapOn: 'Spent' # CU2: the kinds are Spent / Money in / Move
 - tapOn: 'Rent, salary, savings plan…'
@@ -77,8 +151,16 @@ appId: com.anotherwhy.zero
           point: '81%,50%'
 - assertVisible: 'Every 8 years'
 - tapOn: 'First on, .*'
-- runFlow: common/day-back-3.yaml # Dec 5 → Dec 2
+- runFlow: common/day-back-1.yaml # Dec 13 → Dec 12 (re-dated for the 2026-12-13 device pass; remove on a Dec 12 run)
+- waitForAnimationToEnd
+- runFlow: common/day-back-3.yaml # Dec 12 → Dec 9
 - waitForAnimationToEnd # a tap while the wheel still spins moves it further (seen: Dec 31)
+- runFlow: common/day-back-3.yaml # → Dec 6
+- waitForAnimationToEnd
+- runFlow: common/day-back-3.yaml # → Dec 3
+- waitForAnimationToEnd
+- runFlow: common/day-back-1.yaml # → Dec 2
+- waitForAnimationToEnd
 - runFlow: common/day-back-1.yaml # → Dec 1 (in the run month, so a wrongly made row would move Spent)
 - tapOn: 'Done'
 - assertVisible: 'First on, Dec 1, 2026'
@@ -93,9 +175,16 @@ appId: com.anotherwhy.zero
       - tapOn: 'More'
 - tapOn: 'Other'
 - tapOn: 'Add recurring entry'
-- assertVisible: 'QA Passport, ₹1,500, Spent · Other · every 8 years'
+# D-18: the rule row now ends with its next day, without a year (the next run is Dec 1, 2034; the
+# year is still checked in the DB as described at the top).
+- assertVisible: 'QA Passport, ₹1,500, Spent · Other · every 8 years · next Dec 1, 2034' # W3 2026-12-13: the row now shows the year (Wave 2 rule-row fix)
 - assertNotVisible: '.*[0-9]{5}.*' # no five-digit year anywhere
 - stopApp
 - launchApp
-# the past Dec 1 2026 occurrence is not made (rule starts on/after today): Spent unchanged
-- assertVisible: 'Spent, ₹4,000, .*'
+# B4: the Dec 1 2026 occurrence was written with the rule, once: 4,000 + 1,500
+- assertVisible: 'Spent, ₹5,500, .*'
+- assertNotVisible: '.*Some recurring entries came due.*'
+# and a second launch adds nothing more (the next one is in 2034)
+- stopApp
+- launchApp
+- assertVisible: 'Spent, ₹5,500, .*'

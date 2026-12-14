@@ -31,6 +31,7 @@ import React, {useCallback, useMemo, ReactNode} from 'react';
 import {View, ViewStyle, StyleProp} from 'react-native';
 import ActionSheet, {SheetManager} from 'react-native-actions-sheet';
 import {useSafeAreaInsets} from 'react-native-safe-area-context';
+import {markSheetShown} from '../hooks/useSheetShown';
 import {useThemeColors} from '../hooks/useThemeColors';
 import {AppBar} from './AppBar';
 import {gs} from '../globalStyles';
@@ -96,13 +97,17 @@ function CustomBottomSheetComponent({
     return [gs.w40, gs.h4, gs.rounded2, {backgroundColor: colors.secondaryText}, indicatorStyle];
   }, [colors.secondaryText, indicatorStyle]);
 
+  // G-08: what zero says unasked waits while a sheet is up (useSheetShown). The library's onClose
+  // comes once the sheet's Modal is gone (iOS), so nothing is presented over a sheet going away.
   const handleOpen = useCallback(() => {
+    markSheetShown(sheetId, true);
     onOpen?.();
-  }, [onOpen]);
+  }, [onOpen, sheetId]);
 
   const handleClose = useCallback(() => {
+    markSheetShown(sheetId, false);
     onClose?.();
-  }, [onClose]);
+  }, [onClose, sheetId]);
 
   const handleClosePress = useCallback(() => {
     if (header?.onClosePress) {

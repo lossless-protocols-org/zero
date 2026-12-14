@@ -154,15 +154,20 @@ private struct MediumView: View {
           filled: false)
         ActionButton(url: ZeroLinks.quick(), systemImage: "plus", label: s.labels.addExpense)
       }
+      // Spoken once, as the summary: with amounts hidden it says so, never the mask (ruling C7).
       Figure(text: s.spentMonth, size: 30)
+        .accessibilityLabel(s.spokenSummary)
       HStack(spacing: 8) {
         TodayLine(s: s)
+          .accessibilityHidden(true)
         if let budget = s.budget {
           Text("·").font(.caption).foregroundStyle(.tertiary)
           BudgetText(budget: budget)
         } else if let income = s.incomeLine {
           Text("·").font(.caption).foregroundStyle(.tertiary)
+          // Amounts hidden: VoiceOver says "Money in hidden", never the mask (N-56).
           Text(income).font(.caption2).foregroundStyle(.secondary).lineLimit(1).privacySensitive()
+            .accessibilityLabel(s.spokenIncome ?? income)
         }
       }
       if let budget = s.budget {
@@ -209,9 +214,12 @@ private struct LargeView: View {
           filled: false)
         ActionButton(url: ZeroLinks.quick(), systemImage: "plus", label: s.labels.addExpense)
       }
+      // Spoken once, as the summary: with amounts hidden it says so, never the mask (ruling C7).
       Figure(text: s.spentMonth, size: 34)
+        .accessibilityLabel(s.spokenSummary)
       HStack(spacing: 8) {
         TodayLine(s: s)
+          .accessibilityHidden(true)
         if let budget = s.budget {
           Text("·").font(.caption).foregroundStyle(.tertiary)
           BudgetText(budget: budget)
@@ -219,7 +227,9 @@ private struct LargeView: View {
       }
       if let budget = s.budget { BudgetBar(budget: budget) }
       if let income = s.incomeLine {
+        // Amounts hidden: VoiceOver says "Money in hidden", never the mask (N-56).
         Text(income).font(.caption2).foregroundStyle(.secondary).lineLimit(1).privacySensitive()
+          .accessibilityLabel(s.spokenIncome ?? income)
       }
       // "Add again" sits under the figures; the chips keep the bottom edge.
       let again = s.again ?? []

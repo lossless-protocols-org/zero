@@ -37,7 +37,7 @@ it('without Pro: hidden, and nothing is sent', async () => {
 });
 
 it('with Pro: a new debt shows the default account; picking one sends it; there is no "No account" row', async () => {
-  await act(async () => setEntitlement({state: 'lifetime'}));
+  await act(async () => setEntitlement({state: 'subscribed'}));
   const show = answer(seed.bank);
   const {result} = await renderHookInApp(() => useDebtAccount(undefined));
   await waitFor(() => expect(result.current.shown).toBe(true));
@@ -50,7 +50,7 @@ it('with Pro: a new debt shows the default account; picking one sends it; there 
 });
 
 it('an edit shows the debt’s own account', async () => {
-  await act(async () => setEntitlement({state: 'lifetime'}));
+  await act(async () => setEntitlement({state: 'subscribed'}));
   const {result} = await renderHookInApp(() => useDebtAccount(seed.card));
   await waitFor(() => expect(result.current.selected?.id).toBe(seed.card));
   expect(result.current.chosen).toBeUndefined();

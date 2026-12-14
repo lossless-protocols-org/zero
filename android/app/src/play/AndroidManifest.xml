@@ -1,0 +1,16 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <application>
+      <!-- The purchase-sample capture build's key check (B-17; references/qa/launch-3.0/B-17/CAPTURE.md §7).
+           Enabled only by `gradle -PzeroCapturePurchaseSample` (keyCheckEnabled, android/app/build.gradle);
+           disabled in every other build, so nothing can start it. Exported only so that
+           `adb shell am start` reaches it in the capture build. No intent filter. -->
+      <activity
+        android:name=".billing.KeyCheckActivity"
+        android:enabled="${keyCheckEnabled}"
+        android:exported="true"
+        android:excludeFromRecents="true"
+        android:configChanges="keyboard|keyboardHidden|orientation|screenLayout|screenSize|smallestScreenSize|uiMode|fontScale|density"
+        android:taskAffinity="${applicationId}.keycheck"
+        android:theme="@android:style/Theme.Translucent.NoTitleBar" />
+    </application>
+</manifest>

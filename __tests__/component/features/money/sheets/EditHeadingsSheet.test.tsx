@@ -43,7 +43,7 @@ afterEach(() => {
 });
 
 it('counts each heading by kind: accounts, people, or both (D8)', async () => {
-  setEntitlement({state: 'lifetime'});
+  setEntitlement({state: 'subscribed'});
   await renderInApp(
     <EditHeadingsSheet sheetId="edit-headings-sheet" payload={{headings, onRename: jest.fn(), onNew: jest.fn()}} />,
   );

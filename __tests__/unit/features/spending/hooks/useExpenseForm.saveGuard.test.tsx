@@ -66,7 +66,7 @@ const doubleTap = async (form: {current: ReturnType<typeof useExpenseForm>}) => 
 const expenseCount = () => database.get('expenses').query().fetchCount();
 
 it('two quick taps with Repeat on make one rule and one expense', async () => {
-  await act(async () => setEntitlement({state: 'lifetime'}));
+  await act(async () => setEntitlement({state: 'subscribed'}));
   const form = (await renderHookInApp(() => useExpenseForm())).result;
   await fill(form);
   await act(() => form.current.repeat.setChoice('monthly'));

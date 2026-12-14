@@ -41,13 +41,13 @@ const rowNames = () =>
     .filter(name => name.startsWith('settings.') || name.startsWith('pro.'));
 
 it('lists the rows as drawn, with a line under Budget, Backup and What leaves this device only', async () => {
-  await act(async () => setEntitlement({state: 'lifetime'}));
+  await act(async () => setEntitlement({state: 'subscribed', productId: 'zero_pro_yearly'}));
   await renderInApp(<SettingsScreen />);
   await waitFor(() => expect(screen.getByRole('header', {name: 'settings.sectionPro'})).toBeTruthy());
   const names = rowNames();
   expect(names).toEqual(
     expect.arrayContaining([
-      'pro.title, pro.statusLifetime',
+      'pro.title, pro.statusSubscribedYearly',
       'pro.restore',
       'settings.theme, settings.themeSystem',
       'settings.name',
@@ -139,7 +139,7 @@ it('with Pro, a Coming up row opens the list of what repeats, rules or none; wit
   try {
     await renderInApp(<SettingsScreen />);
     expect(screen.queryByRole('button', {name: 'recurring.title'})).toBeNull();
-    await act(async () => setEntitlement({state: 'lifetime'}));
+    await act(async () => setEntitlement({state: 'subscribed'}));
     await fireEvent.press(await screen.findByRole('button', {name: 'recurring.title'}));
     expect(navigate).toHaveBeenCalledWith('RecurringScreen');
   } finally {
@@ -151,7 +151,7 @@ it('with Pro, a Coming up row opens the list of what repeats, rules or none; wit
 // Automatic backup row under it. While an export is out (its share sheet up) the screen takes no taps;
 // once it settles the rows answer again.
 it('takes no taps while an export is out, and answers again once it settles', async () => {
-  await act(async () => setEntitlement({state: 'lifetime'}));
+  await act(async () => setEntitlement({state: 'subscribed'}));
   const exportFiles =
     require('../../../../../src/data/backup/export/exportFiles') as typeof import('../../../../../src/data/backup/export/exportFiles');
   const navigation =

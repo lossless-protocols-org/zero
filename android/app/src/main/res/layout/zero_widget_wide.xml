@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- One row, about 3×1 and wider: the month, today, and the add button. -->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layoutDirection="ltr"
     android:id="@android:id/background"
     style="@style/ZeroWidget.Root"
     android:gravity="center_vertical"
@@ -33,12 +34,14 @@
 
             <TextView
                 android:id="@+id/month_label"
+                android:importantForAccessibility="no"
                 style="@style/ZeroWidget.Caption"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content" />
 
             <TextView
                 android:id="@+id/spent_month"
+                android:importantForAccessibility="no"
                 style="@style/ZeroWidget.Figure"
                 android:layout_height="30dp"
                 android:autoSizeMaxTextSize="24sp" />
@@ -52,6 +55,7 @@
 
             <TextView
                 android:id="@+id/today_label"
+                android:importantForAccessibility="no"
                 style="@style/ZeroWidget.Caption"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
@@ -59,6 +63,7 @@
 
             <TextView
                 android:id="@+id/spent_today"
+                android:importantForAccessibility="no"
                 style="@style/ZeroWidget.Value"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"

@@ -10,18 +10,19 @@ import {PrimaryText} from '../ui/atoms/PrimaryText';
 import {useThemeColors} from '../ui/hooks/useThemeColors';
 import {useSafeAreaInsets} from 'react-native-safe-area-context';
 import {ReportsScreen} from '../features/reports/screens/ReportsScreen';
-import {MoneyScreen} from '../features/money/screens/MoneyScreen';
 import {DebtsScreen} from '../features/money/screens/DebtsScreen';
 import {CategoryScreen} from '../features/categories/screens/CategoryScreen';
 import {SettingsScreen} from '../features/settings/screens/SettingsScreen';
 import {DiagnosticsScreen} from '../features/settings/screens/DiagnosticsScreen';
 import {WhatLeavesScreen} from '../features/settings/screens/WhatLeavesScreen';
+import {LicencesScreen} from '../features/settings/screens/LicencesScreen';
 import {WhatsNewScreen} from '../features/pro/screens/WhatsNewScreen';
+import {whatsNewSeenPreference} from '../platform/proNotices';
 import {setProScreenOpen} from '../pro/proGate';
 import {useAppliedPro, useProFeature} from '../ui/hooks/useProFeature';
 import {ProAnnouncements} from './ProAnnouncements';
 import {isProRoute} from './proLinks';
-import {PRO_SCREENS, PRO_TRENDS_BODY} from './ProStack';
+import {PRO_MONEY_TAB, PRO_SCREENS, PRO_TRENDS_BODY} from './ProStack';
 import {AddIncomeScreen, AddTransactionsScreen} from './AddEntryScreen';
 import {QuickAddScreen} from '../features/widgets/screens/QuickAddScreen';
 import {UpdateTransactionScreen} from '../features/spending/screens/UpdateTransactionScreen';
@@ -187,7 +188,7 @@ const TabStack = () => {
       {holdings ? (
         <Tab.Screen
           name="MoneyScreen"
-          component={MoneyScreen}
+          component={PRO_MONEY_TAB}
           options={{headerShown: false, tabBarIcon: MoneyIcon, tabBarAccessibilityLabel: t('tabs.money')}}
         />
       ) : null}
@@ -214,6 +215,16 @@ const proScreenListeners = {
   state: (event: {data: {state: {routes: Array<{name: string}>}}}) => {
     setProScreenOpen(event.data.state.routes.some(route => isProRoute(route.name)));
   },
+};
+
+/**
+ * "What's new in 3.0" counts as seen when it leaves the stack: Done, "See zero Pro", Back or the
+ * swipe, each a removal of the route, which `beforeRemove` hears. Not when it is opened (E-16): a
+ * first start killed before the screen was read lost it for good. A kill runs no JavaScript, so it
+ * records nothing and the next start shows it again; a crash on the screen can repeat it, never lose it.
+ */
+const whatsNewListeners = {
+  beforeRemove: () => whatsNewSeenPreference.set(true),
 };
 
 export const HomeStack = () => {
@@ -243,7 +254,8 @@ export const HomeStack = () => {
         <Stack.Screen name="SettleScreen" component={SettleScreen} />
         <Stack.Screen name="DiagnosticsScreen" component={DiagnosticsScreen} />
         <Stack.Screen name="WhatLeavesScreen" component={WhatLeavesScreen} />
-        <Stack.Screen name="WhatsNewScreen" component={WhatsNewScreen} />
+        <Stack.Screen name="LicencesScreen" component={LicencesScreen} />
+        <Stack.Screen name="WhatsNewScreen" component={WhatsNewScreen} listeners={whatsNewListeners} />
         {pro
           ? PRO_SCREENS.map(({name, component}) => (
               // A Pro route's name and params are declared by the phase that adds it (plan P8 onward).

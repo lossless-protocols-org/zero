@@ -19,7 +19,8 @@ interface PickedFile {
   name: string | null;
   /**
    * Bytes as reported by the picker; null when the provider does not say
-   * (some SAF/cloud providers), in which case the size guard is bypassed.
+   * (some SAF/cloud providers), in which case the size is checked after the
+   * one read of its bytes instead of before it.
    */
   size: number | null;
   /** A provider-side error the picker attached to this entry. */
@@ -46,6 +47,12 @@ export const normalizeBackupPath = (uri: string | undefined): string => {
   }
 };
 
+/** How many bytes a base64 text stands for. */
+const base64ByteLength = (base64: string): number => {
+  const padding = base64.endsWith('==') ? 2 : base64.endsWith('=') ? 1 : 0;
+  return Math.floor((base64.length * 3) / 4) - padding;
+};
+
 export const loadBackupFile = async (
   file: PickedFile,
   readFile: (path: string, encoding: 'utf8' | 'base64') => Promise<string>,
@@ -68,6 +75,15 @@ export const loadBackupFile = async (
     // Permission, a virtual (cloud-only) document, a revoked grant: nothing
     // was synced, so this must not read as a failed sync.
     return {ok: false, reason: 'unreadable', cause};
+  }
+  // The picker gave no size (some SAF and cloud providers), so the guard above could not run:
+  // the size is known now. Refused before the second read and the parse, which would each hold
+  // the file in memory again (launch item A-10).
+  if (file.size === null) {
+    const sizeBytes = base64ByteLength(base64);
+    if (sizeBytes > MAX_IMPORT_BYTES) {
+      return {ok: false, reason: 'tooLarge', sizeBytes};
+    }
   }
   if (isEncryptedBackupBase64(base64)) {
     return {ok: true, kind: 'encrypted', base64};

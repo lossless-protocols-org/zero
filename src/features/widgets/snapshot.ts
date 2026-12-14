@@ -13,7 +13,8 @@ import widgetAssets from '../../../contracts/widget-assets.json';
  *
  * Privacy: with amounts hidden, every figure is replaced by "••••" HERE, so
  * no amount is ever written to the widget's storage, and the budget bar is
- * left out (its length would give the figure away).
+ * left out (its length would give the figure away). No line changes its words
+ * with a hidden figure's sign either: the money-in line always says "Kept".
  */
 /** @internal test */
 export const WIDGET_SNAPSHOT_VERSION = 1;
@@ -52,6 +53,11 @@ export interface WidgetSnapshot {
      * native side can say it for a new month after a rollover; "" while amounts show.
      */
     hiddenSummary: string;
+    /**
+     * With amounts hidden, what a screen reader says for the money-in line ("Money in hidden")
+     * instead of its mask (N-56, ruling C7); "" while amounts show (the line is read as written).
+     */
+    hiddenIncome: string;
   };
   /**
    * Category chips for a one-tap quick add, most used first (at most
@@ -161,6 +167,8 @@ interface WidgetText {
   hidden: string;
   /** The spoken summary with amounts hidden, %@ for the month ("%@ spending hidden"). */
   hiddenSummary: string;
+  /** The money-in line as spoken with amounts hidden ("Money in hidden"). */
+  hiddenIncome: string;
   left: (amount: string) => string;
   over: (amount: string) => string;
   incomeLine: (received: string, kept: number, keptText: string) => string;
@@ -186,7 +194,7 @@ export const setupSnapshot = (locale: string, now: number): WidgetSnapshot => ({
   zero: '',
   budget: null,
   incomeLine: null,
-  labels: {today: '', addExpense: '', addIncome: '', summary: '', hiddenSummary: ''},
+  labels: {today: '', addExpense: '', addIncome: '', summary: '', hiddenSummary: '', hiddenIncome: ''},
   quick: [],
   categories: [],
   incomeCategoryId: null,
@@ -235,7 +243,8 @@ export const buildWidgetSnapshot = (f: WidgetFigures, text: WidgetText): WidgetS
   const again = f.hideAmounts ? [] : f.again.flatMap(entry => offer(entry) ?? []);
   const last = f.hideAmounts || !f.last ? null : offer(f.last);
 
-  const kept = signed(keptOf(f.received, f.spentMonth));
+  // Hidden: always the neutral "kept" form, or "Spent •••• more than came in" would give the figure away.
+  const kept = f.hideAmounts ? 0 : signed(keptOf(f.received, f.spentMonth));
   const incomeLine =
     f.received > 0 ? text.incomeLine(show(text.money(f.received)), kept, show(text.money(Math.abs(kept)))) : null;
 
@@ -261,6 +270,8 @@ export const buildWidgetSnapshot = (f: WidgetFigures, text: WidgetText): WidgetS
         ? fill(text.hiddenSummary, f.monthLabel)
         : text.summary(f.monthLabel, spentMonth, spentToday),
       hiddenSummary: f.hideAmounts ? text.hiddenSummary : '',
+      // The money-in line too: its mask is never read out (N-56).
+      hiddenIncome: f.hideAmounts ? text.hiddenIncome : '',
     },
     quick: f.quick.slice(0, QUICK_CHIPS).map(({id, name}) => ({id, name})),
     categories: f.quick.map(({id, name}) => ({id, name})),

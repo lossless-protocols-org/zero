@@ -35,7 +35,7 @@ beforeEach(async () => {
   store.dispatch(resetSession());
   userId = await services.createUser('Asha', '');
   await services.createCurrency('INR', '₹', 'Indian Rupee', userId);
-  friend = await services.createDebtor('Anindita', userId, 'user', 'Friends', '#222222');
+  friend = await services.createDebtor('Mira', userId, 'user', 'Friends', '#222222');
   await store.dispatch(fetchUserData());
   await store.dispatch(fetchCurrency());
 });

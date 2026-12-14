@@ -72,7 +72,7 @@ beforeEach(async () => {
   seed = await seedAccounts(); // cash 0, bank 5,000, card owing 1,500, fund 9,000
   jest.mocked(navigate).mockClear();
   resetDialogs();
-  setEntitlement({state: 'lifetime'});
+  setEntitlement({state: 'subscribed'});
   setMockTranslations({...ACCOUNTS_ENGLISH, 'common.fieldValue': en.common.fieldValue});
 });
 afterEach(() => {

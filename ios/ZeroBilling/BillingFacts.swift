@@ -1,11 +1,22 @@
 import Foundation
 
-/// What zero sells on the App Store (3.0). The same identifiers as
-/// src/pro/products.ts; contracts/billing-scenarios.json pins both sides.
+/// What zero sells on the App Store (3.0): two auto-renewing subscriptions in the group
+/// "zero Pro", and nothing sold once. The same identifiers as src/pro/products.ts;
+/// contracts/billing-scenarios.json pins both sides.
 public enum BillingCatalogue {
-  public static let subscriptions = ["zero_pro_monthly"]
-  public static let lifetime = ["zero_pro_lifetime", "zero_pro_lifetime_thanks"]
-  public static let all = subscriptions + lifetime
+  public static let subscriptions = ["zero_pro_monthly", "zero_pro_yearly"]
+
+  /// Each plan's own period, as the app reads it.
+  static let periodByProduct: [String: String] = ["zero_pro_monthly": "month", "zero_pro_yearly": "year"]
+
+  /// The period a plan is offered with, from StoreKit's period (unit name, count of units): its
+  /// own one, exactly one unit of it, or nil, so a plan set up wrong is left out, never shown wrong.
+  public static func offeredPeriod(productId: String, unit: String, value: Int) -> String? {
+    guard value == 1, let own = periodByProduct[productId], own == unit else {
+      return nil
+    }
+    return own
+  }
 }
 
 /// What StoreKit says about one product, as plain values. The adapter
@@ -16,17 +27,17 @@ public struct ProductFact: Codable, Equatable, Sendable {
   /// StoreKit's own signature check passed (`VerificationResult.verified`).
   public var verified: Bool
   /// The product is in `Transaction.currentEntitlements`: Apple's own list of what the customer
-  /// is entitled to (a one-time purchase not refunded; a subscription that is subscribed or in
-  /// its grace period). Nothing is reported as owned without it.
+  /// is entitled to (a subscription that is subscribed or in its grace period). Nothing is
+  /// reported as owned without it.
   public var entitled: Bool
   /// `Transaction.revocationDate` is set: refunded, or revoked.
   public var revoked: Bool
-  /// `Transaction.expirationDate`, for a subscription.
+  /// `Transaction.expirationDate`.
   public var expiresAtMs: Int64?
   /// The current period is the free trial.
   public var freeTrial: Bool
-  /// `Product.SubscriptionInfo.RenewalState` by name. Nil for a one-time
-  /// purchase, and for a subscription StoreKit has no status for right now.
+  /// `Product.SubscriptionInfo.RenewalState` by name. Nil when StoreKit has no status for this
+  /// product right now, or when the group's status is about another plan of the group.
   public var renewalState: String?
   /// `RenewalInfo.willAutoRenew`, when StoreKit verified the renewal information.
   public var willAutoRenew: Bool?
@@ -121,7 +132,7 @@ public enum BillingAnswer {
   }
 
   public static func answer(facts all: [ProductFact]) -> StoreAnswer {
-    let facts = all.filter { BillingCatalogue.all.contains($0.productId) }
+    let facts = all.filter { BillingCatalogue.subscriptions.contains($0.productId) }
     guard !facts.isEmpty else {
       // StoreKit holds nothing about any product zero sells. For someone who never bought,
       // that is all there is. For a buyer it is an empty cache (a restored phone that has not
@@ -134,25 +145,9 @@ public enum BillingAnswer {
     // A purchase stops "waiting" once the store lists the product as owned.
     let owned = Set(facts.filter { !$0.pending && $0.entitled }.map(\.productId))
     for fact in facts {
-      let isSubscription = BillingCatalogue.subscriptions.contains(fact.productId)
       if fact.pending {
         if !owned.contains(fact.productId) {
           records.append(StoreRecord(productId: fact.productId, status: "pending", expiresAtMs: nil, willRenew: nil, verified: true))
-        }
-        continue
-      }
-      guard isSubscription else {
-        // A one-time purchase: taken back, or owned.
-        if fact.revoked || fact.entitled {
-          records.append(
-            StoreRecord(
-              productId: fact.productId, status: fact.revoked ? "revoked" : "active", expiresAtMs: nil, willRenew: nil,
-              verified: fact.verified))
-        } else {
-          // A transaction that was not taken back, for a product the store does not list as
-          // owned. A one-time purchase never lapses, so the two reads disagree (they are not
-          // made at one instant): not owned, and not ended.
-          records.append(unreadable(fact, status: "active"))
         }
         continue
       }
@@ -200,14 +195,20 @@ public struct OfferedProduct: Equatable, Sendable {
   public var id: String
   public var displayPrice: String
   public var currencyCode: String
-  /// "month", or nil for a one-time purchase.
-  public var period: String?
+  /// The same price in millionths of the currency (`BillingJSON.micros`), so the app compares it
+  /// exactly; nil when it cannot be said exactly (the product is still offered).
+  public var priceMicros: Int64?
+  /// "month" or "year". A product with any other period is not offered at all.
+  public var period: String
   public var trialDays: Int?
 
-  public init(id: String, displayPrice: String, currencyCode: String, period: String?, trialDays: Int?) {
+  public init(
+    id: String, displayPrice: String, currencyCode: String, priceMicros: Int64?, period: String, trialDays: Int?
+  ) {
     self.id = id
     self.displayPrice = displayPrice
     self.currencyCode = currencyCode
+    self.priceMicros = priceMicros
     self.period = period
     self.trialDays = trialDays
   }
@@ -227,7 +228,8 @@ public enum BillingJSON {
           "id": product.id,
           "displayPrice": product.displayPrice,
           "currencyCode": product.currencyCode,
-          "period": product.period ?? NSNull(),
+          "priceMicros": product.priceMicros.map { NSNumber(value: $0) } ?? NSNull(),
+          "period": product.period,
           "trialDays": product.trialDays.map { NSNumber(value: $0) } ?? NSNull(),
           // Google Play's offer token; the App Store has none.
           "offerToken": NSNull(),
@@ -235,16 +237,16 @@ public enum BillingJSON {
       })
   }
 
-  /// `signedVersion` is `AppTransaction.originalAppVersion` when StoreKit verified it; nil otherwise.
-  /// On iOS that is the build number (`CFBundleVersion`), and "1.0" in the sandbox and in Xcode.
-  public static func originalInstall(signedVersion: String?) -> String {
-    guard let version = signedVersion,
-      let first = version.split(separator: ".", omittingEmptySubsequences: false).first,
-      let build = Int(first), build >= 0
-    else {
-      return text(["signed": false, "build": NSNull()] as [String: Any])
-    }
-    return text(["signed": true, "build": build] as [String: Any])
+  /// A price (`Product.price`) in millionths, worked in Decimal so no Double rounding enters:
+  /// 19.99 is exactly 19_990_000. Nil for a price that is not a whole number of millionths, is
+  /// negative or is not a number.
+  public static func micros(_ price: Decimal) -> Int64? {
+    guard !price.isNaN, price >= 0 else { return nil }
+    var scaled = price * Decimal(1_000_000)
+    var whole = Decimal()
+    NSDecimalRound(&whole, &scaled, 0, .plain)
+    guard whole == scaled, whole <= Decimal(Int64.max) else { return nil }
+    return NSDecimalNumber(decimal: whole).int64Value
   }
 
   /// Days of a free trial from its period: "2 weeks" is 14.

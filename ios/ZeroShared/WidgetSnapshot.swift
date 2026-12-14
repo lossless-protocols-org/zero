@@ -22,6 +22,8 @@ struct WidgetSnapshot: Codable, Equatable {
     var summary: String
     /// "%@ spending hidden" with amounts hidden, else empty; absent in older snapshots (C7, F35).
     var hiddenSummary: String?
+    /// The money-in line as spoken with amounts hidden ("Money in hidden"), else empty; absent before N-56.
+    var hiddenIncome: String?
   }
 
   struct Category: Codable, Equatable, Hashable {
@@ -260,6 +262,15 @@ struct WidgetSnapshot: Codable, Equatable {
     // Amounts hidden: say so for this (possibly new) month, never the mask (F35).
     if let hidden = labels.hiddenSummary, !hidden.isEmpty { return Self.fill(hidden, [monthLabel]) }
     return "\(monthLabel): \(spentMonth). \(labels.today): \(spentToday)."
+  }
+
+  /// What VoiceOver reads for the money-in line, nil when there is none. Amounts hidden: says
+  /// so, never the mask (N-56, as `spokenSummary`). A snapshot from before N-56 has no spoken
+  /// form, and its line is read as written until zero next publishes.
+  var spokenIncome: String? {
+    guard let line = incomeLine else { return nil }
+    if let hidden = labels.hiddenIncome, !hidden.isEmpty { return hidden }
+    return line
   }
 
   // MARK: - Entries made outside the app

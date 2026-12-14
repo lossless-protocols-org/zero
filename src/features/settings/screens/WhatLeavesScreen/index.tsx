@@ -11,10 +11,12 @@ import {useThemeColors} from '../../../../ui/hooks/useThemeColors';
 import {goBack} from '../../../../platform/navigationUtils';
 import {gs} from '../../../../ui/globalStyles';
 import type {ParseKeys} from 'i18next';
+import {storeInBuild} from '../../../../pro/storeInBuild';
 
 /** What exists anyway, outside zero's reach: four things a person can act on. */
 const OUTSIDE: ReadonlyArray<{icon: IconName; text: ParseKeys}> = [
-  {icon: 'shopping-bag', text: 'settings.whatLeavesRowStore'},
+  // E-15: where Pro can be bought, the store also knows whether it was (owner 2026-12-14).
+  {icon: 'shopping-bag', text: storeInBuild ? 'settings.whatLeavesRowStorePro' : 'settings.whatLeavesRowStore'},
   {icon: 'share-2', text: 'settings.whatLeavesRowExports'},
   {icon: 'hard-drive', text: 'settings.whatLeavesRowBackup'},
   {icon: 'eye-off', text: 'settings.whatLeavesRowAccess'},

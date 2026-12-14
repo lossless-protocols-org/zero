@@ -16,7 +16,7 @@ afterAll(() => {
 });
 
 it('follows the day that applies: the user’s with Pro, the 1st without', async () => {
-  setEntitlement({state: 'lifetime'});
+  setEntitlement({state: 'subscribed'});
   setStoredMonthStartDay(1);
   const {result} = await renderHookInApp(() => ({
     day: useMonthStartDay(),
@@ -37,7 +37,7 @@ it('follows the day that applies: the user’s with Pro, the 1st without', async
 });
 
 it('gives the same object until the key or the day changes, so a screen can depend on it', async () => {
-  setEntitlement({state: 'lifetime'});
+  setEntitlement({state: 'subscribed'});
   setStoredMonthStartDay(7);
   const {result, rerender} = await renderHookInApp(() => useMonthPeriod('2026-11'));
   const first = result.current;

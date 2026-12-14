@@ -60,4 +60,14 @@ export interface EntryFields {
 export interface EntryCarry {
   now: EntryFields;
   opened: EntryFields;
+  /**
+   * The category picked on each side (D-09). A category belongs to its own side and never crosses;
+   * each side hands back the other's untouched, so a look at the other side and back loses nothing.
+   */
+  kept?: KeptCategories;
+}
+
+interface KeptCategories {
+  spentCategoryId?: string;
+  inCategoryId?: string;
 }

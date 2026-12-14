@@ -1,6 +1,8 @@
 package com.anotherwhy.zero.backup
 
 import java.io.ByteArrayOutputStream
+import java.io.IOException
+import java.io.InputStream
 import java.nio.ByteBuffer
 import java.security.SecureRandom
 import java.text.Normalizer
@@ -124,6 +126,33 @@ object BackupFormat {
           throw BackupFormatException("wrongPassphrase", "the tag did not match")
         }
     return inflate(compressed)
+  }
+
+  /**
+   * Reads back a file just written and throws unless it is what was written: as many bytes, and
+   * the same header (launch item A-11). A folder provider or a full disk can cut a file short
+   * while the write call returns; the run must fail then, not at the restore that needs the file.
+   */
+  fun checkWritten(expected: ByteArray, readBack: InputStream) {
+    val head = ByteArray(minOf(HEADER_BYTES, expected.size))
+    val buffer = ByteArray(64 * 1024)
+    var size = 0L
+    while (true) {
+      val read = readBack.read(buffer)
+      if (read < 0) {
+        break
+      }
+      if (size < head.size) {
+        System.arraycopy(buffer, 0, head, size.toInt(), minOf(read, head.size - size.toInt()))
+      }
+      size += read
+    }
+    if (size != expected.size.toLong()) {
+      throw IOException("the backup does not read back whole: $size of ${expected.size} bytes are in the file")
+    }
+    if (!head.contentEquals(expected.copyOf(head.size))) {
+      throw IOException("the backup's header does not read back as written")
+    }
   }
 
   /** When the file says it was written; null when the header is not a zero backup's. */

@@ -94,8 +94,8 @@ it('draws a tile with no colour on controlFill', async () => {
 
 // F110, F115, F164, F98 (manual-2026-12): one line cut "Checked 30 Nov · no entri…" at the default size.
 it('lets a subtitle wrap to a second line at default text size', async () => {
-  await renderWithTheme(<Row title="Rent" subtitle="Housing · tomorrow · HDFC savings" />);
-  expect(screen.getByText('Housing · tomorrow · HDFC savings').props['numberOfLines']).toBe(2);
+  await renderWithTheme(<Row title="Rent" subtitle="Housing · tomorrow · Harbor savings" />);
+  expect(screen.getByText('Housing · tomorrow · Harbor savings').props['numberOfLines']).toBe(2);
 });
 
 // F155: a person row lost the account it came from ("You lent ₹500 · from Bank…").

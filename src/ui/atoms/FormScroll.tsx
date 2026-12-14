@@ -52,6 +52,17 @@ const ABOVE_BLOCK = SPACE.sm;
 const BELOW_FOCUSED = MIN_TOUCH + 12;
 
 /**
+ * E-11-RULE-019: the share of the window a pinned footer may take. Past it (the largest text
+ * sizes: "Add a name." over a three-line "Add recurring entry" took over a third at AX5, and the
+ * Name field above it was left a sliver at the strip's foot) the footer ends the form and
+ * scrolls with it, so the fields get the screen. It is pinned again only once it is well under
+ * that (FOOTER_PIN_SHARE): a reason line that comes and goes as the user types must not make the
+ * button hop between the two places.
+ */
+const FOOTER_SCROLL_SHARE = 0.2;
+const FOOTER_PIN_SHARE = 0.15;
+
+/**
  * The body of a form screen (2.8). It is at least the screen's height, so a
  * form that fits keeps its layout (a list that fills the space, a button at
  * the bottom), and it grows with its content and scrolls when that is
@@ -81,6 +92,18 @@ export const FormScroll: React.FC<FormScrollProps> = ({children, contentStyle, f
   const landscape = width > height;
   // A boolean, not the element: the keyboard listeners must not resubscribe on every render.
   const pinned = footer !== undefined && footer !== null;
+  const [footerHeight, setFooterHeight] = useState(0);
+  const [footerTall, setFooterTall] = useState(false);
+  const onFooterLayout = useCallback(
+    (e: LayoutChangeEvent) => {
+      const h = e.nativeEvent.layout.height;
+      setFooterHeight(h);
+      setFooterTall(tall => (tall ? h >= height * FOOTER_PIN_SHARE : h > height * FOOTER_SCROLL_SHARE));
+    },
+    [height],
+  );
+  // Too tall to pin: drawn at the end of the scrolling content instead. Only the footer moves; the fields above it never remount.
+  const footerScrolls = pinned && footerTall;
   // Who keeps the focused field in view: FormScroll on Android (edge to edge) and on iOS with a pinned
   // footer (F95a: the frame's KeyboardAvoidingView lifts it, so the ScrollView must not add its own
   // keyboard inset too); iOS's own keyboard insets on a form with no footer.
@@ -176,11 +199,19 @@ export const FormScroll: React.FC<FormScrollProps> = ({children, contentStyle, f
   }, [revealsItself, revealFocused]);
 
   // Before the first layout the height is unknown: fill the screen as before.
-  const sized = viewport === 0 ? gs.flex1 : {minHeight: viewport};
+  // A footer that scrolls ends the content: the two together fill the screen, so a short form keeps its button at the foot.
+  const sized =
+    viewport === 0 ? gs.flex1 : {minHeight: footerScrolls ? Math.max(0, viewport - footerHeight) : viewport};
 
   // Android: the keyboard's room goes under the content, or with a footer under the whole frame.
   const contentLift = pinned ? 0 : keyboard;
   const frameLift = Platform.OS === 'android' ? keyboard : 0;
+
+  const footerView = (
+    <View testID="form-footer" style={styles.footer} onLayout={onFooterLayout}>
+      {footer}
+    </View>
+  );
 
   const scroll = (
     <ScrollView
@@ -200,6 +231,7 @@ export const FormScroll: React.FC<FormScrollProps> = ({children, contentStyle, f
         {/* No card here: a switch row starts on the fields' edge, as the labels do (RowInsetContext). */}
         <RowInsetContext.Provider value={false}>{children}</RowInsetContext.Provider>
       </View>
+      {footerScrolls ? footerView : null}
     </ScrollView>
   );
 
@@ -216,9 +248,7 @@ export const FormScroll: React.FC<FormScrollProps> = ({children, contentStyle, f
       behavior={Platform.OS === 'ios' ? 'padding' : undefined}
       enabled={Platform.OS === 'ios'}>
       {scroll}
-      <View testID="form-footer" style={styles.footer}>
-        {footer}
-      </View>
+      {footerScrolls ? null : footerView}
     </KeyboardAvoidingView>
   );
 };

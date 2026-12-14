@@ -17,8 +17,7 @@ final class StoreKitBillingTests: XCTestCase {
   private var billing: StoreKitBilling!  // set in setUp for every test
 
   private let monthly = "zero_pro_monthly"
-  private let lifetime = "zero_pro_lifetime"
-  private let thanks = "zero_pro_lifetime_thanks"
+  private let yearly = "zero_pro_yearly"
 
   override func setUp() async throws {
     session = try SKTestSession(contentsOf: Fixtures.storeKitConfiguration)
@@ -92,28 +91,30 @@ final class StoreKitBillingTests: XCTestCase {
 
   // MARK: - What is on offer
 
-  func testOffersTheThreeProductsWithTheStoresOwnPriceText() async throws {
-    let json = try await billing.productsJSON([lifetime, monthly, "zero_pro_gold", thanks])
+  func testOffersTheTwoSubscriptionsWithTheStoresOwnPriceText() async throws {
+    // Asked before anything is bought: the free trial is one per subscription group.
+    let json = try await billing.productsJSON([yearly, monthly, "zero_pro_gold", "zero_pro_lifetime"])
     let products = try XCTUnwrap(try Fixtures.json(json) as? [[String: Any]])
-    // In the order asked for, without the product zero does not sell.
-    XCTAssertEqual(products.map { $0["id"] as? String }, [lifetime, monthly, thanks])
+    // In the order asked for, without the products zero does not sell.
+    XCTAssertEqual(products.map { $0["id"] as? String }, [yearly, monthly])
     let byID = Dictionary(uniqueKeysWithValues: products.map { ($0["id"] as? String ?? "", $0) })
     XCTAssertEqual(byID[monthly]?["period"] as? String, "month")
-    XCTAssertEqual((byID[monthly]?["trialDays"] as? NSNumber)?.intValue, 14, "two weeks free for a new subscriber")
-    XCTAssertTrue(byID[lifetime]?["period"] is NSNull)
-    XCTAssertTrue(byID[lifetime]?["trialDays"] is NSNull)
+    XCTAssertEqual(byID[yearly]?["period"] as? String, "year")
     for product in products {
+      XCTAssertEqual((product["trialDays"] as? NSNumber)?.intValue, 14, "two weeks free for a new subscriber")
       XCTAssertTrue(product["offerToken"] is NSNull)
       XCTAssertEqual(product["currencyCode"] as? String, "USD")
       let price = try XCTUnwrap(product["displayPrice"] as? String)
       XCTAssertTrue(price.contains("$"), "the store formats the price: \(price)")
     }
     XCTAssertTrue((byID[monthly]?["displayPrice"] as? String ?? "").contains("2.99"))
-    XCTAssertTrue((byID[lifetime]?["displayPrice"] as? String ?? "").contains("29.99"))
-    XCTAssertTrue((byID[thanks]?["displayPrice"] as? String ?? "").contains("14.99"))
+    XCTAssertTrue((byID[yearly]?["displayPrice"] as? String ?? "").contains("19.99"))
+    // The same prices as exact numbers, for the launch-price check in the app.
+    XCTAssertEqual((byID[monthly]?["priceMicros"] as? NSNumber)?.int64Value, 2_990_000)
+    XCTAssertEqual((byID[yearly]?["priceMicros"] as? NSNumber)?.int64Value, 19_990_000)
   }
 
-  // MARK: - One-time purchase
+  // MARK: - Nothing bought
 
   func testAStoreHoldingNoTransactionCannotSay() async throws {
     // Not "owns nothing": an empty cache looks the same on a buyer's restored phone, and on
@@ -122,22 +123,36 @@ final class StoreKitBillingTests: XCTestCase {
     XCTAssertEqual(try Fixtures.json(json), try Fixtures.json(#"{"kind":"unknown","reason":"noTransactions"}"#))
   }
 
-  func testBuyingLifetimeIsOwnedAtOnceAndForGood() async throws {
-    let outcome = try await billing.purchase(lifetime)
+  func testANewYearlySubscriberStartsInTheFreeTrialAndAReadAfterARestartSaysTheSame() async throws {
+    let before = Int64(Date().timeIntervalSince1970 * 1000)
+    let outcome = try await billing.purchase(yearly)
     XCTAssertEqual(outcome, "purchased")
-    let owned = try await records()
-    XCTAssertEqual(owned, [Record(productId: lifetime, status: "active", expiresAtMs: nil, willRenew: nil, verified: true)])
+    let held = try await records()
+    let record = try XCTUnwrap(held.first)
+    XCTAssertEqual(held.count, 1)
+    XCTAssertEqual(record.productId, yearly)
+    XCTAssertEqual(record.status, "trial")
+    XCTAssertEqual(record.willRenew, true)
+    XCTAssertEqual(record.verified, true)
+    XCTAssertGreaterThan(try XCTUnwrap(record.expiresAtMs), before, "the trial ends in the future")
     // A second adapter, as after a restart, reads the same thing from StoreKit's cache.
     await billing.stop()
     billing = StoreKitBilling()
     let again = try await records()
-    XCTAssertEqual(again, owned)
+    XCTAssertEqual(again, held)
   }
 
-  func testARefundedLifetimeReadsAsRevoked() async throws {
-    _ = try await billing.purchase(thanks)
-    try session.refundTransaction(identifier: try transactionID(of: thanks))
-    try await eventually("the refund reaches StoreKit") { try await self.statuses()[self.thanks] == "revoked" }
+  func testARefundedYearlySubscriptionReadsAsRevoked() async throws {
+    _ = try await billing.purchase(yearly)
+    try session.refundTransaction(identifier: try transactionID(of: yearly))
+    try await eventually("the refund reaches StoreKit") { try await self.statuses()[self.yearly] == "revoked" }
+  }
+
+  func testTheLifetimeProductsAreNoLongerSold() async throws {
+    for gone in ["zero_pro_lifetime", "zero_pro_lifetime_thanks"] {
+      let outcome = try await billing.purchase(gone)
+      XCTAssertEqual(outcome, "unavailable", gone)
+    }
   }
 
   func testAProductZeroDoesNotSellCannotBeBought() async throws {
@@ -217,11 +232,30 @@ final class StoreKitBillingTests: XCTestCase {
     try await eventually("the first paid period has begun") { try await self.statuses()[self.monthly] == "active" }
   }
 
-  func testASubscriberWhoBuysLifetimeHoldsBoth() async throws {
+  /// Both plans are in one subscription group at the same level (one service, two durations,
+  /// as Apple recommends). Moving from monthly to yearly is a crossgrade with a different
+  /// duration, which the App Store applies at the next renewal: until then monthly is held. After
+  /// it, the monthly plan that was replaced must not read as still held, nor take on the yearly
+  /// plan's dates or state.
+  func testMovingFromMonthlyToYearlyTakesEffectAtTheNextRenewal() async throws {
     _ = try await billing.purchase(monthly)
-    _ = try await billing.purchase(lifetime)
-    let held = try await statuses()
-    XCTAssertEqual(held, [monthly: "trial", lifetime: "active"])
+    _ = try await billing.purchase(yearly)
+    let before = try await statuses()
+    XCTAssertEqual(before[monthly], "trial", "monthly is held until it renews: \(before)")
+    XCTAssertFalse(["active", "trial", "grace"].contains(before[yearly] ?? ""), "yearly not held yet: \(before)")
+
+    try session.forceRenewalOfSubscription(productIdentifier: monthly)
+    try await eventually("yearly is held") { try await self.statuses()[self.yearly] == "active" }
+    let held = try await records()
+    // The trial was used on monthly; the group gives one, so yearly is paid from the start.
+    XCTAssertEqual(held.filter { $0.verified && $0.productId == yearly }.map(\.status), ["active"], "\(held)")
+    let yearlyEnds = held.first { $0.verified && $0.productId == yearly }?.expiresAtMs
+    // The replaced plan reads as ended, from its own transaction (the group's status is the
+    // yearly plan's, not its own).
+    let replaced = held.filter { $0.productId == monthly }
+    XCTAssertEqual(replaced.map(\.status), ["expired"], "\(replaced)")
+    XCTAssertEqual(replaced.map(\.verified), [true], "\(replaced)")
+    XCTAssertNotEqual(replaced.first?.expiresAtMs, yearlyEnds, "\(replaced)")
   }
 
   // MARK: - Waiting for approval
@@ -233,14 +267,38 @@ final class StoreKitBillingTests: XCTestCase {
     await billing.setChangeHandler { changed.fulfill() }
     await billing.start()
 
-    let outcome = try await billing.purchase(lifetime)
+    let outcome = try await billing.purchase(yearly)
     XCTAssertEqual(outcome, "pending")
     let waiting = try await statuses()
-    XCTAssertEqual(waiting, [lifetime: "pending"], "paid for but not cleared: not owned")
+    // Xcode 27.2's test store, not the adapter: in 2 to 6 of 100 runs it publishes the deferred
+    // purchase as a verified, owned transaction (in Transaction.updates and currentEntitlements)
+    // while its own session still holds it as awaiting approval, with no adapter involved (W10,
+    // C-16, launch-3.0/C-16/w10-askToBuy-diagnosis-2026-12-13.txt). Only that exact state is an
+    // expected failure: any other wrong answer still fails, and nothing is retried. The App Store
+    // case is proven by the sandbox walk (B-24), like the declined case below.
+    // Both read here, not from the adapter: an adapter that wrongly said "owned" must still fail
+    // (final review H1). The store itself must own it while its session still awaits approval.
+    let sessionAwaitsApproval = session.allTransactions().contains {
+      $0.productIdentifier == yearly && $0.pendingAskToBuyConfirmation
+    }
+    var storeOwns = false
+    for await entitlement in Transaction.currentEntitlements {
+      if case .verified(let transaction) = entitlement, transaction.productID == yearly {
+        storeOwns = true
+      }
+    }
+    // Only this one assertion, and only in that state: nothing after it is covered.
+    XCTExpectFailure(
+      "Xcode's test store published an unapproved Ask to Buy as owned (C-16)",
+      enabled: storeOwns && sessionAwaitsApproval,
+      strict: false
+    ) {
+      XCTAssertEqual(waiting, [yearly: "pending"], "paid for but not cleared: not owned")
+    }
 
-    try session.approveAskToBuyTransaction(identifier: try transactionID(of: lifetime))
+    try session.approveAskToBuyTransaction(identifier: try transactionID(of: yearly))
     await fulfillment(of: [changed], timeout: 30)
-    try await eventually("the approved purchase is owned") { try await self.statuses()[self.lifetime] == "active" }
+    try await eventually("the approved purchase is owned") { try await self.statuses()[self.yearly] == "trial" }
   }
 
   // A declined Ask to Buy is not tested here: Xcode 27.2's test store lists a declined purchase
@@ -257,9 +315,9 @@ final class StoreKitBillingTests: XCTestCase {
     await billing.setChangeHandler { changed.fulfill() }
     await billing.start()
     // As from the App Store itself, or another device.
-    _ = try await session.buyProduct(identifier: lifetime, options: [])
+    _ = try await session.buyProduct(identifier: yearly, options: [])
     await fulfillment(of: [changed], timeout: 30)
-    try await eventually("the purchase is owned") { try await self.statuses()[self.lifetime] == "active" }
+    try await eventually("the purchase is owned") { try await self.statuses()[self.yearly] == "trial" }
   }
 
   func testStartingTwiceListensOnce() async throws {
@@ -277,21 +335,10 @@ final class StoreKitBillingTests: XCTestCase {
   // The test store's sync neither prompts nor fails, so this shows only that Restore answers
   // with what is owned; a cancelled or failed sync is left to the sandbox walk.
   func testRestoreAnswersWithWhatIsOwned() async throws {
-    _ = try await billing.purchase(lifetime)
+    _ = try await billing.purchase(yearly)
     let json = await billing.restoreJSON()
     let answer = try XCTUnwrap(try Fixtures.json(json) as? [String: Any])
     XCTAssertEqual(answer["kind"] as? String, "known")
-    XCTAssertEqual((answer["entitlements"] as? [[String: Any]])?.first?["productId"] as? String, lifetime)
-  }
-
-  func testTheOriginalInstallIsAlwaysOneOfTheTwoShapesTheAppReads() async throws {
-    let json = await billing.originalInstallJSON()
-    let install = try XCTUnwrap(try Fixtures.json(json) as? [String: Any])
-    let signed = try XCTUnwrap(install["signed"] as? Bool)
-    if signed {
-      XCTAssertGreaterThanOrEqual(try XCTUnwrap((install["build"] as? NSNumber)?.intValue), 0)
-    } else {
-      XCTAssertTrue(install["build"] is NSNull)
-    }
+    XCTAssertEqual((answer["entitlements"] as? [[String: Any]])?.first?["productId"] as? String, yearly)
   }
 }

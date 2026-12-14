@@ -51,7 +51,7 @@ const IncomeEntryComponent: React.FC<IncomeEntryProps> = ({editing, yearMonth, d
   const {t} = useTranslation();
   const colors = useThemeColors();
   const [showDatePicker, setShowDatePicker] = useState(false);
-  const form = useIncomeForm(editing, yearMonth, draft, carried?.now);
+  const form = useIncomeForm(editing, yearMonth, draft, carried?.now, carried?.kept?.inCategoryId);
   // F143 (A4): Back asks before dropping a change; ready once the first category is chosen for a new entry
   // (the opening values then hold it).
   // The fields the add screen's switch carries across (owner walk 2026-12-12).
@@ -104,7 +104,16 @@ const IncomeEntryComponent: React.FC<IncomeEntryProps> = ({editing, yearMonth, d
           the amount first (focused when adding), the note, the day, the category, then the account
           and Repeat. */}
         {onSwitchKind ? (
-          <EntryKindSwitch value="in" onChange={() => onSwitchKind({now: shared, opened: openedShared})} />
+          <EntryKindSwitch
+            value="in"
+            onChange={() =>
+              onSwitchKind({
+                now: shared,
+                opened: openedShared,
+                kept: {...carried?.kept, inCategoryId: form.categoryId || undefined},
+              })
+            }
+          />
         ) : null}
         <AmountInput
           value={form.amount}

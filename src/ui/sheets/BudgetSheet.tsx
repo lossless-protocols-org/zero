@@ -1,9 +1,10 @@
 import {TouchableOpacity, View} from 'react-native';
-import React, {useCallback, useMemo, useState} from 'react';
+import React, {useCallback, useEffect, useMemo, useRef, useState} from 'react';
 import {useTranslation} from 'react-i18next';
 import {displayCategoryName} from '../../i18n/displayNames';
 import {SheetManager, SheetProps, ScrollView} from 'react-native-actions-sheet';
 import {useThemeColors} from '../hooks/useThemeColors';
+import {useAskDiscard} from '../hooks/useDiscardGuard';
 import {CustomBottomSheet} from '../molecules/CustomBottomSheet';
 import {PrimaryButton} from '../atoms/PrimaryButton';
 import {AmountInput} from '../atoms/AmountInput';
@@ -24,6 +25,18 @@ const OVERALL_ID = 'overall';
 /** Fewer scopes than this wrap in sight; more scroll sideways (B6). */
 const WRAP_BELOW = 12;
 
+/**
+ * N-64: what the sheet held when the person chose Keep editing. The sheet is shown again with
+ * the same payload, and that showing opens with it; any other showing ignores it.
+ */
+interface KeptDraft {
+  payload: SheetProps<'budget-sheet'>['payload'];
+  scopeId: string;
+  amount: string;
+  everyMonth: boolean;
+}
+let keptDraft: KeptDraft | null = null;
+
 export const BudgetSheet: React.FC<SheetProps<'budget-sheet'>> = React.memo(props => {
   const {t} = useTranslation();
   const colors = useThemeColors();
@@ -33,11 +46,21 @@ export const BudgetSheet: React.FC<SheetProps<'budget-sheet'>> = React.memo(prop
     () => payloadScopes ?? [{categoryId: '', name: t('sheets.scopeOverall'), isRecurring: true}],
     [payloadScopes, t],
   );
-  const [scopeId, setScopeId] = useState(props.payload?.initialCategoryId ?? '');
+  // Read at the first render, cleared once mounted (a double render in development reads it twice).
+  const [kept] = useState(() => (keptDraft !== null && keptDraft.payload === props.payload ? keptDraft : null));
+  useEffect(() => {
+    keptDraft = null;
+  }, []);
+  const [scopeId, setScopeId] = useState(kept?.scopeId ?? props.payload?.initialCategoryId ?? '');
   const scope = scopes.find(s => s.categoryId === scopeId) ?? scopes[0];
 
-  const [amount, setAmount] = useState(scope.currentAmount ? String(scope.currentAmount) : '');
-  const [everyMonth, setEveryMonth] = useState(scope.isRecurring);
+  const [amount, setAmount] = useState(kept ? kept.amount : scope.currentAmount ? String(scope.currentAmount) : '');
+  const [everyMonth, setEveryMonth] = useState(kept ? kept.everyMonth : scope.isRecurring);
+  // N-64: unsaved when the fields differ from the chosen scope's stored budget (a scope switch alone resets them).
+  const changed =
+    amount !== (scope.currentAmount ? String(scope.currentAmount) : '') || everyMonth !== scope.isRecurring;
+  // Save and Remove leave on purpose: no question when the sheet is gone.
+  const leavingOnPurpose = useRef(false);
 
   const currencyCode = props.payload?.currencyCode;
   const amountSchema = useMemo(() => createAmountSchema(currencyCode), [currencyCode]);
@@ -55,6 +78,7 @@ export const BudgetSheet: React.FC<SheetProps<'budget-sheet'>> = React.memo(prop
   // Close first, then save, as Remove does (I-038): the save may show a dialog or a toast, and
   // on iOS one shown while the sheet's Modal is still going away froze the app.
   const handleSave = useCallback(() => {
+    leavingOnPurpose.current = isValid;
     const hidden = SheetManager.hide(props.sheetId);
     if (!isValid) {
       return;
@@ -69,10 +93,34 @@ export const BudgetSheet: React.FC<SheetProps<'budget-sheet'>> = React.memo(prop
   // `hide` resolves once the Modal is dismissed.
   const handleRemove = useCallback(() => {
     const {isRecurring, categoryId} = scope;
+    leavingOnPurpose.current = true;
     logRejection(
       SheetManager.hide(props.sheetId).then(() => props.payload?.onRemove?.(isRecurring, categoryId || undefined)),
     );
   }, [props, scope]);
+
+  // N-64: a tap outside, a swipe down, Back or Close with unsaved changes asks the screens' question. The
+  // library calls onClose only once the sheet's Modal is gone (iOS: after its dismissal), so the
+  // dialog never meets a sheet still going away (I-038). Keep editing shows the sheet again, with
+  // what was typed, once the dialog has faded (useAskDiscard).
+  const askDiscard = useAskDiscard();
+  const handleClose = useCallback(() => {
+    const onPurpose = leavingOnPurpose.current;
+    leavingOnPurpose.current = false;
+    if (onPurpose || !changed) {
+      return;
+    }
+    const draft: KeptDraft = {payload: props.payload, scopeId: scope.categoryId, amount, everyMonth};
+    logRejection(
+      askDiscard().then(discard => {
+        if (discard !== false) {
+          return;
+        }
+        keptDraft = draft;
+        logRejection(SheetManager.show('budget-sheet', {payload: draft.payload}));
+      }),
+    );
+  }, [changed, props.payload, scope.categoryId, amount, everyMonth, askDiscard]);
 
   const isOverall = scope.categoryId === '';
   const monthLabel = props.payload?.monthLabel;
@@ -131,6 +179,7 @@ export const BudgetSheet: React.FC<SheetProps<'budget-sheet'>> = React.memo(prop
           void SheetManager.hide(props.sheetId);
         },
       }}
+      onClose={handleClose}
       gestureEnabled>
       {/* F95c (I-014): with the number pad up the sheet is held to the room above it. The body scrolls
           and gives way; Save and Remove sit under it, so they stay above the pad. */}

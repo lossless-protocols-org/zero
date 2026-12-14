@@ -146,6 +146,7 @@ const computeSnapshot = async (now: Date): Promise<WidgetSnapshot> => {
       addIncome: t('widget.addIncome'),
       hidden: t('widget.hidden'),
       hiddenSummary: t('widget.summaryHidden', {month: '%@'}),
+      hiddenIncome: t('widget.incomeHidden'),
       left: amount => t('widget.left', {amount}),
       over: amount => t('widget.over', {amount}),
       incomeLine: (received, kept, keptText) =>
@@ -279,7 +280,14 @@ export const startWidgetPublisher = (): (() => void) => {
     stopWaiting();
     idle = afterInteractions(() => {
       started = true;
-      catchUp();
+      // Launched in the background (an App Shortcut run while zero was not running, D-03): the intent runs
+      // after start-up, so saving the queue now left "Undo last entry" nothing to take back. Out of the
+      // foreground the queue stays queued, as when the app is suspended; coming back saves it (above).
+      if (AppState.currentState === 'active') {
+        catchUp();
+      } else {
+        publishNow();
+      }
     });
   };
   fallback = setTimeout(begin, FIRST_PUBLISH_FALLBACK_MS);

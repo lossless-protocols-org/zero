@@ -46,7 +46,7 @@ it('without Pro: note, amount and date, what money in is, and no Into or Repeat'
 
 it('with Pro, Into names the account, and Month saves a rule whose first occurrence is this money in', async () => {
   const seed = await seedAccounts();
-  await act(async () => setEntitlement({state: 'lifetime'}));
+  await act(async () => setEntitlement({state: 'subscribed'}));
   await renderInApp(<IncomeEntry />);
   await settle();
   expect(screen.getByText('transaction.intoLabel')).toBeTruthy();

@@ -33,7 +33,7 @@ it('counts what is hidden when Pro is off', async () => {
 });
 
 it('is zero with Pro on: nothing is hidden then', async () => {
-  await act(async () => setEntitlement({state: 'lifetime'}));
+  await act(async () => setEntitlement({state: 'subscribed'}));
   const {result} = await renderHook(() => useKeptProData());
   await waitFor(() => expect(proData.countKeptProData).not.toHaveBeenCalled());
   expect(result.current.count).toBe(0);

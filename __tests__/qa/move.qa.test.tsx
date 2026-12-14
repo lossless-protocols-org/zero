@@ -41,7 +41,7 @@ beforeEach(async () => {
   riya = await services.createDebtor('Riya', seed.userId, 'user', 'Friends', '#222222');
   maa = await services.createDebtor('Maa', seed.userId, 'user', 'Family', '#333333');
   resetDialogs();
-  setEntitlement({state: 'lifetime'});
+  setEntitlement({state: 'subscribed'});
 });
 afterEach(() => setEntitlement());
 

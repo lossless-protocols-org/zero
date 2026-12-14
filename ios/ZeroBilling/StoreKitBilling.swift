@@ -99,7 +99,7 @@ public actor StoreKitBilling {
       entitledAndVerified[result.unsafePayloadValue.productID] = Self.isVerified(result)
     }
     var facts: [ProductFact] = []
-    for productID in BillingCatalogue.all {
+    for productID in BillingCatalogue.subscriptions {
       let entitledVerified = entitledAndVerified[productID]
       guard let result = await Transaction.latest(for: productID) else {
         if let verified = entitledVerified {
@@ -118,7 +118,12 @@ public actor StoreKitBilling {
         productId: productID, verified: entitledVerified ?? Self.isVerified(result), entitled: entitledVerified != nil,
         revoked: transaction.revocationDate != nil, expiresAtMs: Self.milliseconds(transaction.expirationDate),
         freeTrial: Self.isFreeTrial(transaction))
-      if transaction.productType == .autoRenewable, let status = await transaction.subscriptionStatus {
+      // The status is the subscription group's, and both plans share one group: it speaks for
+      // this product only when its latest transaction is this product's. Otherwise (monthly
+      // replaced by yearly, say) this product keeps only what its own transaction says.
+      if transaction.productType == .autoRenewable, let status = await transaction.subscriptionStatus,
+        status.transaction.unsafePayloadValue.productID == productID
+      {
         fact.renewalState = Self.name(of: status.state)
         if case .verified(let renewal) = status.renewalInfo {
           fact.willAutoRenew = renewal.willAutoRenew
@@ -164,22 +169,17 @@ public actor StoreKitBilling {
 
   /// The products as the App Store offers them to this buyer (JSON, `StoreProduct`), in the order asked for.
   public func productsJSON(_ ids: [String]) async throws -> String {
-    let wanted = ids.filter(BillingCatalogue.all.contains)
+    let wanted = ids.filter(BillingCatalogue.subscriptions.contains)
     let loaded = try await Product.products(for: wanted)
     var offered: [OfferedProduct] = []
     for productID in wanted {
-      guard let product = loaded.first(where: { $0.id == productID }) else {
-        continue
-      }
-      guard let subscription = product.subscription else {
-        offered.append(
-          OfferedProduct(
-            id: product.id, displayPrice: product.displayPrice, currencyCode: product.priceFormatStyle.currencyCode,
-            period: nil, trialDays: nil))
-        continue
-      }
-      // zero sells one subscription, monthly. Anything else is left out rather than shown with the wrong period.
-      guard subscription.subscriptionPeriod.unit == .month, subscription.subscriptionPeriod.value == 1 else {
+      guard let product = loaded.first(where: { $0.id == productID }), let subscription = product.subscription,
+        let period = BillingCatalogue.offeredPeriod(
+          productId: productID, unit: Self.name(of: subscription.subscriptionPeriod.unit),
+          value: subscription.subscriptionPeriod.value)
+      else {
+        // Monthly for a month, yearly for a year. Anything else is left out rather than shown
+        // with the wrong period.
         continue
       }
       var trialDays: Int?
@@ -192,7 +192,7 @@ public actor StoreKitBilling {
       offered.append(
         OfferedProduct(
           id: product.id, displayPrice: product.displayPrice, currencyCode: product.priceFormatStyle.currencyCode,
-          period: "month", trialDays: trialDays))
+          priceMicros: BillingJSON.micros(product.price), period: period, trialDays: trialDays))
     }
     return BillingJSON.products(offered)
   }
@@ -200,7 +200,7 @@ public actor StoreKitBilling {
   /// Starts a purchase and says how it ended (src/pro/schema.ts `PurchaseOutcome`).
   /// Throws only for a failure the outcome cannot name, so the app can log it.
   public func purchase(_ productID: String) async throws -> String {
-    guard BillingCatalogue.all.contains(productID), AppStore.canMakePayments else {
+    guard BillingCatalogue.subscriptions.contains(productID), AppStore.canMakePayments else {
       return "unavailable"
     }
     do {
@@ -252,18 +252,6 @@ public actor StoreKitBilling {
       throw BillingError.noActiveScene
     }
     try await AppStore.showManageSubscriptions(in: scene)
-  }
-
-  /// The build this Apple Account first downloaded, when the App Store signs
-  /// it (iOS 16+). May need the network and can fail; the app then falls back
-  /// to what it recorded itself. Asked for only when the upgrade sheet needs it.
-  public func originalInstallJSON() async -> String {
-    if #available(iOS 16.0, *) {
-      if let result = try? await AppTransaction.shared, case .verified(let app) = result {
-        return BillingJSON.originalInstall(signedVersion: app.originalAppVersion)
-      }
-    }
-    return BillingJSON.originalInstall(signedVersion: nil)
   }
 
   // MARK: - StoreKit values as plain ones

@@ -136,7 +136,8 @@ it('everything that repeats is listed under Money in, Spent and Moves, folds awa
   expect(screen.queryByText('recurring.groupIn')).toBeNull();
   // Coming up r2 (owner walk 2026-12-12): the group heading already says Spent or Moves, so the line
   // does not: "Snacks · monthly · next 1 Jan", "Move to <fund> · monthly · next 1 Jan".
-  const next = `next ${formatDisplayDate('2099-01-01', 'dayMonth')}`;
+  // Launch fix run: a next run in another year names the year (2099 here).
+  const next = `next ${formatDisplayDate('2099-01-01', 'date')}`;
   // The rent's line and the move's: neither starts with a kind word.
   expect(screen.getAllByText(new RegExp(`^[^·]+ · monthly · ${next}$`))).toHaveLength(2);
   expect(screen.getByText(new RegExp(`^Move to .+ · monthly · ${next}$`))).toBeTruthy();

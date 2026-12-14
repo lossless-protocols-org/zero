@@ -48,7 +48,7 @@ jest.mock('../../../src/data/backup/vault', () => ({
 }));
 
 const written: WriteResult = {ok: true, fileName: 'zero-backup.zbak', bytes: 10};
-const pro = (state: Entitlement['state'] = 'lifetime') => setEntitlement({state});
+const pro = (state: Entitlement['state'] = 'subscribed') => setEntitlement({state});
 const entitlement = (state: Entitlement['state']): Entitlement =>
   // Only the state is read here; the rest is the store's shape.
   ({state, expiresAtMs: null, endedAtMs: null}) as unknown as Entitlement;
@@ -164,7 +164,7 @@ describe('after Delete all data', () => {
     // The wipe clears the auto_backup_ keys: backup is off until it is set up again.
     wipeUserStorage();
     await expect(onLeave()).resolves.toBe('skipped');
-    await expect(onOpen(entitlement('lifetime'), 10 * DAY)).resolves.toBe('skipped');
+    await expect(onOpen(entitlement('subscribed'), 10 * DAY)).resolves.toBe('skipped');
     expect(mockWrite).not.toHaveBeenCalled();
   });
 });
@@ -173,12 +173,12 @@ describe('on opening', () => {
   it('backs up when something changed and the last backup is a day old', async () => {
     const now = 10 * DAY;
     autoBackupLastAtPreference.set(now - DAY + 1);
-    await expect(onOpen(entitlement('lifetime'), now)).resolves.toBe('skipped');
+    await expect(onOpen(entitlement('subscribed'), now)).resolves.toBe('skipped');
     autoBackupLastAtPreference.set(now - DAY);
     await expect(onOpen(entitlement('expired'), now)).resolves.toBe('skipped');
-    await expect(onOpen(entitlement('lifetime'), now)).resolves.toBe('written');
+    await expect(onOpen(entitlement('subscribed'), now)).resolves.toBe('written');
     // Nothing changed since: nothing to write, however old.
-    await expect(onOpen(entitlement('lifetime'), now + 5 * DAY)).resolves.toBe('skipped');
+    await expect(onOpen(entitlement('subscribed'), now + 5 * DAY)).resolves.toBe('skipped');
   });
 });
 
@@ -215,7 +215,7 @@ describe('once started', () => {
     await reconcile(entitlement('expired'));
     await new Promise(resolve => setTimeout(resolve, 0));
     expect(mockWrite).not.toHaveBeenCalled();
-    await reconcile(entitlement('lifetime'));
+    await reconcile(entitlement('subscribed'));
     await new Promise(resolve => setTimeout(resolve, 0));
     expect(mockWrite).toHaveBeenCalledTimes(1);
   });

@@ -1,0 +1,109 @@
+{
+  "key": "zeroEp4wH6zMc3fX8nLh",
+  "version": 3,
+  "data": {
+    "users": [
+      {
+        "username": "TestUser",
+        "email": "test@zero.app"
+      }
+    ],
+    "categories": [
+      {"name": "Food", "icon": "utensils-crossed", "color": "#6E8E55"},
+      {"name": "Shopping", "icon": "shopping-bag", "color": "#A870A8"},
+      {"name": "Travel", "icon": "plane", "color": "#D06850"},
+      {"name": "Utilities", "icon": "wifi", "color": "#BF6B30"},
+      {"name": "Entertainment", "icon": "gamepad-2", "color": "#4588BB"}
+    ],
+    "expenses": [
+      {
+        "title": "Kaffee",
+        "amount": 3.8,
+        "description": "Small decimal",
+        "category": {"name": "Food"},
+        "date": "2026-06-01T09:00:00"
+      },
+      {
+        "title": "Mittagessen",
+        "amount": 15.5,
+        "description": "Two decimals",
+        "category": {"name": "Food"},
+        "date": "2026-06-01T12:30:00"
+      },
+      {
+        "title": "Lebensmittel",
+        "amount": 87.45,
+        "description": "Tens",
+        "category": {"name": "Shopping"},
+        "date": "2026-06-02T10:00:00"
+      },
+      {
+        "title": "Elektronik",
+        "amount": 1299.99,
+        "description": "Thousands - format depends on locale (1,299.99 or 1.299,99)",
+        "category": {"name": "Shopping"},
+        "date": "2026-06-03T14:00:00"
+      },
+      {
+        "title": "Miete",
+        "amount": 1850.0,
+        "description": "Thousands",
+        "category": {"name": "Utilities"},
+        "date": "2026-06-01T00:00:00"
+      },
+      {
+        "title": "Flugtickets",
+        "amount": 12450.5,
+        "description": "Ten-thousands - should be 12,450.50 or 12.450,50",
+        "category": {"name": "Travel"},
+        "date": "2026-06-05T08:00:00"
+      },
+      {
+        "title": "Urlaub",
+        "amount": 124000.0,
+        "description": "Hundred-thousands - should be 124,000.00 NOT 1,24,000.00",
+        "category": {"name": "Travel"},
+        "date": "2026-06-06T10:00:00"
+      },
+      {
+        "title": "Auto",
+        "amount": 35000.0,
+        "description": "Ten-thousands",
+        "category": {"name": "Shopping"},
+        "date": "2026-06-07T11:00:00"
+      },
+      {
+        "title": "Wohnung Anzahlung",
+        "amount": 1500000.0,
+        "description": "Millions - should be 1,500,000.00",
+        "category": {"name": "Utilities"},
+        "date": "2026-06-08T09:00:00"
+      },
+      {
+        "title": "Netflix",
+        "amount": 12.99,
+        "description": "Standard sub",
+        "category": {"name": "Entertainment"},
+        "date": "2026-06-09T08:00:00"
+      }
+    ],
+    "currencies": [{"code": "EUR", "symbol": "€", "name": "Euro"}],
+    "debtors": [{"title": "Hans", "icon": "user", "type": "Person", "color": "#3A85B5"}],
+    "debts": [
+      {
+        "amount": 2500.0,
+        "description": "Trip expenses",
+        "debtor": {"title": "Hans"},
+        "date": "2026-06-01T15:00:00",
+        "type": "Lend"
+      },
+      {
+        "amount": 124000.0,
+        "description": "Property share",
+        "debtor": {"title": "Hans"},
+        "date": "2026-06-02T10:00:00",
+        "type": "Borrow"
+      }
+    ]
+  }
+}

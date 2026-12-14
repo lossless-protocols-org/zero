@@ -42,7 +42,13 @@ const initialPickerDate = (yearMonth: string | undefined): string => {
  * has one), so the category is chosen for the user unless they have more.
  */
 /** `carried`: what the Spent side of the add screen had typed when its switch was used. */
-export const useIncomeForm = (editing?: IncomeData, yearMonth?: string, draft?: IncomeDraft, carried?: EntryFields) => {
+export const useIncomeForm = (
+  editing?: IncomeData,
+  yearMonth?: string,
+  draft?: IncomeDraft,
+  carried?: EntryFields,
+  keptCategoryId?: string,
+) => {
   const {t} = useTranslation();
   const {showAlert} = useDialog();
   const confirmLinked = useLinkedConfirm();
@@ -51,7 +57,8 @@ export const useIncomeForm = (editing?: IncomeData, yearMonth?: string, draft?: 
   // As this tier lists them: one without Pro, so a hidden category is never offered (3.0, L5).
   // An entry being edited keeps its own category whatever is listed: the save sends it back unchanged.
   const {listed: categories} = useIncomeCategories();
-  const [categoryId, setCategoryId] = useState(editing?.categoryId ?? '');
+  // D-09: or the one picked here before a look at Spent.
+  const [categoryId, setCategoryId] = useState(editing?.categoryId ?? keptCategoryId ?? '');
   const [pickerDate, setPickerDate] = useState(() => {
     if (editing) {
       return `${editing.date}T09:00:00`;

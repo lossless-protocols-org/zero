@@ -1,4 +1,4 @@
-import {productKind} from './products';
+import {productKind, productPeriod} from './products';
 import type {Entitlement, EntitlementState, StoreAnswer, StoreRecord, StoreStatus} from './schema';
 
 /**
@@ -26,11 +26,10 @@ export const NO_ENTITLEMENT: Entitlement = {
   productId: null,
   expiresAtMs: null,
   willRenew: null,
-  alsoSubscribed: false,
   endedAtMs: null,
 };
 
-const PRO_STATES: readonly EntitlementState[] = ['trial', 'subscribed', 'grace', 'lifetime'];
+const PRO_STATES: readonly EntitlementState[] = ['trial', 'subscribed', 'grace'];
 
 /**
  * Whether a state turns Pro on. `pending` does not: the money has not arrived.
@@ -48,52 +47,56 @@ const SUBSCRIPTION_STATE: Readonly<Record<StoreStatus, EntitlementState>> = {
   revoked: 'revoked',
 };
 
-/** A one-time purchase is owned, still clearing, or taken back; no other status applies to it. */
-const LIFETIME_STATE: Readonly<Partial<Record<StoreStatus, EntitlementState>>> = {
-  active: 'lifetime',
-  pending: 'pending',
-  revoked: 'revoked',
-};
-
 /**
  * When the store reports several things, the one that decides: what grants most, first. Among
  * what does not grant, a payment still clearing comes first: it is what the user is waiting on,
  * and it is shown whatever product was on before, so the same answer always reads the same.
  */
-const ORDER: readonly EntitlementState[] = [
-  'lifetime',
-  'subscribed',
-  'trial',
-  'grace',
-  'pending',
-  'onHold',
-  'revoked',
-  'expired',
-];
+const ORDER: readonly EntitlementState[] = ['subscribed', 'trial', 'grace', 'pending', 'onHold', 'revoked', 'expired'];
 
 interface Candidate {
   state: EntitlementState;
   record: StoreRecord;
 }
 
-/** What one store record would make the entitlement, or nothing for a record that does not count. */
-const candidateOf = (record: StoreRecord): Candidate[] => {
-  if (!record.verified) {
-    return [];
+/**
+ * What one store record would make the entitlement, or nothing for a record that does not count:
+ * one the store could not verify, or a product zero does not sell (the one-time purchases sold
+ * before 2026-12-13 among them).
+ */
+const candidateOf = (record: StoreRecord): Candidate[] =>
+  record.verified && productKind(record.productId) === 'subscription'
+    ? [{state: SUBSCRIPTION_STATE[record.status], record}]
+    : [];
+
+/**
+ * Which of two candidates decides (negative: `a`). Two subscriptions can be held at once on
+ * Google Play, where the monthly and the yearly plan are separate products. What grants most
+ * first (ORDER); between equal states the one paid further ahead, when the store gives both end
+ * dates; else the yearly one. So the same answer reads the same whatever order it came in.
+ */
+const decidesFirst = (a: Candidate, b: Candidate): number => {
+  const byState = ORDER.indexOf(a.state) - ORDER.indexOf(b.state);
+  if (byState !== 0) {
+    return byState;
   }
-  const kind = productKind(record.productId);
-  const state = kind === 'lifetime' ? LIFETIME_STATE[record.status] : kind ? SUBSCRIPTION_STATE[record.status] : null;
-  return state ? [{state, record}] : [];
+  const aEnds = a.record.expiresAtMs;
+  const bEnds = b.record.expiresAtMs;
+  if (aEnds !== null && bEnds !== null && aEnds !== bEnds) {
+    return bEnds - aEnds;
+  }
+  const aYearly = productPeriod(a.record.productId) === 'year';
+  const bYearly = productPeriod(b.record.productId) === 'year';
+  return aYearly === bYearly ? 0 : aYearly ? -1 : 1;
 };
 
-const fromRecord = ({state, record}: Candidate, last: Entitlement, alsoSubscribed: boolean): Entitlement => {
+const fromRecord = ({state, record}: Candidate, last: Entitlement): Entitlement => {
   const periodic = state === 'trial' || state === 'subscribed' || state === 'grace';
   return {
     state,
     productId: record.productId,
     expiresAtMs: periodic ? record.expiresAtMs : null,
     willRenew: periodic ? record.willRenew : null,
-    alsoSubscribed: state === 'lifetime' && alsoSubscribed,
     endedAtMs: last.endedAtMs,
   };
 };
@@ -104,7 +107,6 @@ const fromRecord = ({state, record}: Candidate, last: Entitlement, alsoSubscribe
  * so a store that reports nothing means it was refunded or belongs to another store account.
  */
 const keptByAllowance = (last: Entitlement, nowMs: number, allowanceMs: number): boolean =>
-  last.state !== 'lifetime' &&
   last.expiresAtMs !== null &&
   last.willRenew !== false &&
   nowMs >= last.expiresAtMs &&
@@ -118,10 +120,6 @@ const whenNothingIsReported = (last: Entitlement, expired: StoreRecord | undefin
     productId: last.productId,
     endedAtMs: last.endedAtMs,
   });
-  if (last.state === 'lifetime') {
-    // A one-time purchase never lapses: it is gone because it was refunded or revoked.
-    return ended('revoked');
-  }
   if (isPro(last.state) || last.state === 'onHold') {
     return ended('expired');
   }
@@ -136,6 +134,13 @@ const whenNothingIsReported = (last: Entitlement, expired: StoreRecord | undefin
   return expired ? {...NO_ENTITLEMENT, state: 'expired', productId: expired.productId} : NO_ENTITLEMENT;
 };
 
+/**
+ * The two reasons with which the App Store says it holds no transaction of zero's at all
+ * (ios/ZeroBilling BillingAnswer: its cache read alone, and read after a restore that synced).
+ * Google Play never gives them: there, nothing held is a known answer with no records.
+ */
+const STORE_HOLDS_NOTHING: readonly string[] = ['noTransactions', 'noPurchases'];
+
 /** Records the moment Pro ends, once, and clears it when Pro is on again. */
 const withEnding = (last: Entitlement, next: Entitlement, nowMs: number): Entitlement => {
   if (isPro(next.state)) {
@@ -149,8 +154,15 @@ const withEnding = (last: Entitlement, next: Entitlement, nowMs: number): Entitl
  *
  * - "unknown" (any error, no store, offline with nothing cached, a garbled
  *   reply) changes nothing: zero downgrades only on a positive answer (L3).
- * - A verified lifetime purchase beats everything. `alsoSubscribed` then says
- *   a subscription is still renewing, which only the user can cancel.
+ *   One exception, which takes nothing from anyone: a payment that was still
+ *   clearing stops being shown once the App Store holds no transaction of
+ *   zero's. That store never reports a declined Ask to Buy, and it keeps a
+ *   waiting purchase only for the run that started it, so the stored
+ *   `pending` would otherwise stay for ever and hide the prices. An approval
+ *   that comes later arrives as a transaction and turns Pro on as usual.
+ * - What grants most decides. Of two subscriptions held at once (Google Play:
+ *   monthly and yearly are separate products), the one paid further ahead,
+ *   else the yearly one (`decidesFirst`).
  * - `pending` never grants. A refund (`revoked`) and a failed payment out of
  *   grace (`onHold`) end Pro at once.
  * - When the store reports nothing that grants, a renewing App Store
@@ -165,19 +177,17 @@ export const reduce = (
   allowanceMs: number = IOS_OFFLINE_ALLOWANCE_DAYS * DAY_MS,
 ): Entitlement => {
   if (answer.kind === 'unknown') {
+    if (last.state === 'pending' && STORE_HOLDS_NOTHING.includes(answer.reason)) {
+      // Not Pro before and not Pro after: back to what it was before the purchase began.
+      return whenNothingIsReported(last, undefined);
+    }
     return last;
   }
-  const candidates = answer.entitlements
-    .flatMap(candidateOf)
-    .sort((a, b) => ORDER.indexOf(a.state) - ORDER.indexOf(b.state));
+  const candidates = answer.entitlements.flatMap(candidateOf).sort(decidesFirst);
   const [best] = candidates;
 
   if (best && isPro(best.state)) {
-    const stillRenewing = candidates.some(
-      ({state, record}) =>
-        productKind(record.productId) === 'subscription' && isPro(state) && record.willRenew !== false,
-    );
-    return withEnding(last, fromRecord(best, last, stillRenewing), nowMs);
+    return withEnding(last, fromRecord(best, last), nowMs);
   }
 
   // Nothing grants.
@@ -207,7 +217,7 @@ export const reduce = (
     ({state, record}) => state !== 'expired' && (state === 'pending' || !hadPro || record.productId === last.productId),
   );
   const next = shown
-    ? fromRecord(shown, last, false)
+    ? fromRecord(shown, last)
     : whenNothingIsReported(last, candidates.find(({state}) => state === 'expired')?.record);
   return withEnding(last, next, nowMs);
 };

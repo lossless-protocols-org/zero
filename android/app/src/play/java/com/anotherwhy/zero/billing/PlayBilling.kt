@@ -13,7 +13,19 @@ import android.app.Activity
  *
  * Main thread only: [store] calls back there, and the module calls in there.
  */
-class PlayBilling(private val store: PlayStore, private val verifier: PurchaseVerifier) {
+class PlayBilling(
+    private val store: PlayStore,
+    private val verifier: PurchaseVerifier,
+    /**
+     * The purchase-sample capture build only (BuildConfig.LOG_PURCHASE_SAMPLE, launch items
+     * B-11, B-17; null in every other build): hears one [PurchaseSample.line] per purchase Play
+     * reports, and lets Play's sheet open without a licence key, because the key cannot be set
+     * before a pending sample exists. Nothing is granted or acknowledged without the key.
+     */
+    private val capture: ((String) -> Unit)? = null,
+    /** Runs the block on the main thread after so many milliseconds (the module passes the main looper's handler). */
+    private val later: (delayMs: Long, run: () -> Unit) -> Unit,
+) {
   /** Called when Play reports purchases outside a query. */
   var onChange: (() -> Unit)? = null
     private set
@@ -26,35 +38,57 @@ class PlayBilling(private val store: PlayStore, private val verifier: PurchaseVe
   /** The purchase sheet that is open, if any: its product and where to send the outcome. */
   private var inFlight: Pair<String, (String) -> Unit>? = null
 
+  /** Where the outcome of the capture build's open key-check sheet goes, if one is open. */
+  private var keyCheckInFlight: ((String) -> Unit)? = null
+
   init {
     store.onPurchasesUpdated = ::purchasesUpdated
   }
 
-  /** True when this build can verify purchases and Play's billing service answers. */
+  /** True when Play's sheet may be opened: the build can verify purchases, or it is the capture build. */
+  private val canSell: Boolean
+    get() = verifier.canVerify || capture != null
+
+  /** True when this build can sell and Play's billing service answers. */
   fun isAvailable(done: (Boolean) -> Unit) {
-    if (!verifier.canVerify) return done(false)
+    if (!canSell) return done(false)
     store.connect { done(it.ok) }
   }
 
   /**
    * The answer the app reads (JSON, src/pro/schema.ts `StoreAnswer`). Any
-   * failure, of the connection or of either query, is "cannot say": zero ends
+   * failure, of the connection or of the query, is "cannot say": zero ends
    * Pro only on a positive answer (law L3), and half an answer is not one.
    */
   fun entitlements(done: (String) -> Unit) {
-    fun cannotSay(reason: String) = done(StoreAnswer.Unknown(reason).json)
-    if (!verifier.canVerify) return cannotSay("noLicenceKey")
+    if (!verifier.canVerify) return done(StoreAnswer.Unknown("noLicenceKey").json)
+    val answer = once(done)
+    fun cannotSay(reason: String) = answer(StoreAnswer.Unknown(reason).json)
+    // A query Play never answers must not leave the app waiting: it asks one question at a
+    // time, so every later refresh and every Restore would wait behind this one.
+    later(ANSWER_TIMEOUT_MS) { cannotSay(TIMEOUT) }
     store.connect { connected ->
       if (!connected.ok) return@connect cannotSay(connected.name)
       subscriptions { subscriptions, held ->
         if (!subscriptions.ok) return@subscriptions cannotSay(subscriptions.name)
-        // Acknowledged as soon as seen, whatever becomes of the other query: the three days are running.
+        // Acknowledged as soon as seen: the three days are running.
         acknowledgeDelivered(held)
-        store.purchases(ProductType.ONE_TIME, includeSuspended = false) { oneTime, bought ->
-          if (!oneTime.ok) return@purchases cannotSay(oneTime.name)
-          acknowledgeDelivered(bought)
-          done(PlayAnswer.answer((held + bought).flatMap(::facts)).json)
-        }
+        answer(PlayAnswer.answer(held.flatMap(::facts)).json)
+      }
+    }
+  }
+
+  /**
+   * [done], at most once: the first answer is the answer. One that comes after the time ran
+   * out is dropped; the app was told "cannot say" and asks again on its next foreground.
+   * Not synchronised: [PlayStore] calls back on the main thread, where [later] also runs.
+   */
+  private fun <T> once(done: (T) -> Unit): (T) -> Unit {
+    var answered = false
+    return { value ->
+      if (!answered) {
+        answered = true
+        done(value)
       }
     }
   }
@@ -68,29 +102,28 @@ class PlayBilling(private val store: PlayStore, private val verifier: PurchaseVe
    * a buyer on it would never get Pro.
    */
   private fun subscriptions(done: (StoreResult, List<StorePurchase>) -> Unit) {
-    store.purchases(ProductType.SUBSCRIPTION, includeSuspended = true) { result, held ->
+    store.purchases(includeSuspended = true) { result, held ->
       if (result.name != StoreResult.FEATURE_NOT_SUPPORTED) return@purchases done(result, held)
-      store.purchases(ProductType.SUBSCRIPTION, includeSuspended = false, done)
+      store.purchases(includeSuspended = false, done)
     }
   }
 
   /** The products among [ids] as Play offers them to this buyer (JSON, `StoreProduct[]`), or [failed] with why. */
   fun products(ids: List<String>, done: (String) -> Unit, failed: (String) -> Unit) {
-    val wanted = ids.filter { it in PlayCatalogue.all }
-    if (wanted.isEmpty() || !verifier.canVerify) return done("[]")
+    val wanted = ids.filter { it in PlayCatalogue.subscriptions }.distinct()
+    if (wanted.isEmpty() || !canSell) return done("[]")
+    // The products, or why not: one of the two, once. A query Play never answers is a failure
+    // after a while, so the sheet stops loading and offers to ask again.
+    val end = once<() -> Unit> { it() }
+    val fail = { reason: String -> end { failed(reason) } }
+    later(ANSWER_TIMEOUT_MS) { fail(TIMEOUT) }
     store.connect { connected ->
-      if (!connected.ok) return@connect failed(connected.name)
-      productsOf(wanted, ProductType.SUBSCRIPTION, failed) { subscriptions ->
-        productsOf(wanted, ProductType.ONE_TIME, failed) { oneTime -> done(PlayOffers.json(ids, subscriptions + oneTime)) }
+      if (!connected.ok) return@connect fail(connected.name)
+      store.products(wanted) { result, products ->
+        if (!result.ok) return@products fail(result.name)
+        end { done(PlayOffers.json(ids, products)) }
       }
     }
-  }
-
-  private fun productsOf(ids: List<String>, type: ProductType, failed: (String) -> Unit, done: (List<PlayProduct>) -> Unit) {
-    val ofType = ids.filter { typeOf(it) == type }
-    // Play refuses a query with no products; none asked for is none offered.
-    if (ofType.isEmpty()) return done(emptyList())
-    store.products(ofType, type) { result, products -> if (result.ok) done(products) else failed(result.name) }
   }
 
   /**
@@ -99,23 +132,59 @@ class PlayBilling(private val store: PlayStore, private val verifier: PurchaseVe
    * "pending" for one still clearing, which unlocks nothing.
    */
   fun purchase(activity: Activity?, productId: String, offerToken: String?, done: (String) -> Unit) {
-    if (productId !in PlayCatalogue.all || !verifier.canVerify) return done("unavailable")
+    if (productId !in PlayCatalogue.subscriptions || !canSell) return done("unavailable")
     if (activity == null) return done("failed")
     // One sheet at a time: Play reports the outcome without saying which request it answers.
     // Play's sheet covers the app, so a new request means the last sheet is gone, whether or
     // not Play ever said how it ended: that request is closed, so it cannot block this one.
     finish("failed")
+    finishKeyCheck("failed (closed by a new request)")
     inFlight = productId to done
     store.connect { connected ->
       if (!connected.ok) return@connect finish(outcomeOf(connected))
       // Abandoned while connecting: nobody would hear how the sheet ends, so it is not opened.
       if (inFlight == null) return@connect
-      store.launch(activity, productId, typeOf(productId), offerToken?.takeIf { it.isNotEmpty() }) { launched ->
+      store.launch(activity, productId, offerToken?.takeIf { it.isNotEmpty() }) { launched ->
         // Opened: the outcome arrives in purchasesUpdated. Not opened: this is the outcome.
         if (!launched.ok) finish(outcomeOf(launched))
       }
     }
   }
+
+  /**
+   * The capture build only (B-17, CAPTURE.md §7): opens Play's sheet for the hidden one-time
+   * product [PurchaseSample.KEY_CHECK], so a licence tester can make a pending purchase with
+   * Play's slow test card, and [capture] writes it as the licence-key sample. Every other build
+   * answers "unavailable" and asks Play nothing. Nothing is granted, acknowledged or consumed:
+   * [PlayAnswer] and [acknowledgeDelivered] take [PlayCatalogue.subscriptions] only.
+   *
+   * [done] hears the outcome once, with Play's own name for any failure, for logcat:
+   * "pending", "cleared" (the payment went through; still not Pro), or e.g.
+   * "unavailable (ITEM_UNAVAILABLE)".
+   */
+  fun keyCheck(activity: Activity?, done: (String) -> Unit) {
+    if (capture == null) return done("unavailable")
+    if (activity == null) return done("failed (no activity)")
+    // One sheet at a time, as in purchase().
+    finish("failed")
+    finishKeyCheck("failed (closed by a new request)")
+    keyCheckInFlight = done
+    store.connect { connected ->
+      if (!connected.ok) return@connect finishKeyCheck(described(connected))
+      if (keyCheckInFlight == null) return@connect
+      store.launchOneTime(activity, PurchaseSample.KEY_CHECK) { launched ->
+        if (!launched.ok) finishKeyCheck(described(launched))
+      }
+    }
+  }
+
+  private fun finishKeyCheck(outcome: String) {
+    val done = keyCheckInFlight ?: return
+    keyCheckInFlight = null
+    done(outcome)
+  }
+
+  private fun described(result: StoreResult) = "${outcomeOf(result)} (${result.name})"
 
   /**
    * A module is going away: nobody is left to hear how an open sheet ends.
@@ -134,18 +203,30 @@ class PlayBilling(private val store: PlayStore, private val verifier: PurchaseVe
   }
 
   private fun purchasesUpdated(result: StoreResult, purchases: List<StorePurchase>) {
+    capture?.let { write -> purchases.forEach { write(PurchaseSample.line(it)) } }
     acknowledgeDelivered(purchases)
     inFlight?.let { (productId, _) ->
       val mine = purchases.filter { productId in it.productIds }
       when {
         !result.ok -> finish(outcomeOf(result))
-        // News of something else (another product's payment clearing while the sheet is open):
+        // News of something else (the other subscription renewing while the sheet is open):
         // this sheet has not ended yet.
         mine.isEmpty() -> Unit
         mine.any { it.state == PlayAnswer.PURCHASED && isVerified(it) } -> finish("purchased")
         mine.any { it.state == PlayAnswer.PENDING } -> finish("pending")
         // Reported as bought, but not something Play signed for this app.
         else -> finish("failed")
+      }
+    }
+    keyCheckInFlight?.let {
+      val mine = purchases.filter { PurchaseSample.KEY_CHECK in it.productIds }
+      when {
+        !result.ok -> finishKeyCheck(described(result))
+        mine.isEmpty() -> Unit
+        mine.any { it.state == PlayAnswer.PENDING } -> finishKeyCheck("pending")
+        // Paid for: still nothing granted, acknowledged or consumed.
+        mine.any { it.state == PlayAnswer.PURCHASED } -> finishKeyCheck("cleared")
+        else -> finishKeyCheck("failed (${mine.first().state})")
       }
     }
     // Also with no sheet open: a payment that cleared, a purchase made in the Play Store.
@@ -160,9 +241,6 @@ class PlayBilling(private val store: PlayStore, private val verifier: PurchaseVe
         StoreResult.Code.OK,
         StoreResult.Code.ERROR -> "failed"
       }
-
-  private fun typeOf(productId: String) =
-      if (productId in PlayCatalogue.subscriptions) ProductType.SUBSCRIPTION else ProductType.ONE_TIME
 
   private fun isVerified(purchase: StorePurchase) = verifier.verified(purchase.originalJson, purchase.signature)
 
@@ -183,8 +261,20 @@ class PlayBilling(private val store: PlayStore, private val verifier: PurchaseVe
   private fun acknowledgeDelivered(purchases: List<StorePurchase>) {
     purchases
         .filter { it.state == PlayAnswer.PURCHASED && !it.acknowledged }
-        .filter { purchase -> purchase.productIds.isNotEmpty() && purchase.productIds.all { it in PlayCatalogue.all } }
+        .filter { purchase -> purchase.productIds.isNotEmpty() && purchase.productIds.all { it in PlayCatalogue.subscriptions } }
         .filter(::isVerified)
         .forEach { store.acknowledge(it.token) {} }
+  }
+
+  companion object {
+    /**
+     * How long Play has to answer a question, in all: the connection (which has its own 10
+     * seconds in [GooglePlayStore]) and the queries after it. Never applied to a purchase: Play's sheet
+     * is open for as long as the buyer needs.
+     */
+    const val ANSWER_TIMEOUT_MS = 20_000L
+
+    /** The reason given when it did not; the app reads it as "cannot say" (law L3). */
+    const val TIMEOUT = "timeout"
   }
 }

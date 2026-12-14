@@ -3,7 +3,7 @@ import {useTranslation} from 'react-i18next';
 import {useAppSelector} from '../../../store/hooks';
 import {selectUserId} from '../../../store/slices/userIdSlice';
 import {selectDebtorData} from '../../../store/slices/debtorDataSlice';
-import {createDebtor, updateDebtorById} from '../../../data/services/debtorService';
+import {createDebtor, DebtorNameTakenError, updateDebtorById} from '../../../data/services/debtorService';
 import {getAccounts} from '../../../data/services/accountService';
 import {appendErrorLog} from '../../../platform/errorLog';
 import type {DebtorData} from '../../../domain/types';
@@ -98,7 +98,11 @@ export const useDebtorForm = (editing?: EditedDebtor) => {
       !keepsOwnName && (names ?? []).some(name => name.trim().toLowerCase() === typedLower),
     [keepsOwnName, typedLower],
   );
-  const isDuplicate = trimmedTitle.length > 0 && (otherTitlesLower.has(typedLower) || takenByAccount(accountNames));
+  // A-10: a name the service refused as taken (this form's list was behind): said on the field as any taken name.
+  const [refusedLower, setRefusedLower] = useState<ReadonlySet<string>>(() => new Set());
+  const isDuplicate =
+    trimmedTitle.length > 0 &&
+    (otherTitlesLower.has(typedLower) || refusedLower.has(typedLower) || takenByAccount(accountNames));
   const isValid = nameSchema.isValid(debtorTitle) && !isDuplicate && isValidAccountKind(heading);
 
   const reportSaveFailure = useReportSaveFailure('debtor.saveFailed');
@@ -139,6 +143,10 @@ export const useDebtorForm = (editing?: EditedDebtor) => {
       }
     } catch (error) {
       savingRef.current = false;
+      if (error instanceof DebtorNameTakenError) {
+        setRefusedLower(refused => new Set(refused).add(typedLower));
+        return; // the field now says the name is taken
+      }
       await reportSaveFailure(error);
       return;
     }
@@ -148,6 +156,7 @@ export const useDebtorForm = (editing?: EditedDebtor) => {
     accountNames,
     keepsOwnName,
     takenByAccount,
+    typedLower,
     editing,
     heading,
     inUse,

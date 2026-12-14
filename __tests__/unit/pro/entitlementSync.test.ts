@@ -52,11 +52,11 @@ const appBecomes = (state: AppStateStatus): void => appStateHandlers.forEach(han
 it('asks the store at start', async () => {
   const {sync, store} = coldStart();
   const billing = createFakeBilling();
-  billing.owns(fakeRecord('zero_pro_lifetime'));
+  billing.owns(fakeRecord('zero_pro_yearly'));
   sync.startEntitlementSync(billing);
   await settled();
   expect(billing.calls).toEqual(['getEntitlements']);
-  expect(store.getEntitlement().state).toBe('lifetime');
+  expect(store.getEntitlement().state).toBe('subscribed');
 });
 
 it('asks again each time the app returns to the foreground, and not on the way out', async () => {
@@ -82,15 +82,15 @@ it('asks again each time the app returns to the foreground, and not on the way o
 it('asks again when the store reports a change by itself, such as a payment that cleared', async () => {
   const {sync, store} = coldStart();
   const billing = createFakeBilling();
-  billing.owns(fakeRecord('zero_pro_lifetime', 'pending'));
+  billing.owns(fakeRecord('zero_pro_yearly', 'pending'));
   sync.startEntitlementSync(billing);
   await settled();
   expect(store.getEntitlement().state).toBe('pending');
 
-  billing.owns(fakeRecord('zero_pro_lifetime'));
+  billing.owns(fakeRecord('zero_pro_yearly'));
   billing.announce();
   await settled();
-  expect(store.getEntitlement().state).toBe('lifetime');
+  expect(store.getEntitlement().state).toBe('subscribed');
 });
 
 describe('when the paid period it knows of runs out while the app stays open', () => {
@@ -147,7 +147,7 @@ describe('when the paid period it knows of runs out while the app stays open', (
 
   it('sets no timer for a purchase with no end, a period already over, or one too far off for a timer', async () => {
     for (const record of [
-      fakeRecord('zero_pro_lifetime'),
+      fakeRecord('zero_pro_yearly'),
       fakeRecord('zero_pro'), // Google Play does not say when the period ends
       fakeRecord('zero_pro_monthly', 'grace', {expiresAtMs: NOW - HOUR, willRenew: true}),
       fakeRecord('zero_pro_monthly', 'active', {expiresAtMs: NOW + 40 * 24 * HOUR, willRenew: true}),

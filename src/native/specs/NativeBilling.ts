@@ -26,8 +26,6 @@ export interface Spec extends TurboModule {
   restore(): Promise<string>;
   /** Opens the store's page for managing or cancelling the subscription. */
   openManageSubscriptions(): Promise<void>;
-  /** The build this store account first downloaded, where the store signs it: JSON (`OriginalInstall`). */
-  getOriginalInstall(): Promise<string>;
   /**
    * Fires when the store reports a change outside a purchase call: a payment cleared, a refund, a
    * renewal, a subscription's status (renewal switched off, a failed payment, an expiry).

@@ -9,10 +9,21 @@ import {useDialog} from '../context/DialogContext';
  * What a person can do about their purchase from anywhere it is shown (the
  * Settings rows and the upgrade sheet): restore it, and open the store's own
  * page for the subscription. Each says how it went; neither can fail silently.
+ *
+ * `closeSheet`, from a sheet: it is closed, and gone, before a word is said (G-08). On iOS the
+ * app's dialog cannot be presented over the sheet's own Modal; it was refused, and after Close
+ * the app took no more taps. From Settings nothing is passed: there is no sheet to close.
  */
-export const useProActions = (billing: Billing = nativeBilling) => {
+export const useProActions = (billing: Billing = nativeBilling, closeSheet?: () => Promise<void>) => {
   const {t} = useTranslation();
-  const {showAlert} = useDialog();
+  const {showAlert: alert} = useDialog();
+  const showAlert = useCallback(
+    async (config: Parameters<typeof alert>[0]): Promise<void> => {
+      await closeSheet?.();
+      await alert(config);
+    },
+    [alert, closeSheet],
+  );
   const [restoring, setRestoring] = useState(false);
 
   // Set before the first await: a second tap must not ask the store twice.

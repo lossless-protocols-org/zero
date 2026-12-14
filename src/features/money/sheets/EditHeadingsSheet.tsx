@@ -115,9 +115,8 @@ export const EditHeadingsSheet: React.FC<SheetProps<'edit-headings-sheet'>> = Re
         )}
         <TouchableOpacity
           onPress={() => {
-            close();
-            // Let the sheet finish closing before the form opens.
-            setTimeout(() => onNew?.(), 250);
+            // N-02: the form opens once the sheet's Modal is gone, not on a timer (I-038, as BudgetSheet).
+            logRejection(SheetManager.hide(props.sheetId).then(() => onNew?.()));
           }}
           accessibilityRole="button"
           accessibilityLabel={t('debtsTab.newHeading')}

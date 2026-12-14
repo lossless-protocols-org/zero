@@ -3,7 +3,6 @@ package com.anotherwhy.zero.billing
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
@@ -35,7 +34,8 @@ class PlayAnswerScenariosTest {
   fun `the catalogue is the one the app knows`() {
     val products = fixture.getJSONObject("products").getJSONObject("android")
     assertEquals(PlayCatalogue.subscriptions, strings(products.getJSONArray("subscription")))
-    assertEquals(PlayCatalogue.lifetime, strings(products.getJSONArray("lifetime")))
+    // Subscriptions only: lifetime is not sold (pricing change 2026-12-13).
+    assertEquals(listOf("subscription"), products.keys().asSequence().toList())
   }
 
   @Test
@@ -52,17 +52,24 @@ class PlayAnswerScenariosTest {
       // Compared with keys in order, so key order and spacing play no part.
       assertEquals(scenario.getString("name"), canonical(android.getJSONObject("answer")), canonical(JSONObject(answer.json)))
     }
-    assertTrue("the fixture was read", checked >= 12)
+    // B-05: the exact number with a Play side, written out. A scenario whose "android" key is
+    // misspelt is skipped above, and only this number notices (billingScenarios.test.ts holds the same one).
+    assertEquals("scenarios with a Play side", ANDROID_SCENARIOS, checked)
   }
 
   @Test
   fun `an absent value is written as null, never left out`() {
-    val known = StoreAnswer.Known(listOf(StoreRecord("zero_pro_lifetime", "active", willRenew = null, verified = true)))
+    val known = StoreAnswer.Known(listOf(StoreRecord("zero_pro_yearly", "active", willRenew = null, verified = true)))
     // Every key present, in whatever order the JSON library writes them.
     assertEquals(
-        """{"entitlements":[{"expiresAtMs":null,"productId":"zero_pro_lifetime","status":"active","verified":true,"willRenew":null}],"kind":"known"}""",
+        """{"entitlements":[{"expiresAtMs":null,"productId":"zero_pro_yearly","status":"active","verified":true,"willRenew":null}],"kind":"known"}""",
         canonical(JSONObject(known.json)),
     )
     assertEquals("""{"kind":"unknown","reason":"x"}""", canonical(JSONObject(StoreAnswer.Unknown("x").json)))
+  }
+
+  private companion object {
+    /** How many scenarios of contracts/billing-scenarios.json have a Play side. Change it with the fixture. */
+    const val ANDROID_SCENARIOS = 14
   }
 }

@@ -3,9 +3,9 @@ import Foundation
 import WidgetKit
 
 // Adding to zero without opening it (2.8). Compiled into the app AND the
-// widget extension: Siri, Spotlight, Shortcuts and the Action Button run these
-// in zero's process; the widget's buttons and the Control Center controls run
-// them in the extension. Neither can reach zero's database, which only its
+// widget extension, except the App Shortcuts' intents (app only, below): Siri,
+// Spotlight, Shortcuts and the Action Button run those in zero's process; the
+// widget's buttons and the Control Center controls run theirs in the extension. Neither can reach zero's database, which only its
 // JavaScript writes: an entry is queued in the App Group and the widget
 // redrawn with it at once; the app saves it through its normal services the
 // next time it runs (src/widgets/pendingEntries.ts). Until then it can be
@@ -104,6 +104,15 @@ enum ZeroEntries {
       : WidgetSnapshot.fill(String(localized: "quickadd_added"), [money, categoryName])
   }
 
+  /// Adds the last expense once more; returns what the user is told.
+  @discardableResult
+  static func repeatLast() throws -> String {
+    guard let last = SharedStore.snapshot()?.last else { throw ZeroIntentError.nothingToRepeat }
+    return try add(
+      .expense, amount: last.amount, categoryId: last.categoryId,
+      title: last.title == last.categoryName ? "" : last.title, accountId: last.accountId)
+  }
+
   /// Takes back the last entry made outside the app; returns what the user is told.
   static func undoLast() throws -> String {
     guard let last = SharedStore.lastUndoable(), SharedStore.undo(id: last.id) != nil else {
@@ -120,7 +129,14 @@ enum ZeroEntries {
   }
 }
 
-// MARK: - Siri, Spotlight, Shortcuts, the Action Button, controls
+// MARK: - Siri, Spotlight, Shortcuts, the Action Button (the app only)
+
+// Not compiled into the widget (ZERO_WIDGET is its condition; launch item D-03).
+// An App Shortcut's intent in the extension's metadata too makes linkd run it
+// there whenever the app is not running, and the extension has no
+// AppShortcutsProvider: "Unable to run App Shortcut". In the app alone, the
+// system launches zero in the background to run it.
+#if !ZERO_WIDGET
 
 @available(iOS 17.0, *)
 struct AddExpenseIntent: AppIntent {
@@ -179,11 +195,7 @@ struct RepeatLastExpenseIntent: AppIntent {
   static let description = IntentDescription("intents_repeat_last_description")
 
   func perform() async throws -> some IntentResult & ProvidesDialog {
-    guard let last = SharedStore.snapshot()?.last else { throw ZeroIntentError.nothingToRepeat }
-    let said = try ZeroEntries.add(
-      .expense, amount: last.amount, categoryId: last.categoryId,
-      title: last.title == last.categoryName ? "" : last.title, accountId: last.accountId)
-    return .result(dialog: IntentDialog(stringLiteral: said))
+    .result(dialog: IntentDialog(stringLiteral: try ZeroEntries.repeatLast()))
   }
 }
 
@@ -211,7 +223,23 @@ struct SpendingIntent: AppIntent {
   }
 }
 
+#endif
+
 // MARK: - Widget and snippet buttons (not offered to Siri or Shortcuts)
+
+/// The Control Center "Repeat last" control's action: Repeat last, run in the
+/// widget extension. Its own type because RepeatLastExpenseIntent is an App
+/// Shortcut and so is kept out of the extension (see above).
+@available(iOS 17.0, *)
+struct RepeatLastControlIntent: AppIntent {
+  static let title: LocalizedStringResource = "intents_repeat_last"
+  static let isDiscoverable = false
+
+  func perform() async throws -> some IntentResult {
+    try ZeroEntries.repeatLast()
+    return .result()
+  }
+}
 
 /// Adds an "add again" entry once more.
 @available(iOS 17.0, *)

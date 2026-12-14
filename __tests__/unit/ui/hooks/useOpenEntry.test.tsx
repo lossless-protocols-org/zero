@@ -46,7 +46,7 @@ it('without Pro, a made entry opens like any other, and shows no mark', async ()
 });
 
 it('with Pro: asks, and the answer decides; "no" is just this one', async () => {
-  await act(async () => setEntitlement({state: 'lifetime'}));
+  await act(async () => setEntitlement({state: 'subscribed'}));
   const {result} = await renderHookInApp(() => useOpenEntry());
   answerNextDialog('rule');
   await act(() => result.current.openIncome({id: 'i1', recurringId: rule}));
@@ -59,7 +59,7 @@ it('with Pro: asks, and the answer decides; "no" is just this one', async () => 
 });
 
 it('with Pro: the two answers are options, with Cancel as its own button (F11)', async () => {
-  await act(async () => setEntitlement({state: 'lifetime'}));
+  await act(async () => setEntitlement({state: 'subscribed'}));
   const {result} = await renderHookInApp(() => useOpenEntry());
   answerNextDialog('cancel');
   await act(() => result.current.openIncome({id: 'i1', recurringId: rule}));
@@ -69,7 +69,7 @@ it('with Pro: the two answers are options, with Cancel as its own button (F11)',
 });
 
 it('with Pro: a dismiss (backdrop, back) opens nothing (X1)', async () => {
-  await act(async () => setEntitlement({state: 'lifetime'}));
+  await act(async () => setEntitlement({state: 'subscribed'}));
   const {result} = await renderHookInApp(() => useOpenEntry());
   answerNextDialog('dismissed');
   await act(() => result.current.openIncome({id: 'i1', recurringId: rule}));
@@ -78,7 +78,7 @@ it('with Pro: a dismiss (backdrop, back) opens nothing (X1)', async () => {
 });
 
 it('with Pro: an entry entered by hand, or whose rule is gone, opens at once', async () => {
-  await act(async () => setEntitlement({state: 'lifetime'}));
+  await act(async () => setEntitlement({state: 'subscribed'}));
   const {result} = await renderHookInApp(() => useOpenEntry());
   await act(() => result.current.openExpense({id: 'e1', recurringId: null}));
   await act(() => result.current.openExpense({id: 'e2', recurringId: 'gone'}));
@@ -88,7 +88,7 @@ it('with Pro: an entry entered by hand, or whose rule is gone, opens at once', a
 
 // F136: a list that knows only the id (an account's screen) reads the entry's rule first.
 it('with Pro, by id: reads the rule of the entry; one that is gone opens at once', async () => {
-  await act(async () => setEntitlement({state: 'lifetime'}));
+  await act(async () => setEntitlement({state: 'subscribed'}));
   const seed = await seedAccounts();
   const made = await seedRule(seed);
   const ids = await createExpensesFor(seed, made);

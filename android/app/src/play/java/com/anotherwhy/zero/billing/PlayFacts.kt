@@ -81,34 +81,34 @@ object PlayAnswer {
   const val PENDING = "pending"
 
   /**
-   * [facts] is everything both queries returned, after both succeeded. An
+   * [facts] is everything the query returned, after it succeeded. An
    * empty list is an answer here, unlike on the App Store: on Play, "no longer
    * returned" is the only way a refund or an expiry shows.
    */
   fun answer(facts: List<PurchaseFact>): StoreAnswer {
-    val sold = facts.filter { it.productId in PlayCatalogue.all }
+    // Both subscriptions can be held at once (they are separate products on Play): each is
+    // reported, and src/pro/entitlement.ts picks the one that grants most.
+    val sold = facts.filter { it.productId in PlayCatalogue.subscriptions }
     // A purchase stops "waiting" once the same product is also returned as paid for.
     val owned = sold.filter { it.purchaseState == PURCHASED && !it.suspended }.map { it.productId }.toSet()
     val records =
         sold.mapNotNull { fact ->
-          val subscription = fact.productId in PlayCatalogue.subscriptions
-          val willRenew = if (subscription) fact.autoRenewing else null
           when (fact.purchaseState) {
             PENDING ->
-                // Paid for but not cleared (cash at a shop, a bank's approval): never owned yet.
+                // Not paid for yet (a payment still clearing): never owned yet, and never acknowledged.
                 if (fact.productId in owned) null
                 else StoreRecord(fact.productId, "pending", willRenew = null, verified = fact.verified)
             PURCHASED ->
                 StoreRecord(
                     fact.productId,
                     // Suspended: the user paused it, or a renewal failed and the grace ran out.
-                    status = if (subscription && fact.suspended) "onHold" else "active",
-                    willRenew = willRenew,
+                    status = if (fact.suspended) "onHold" else "active",
+                    willRenew = fact.autoRenewing,
                     verified = fact.verified,
                 )
             // A state this build does not know: passed on as unreadable, which the app neither
             // grants nor ends Pro on, while the other products in the answer still count.
-            else -> StoreRecord(fact.productId, "active", willRenew = willRenew, verified = false)
+            else -> StoreRecord(fact.productId, "active", willRenew = fact.autoRenewing, verified = false)
           }
         }
     return StoreAnswer.Known(records)

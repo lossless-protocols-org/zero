@@ -59,11 +59,10 @@ describe('unhandled rejections', () => {
     expect(errorLog.getErrorLog()).toEqual([]);
   });
 
-  it('a non-Error reason keeps its content', () => {
+  // E-09 (launch fix run): its keys and its error code; other text in it may be the user's and is replaced.
+  it('a non-Error reason keeps its shape and its code', () => {
     recordUnhandledRejection({code: 'E_PICKER', reason: 'cancelled'});
-    expect(errorLog.getErrorLog()[0]?.message).toBe(
-      'Unhandled promise rejection: {"code":"E_PICKER","reason":"cancelled"}',
-    );
+    expect(errorLog.getErrorLog()[0]?.message).toBe('Unhandled promise rejection: {code: E_PICKER, reason: <text>}');
   });
 
   it('the next-launch prompt asks about an unhandled rejection, not only about fatals', () => {

@@ -35,7 +35,7 @@ it.each([
 });
 
 /**
- * manual-2026-12 F30 (A-095, B12): references/qa/e2e/build-variant.sh builds
+ * manual-2026-12 F30 (A-095, B12): scripts/build-variant.sh builds
  * the QA build under another id (.e2e) but left the QA copy's shortcuts on
  * com.anotherwhy.zero.qa, so the installed variant's static shortcuts started
  * an app that was not there. Run on a stub tree: a fake gradlew records the
@@ -51,10 +51,7 @@ describe('build-variant.sh', () => {
       fs.mkdirSync(path.dirname(file), {recursive: true});
       fs.writeFileSync(file, text, mode === undefined ? undefined : {mode});
     };
-    put(
-      'references/qa/e2e/build-variant.sh',
-      fs.readFileSync(fromRoot('references', 'qa', 'e2e', 'build-variant.sh'), 'utf8'),
-    );
+    put('scripts/build-variant.sh', fs.readFileSync(fromRoot('scripts', 'build-variant.sh'), 'utf8'));
     put(
       'src/pro/entitlement.ts',
       'export const isPro = (state: EntitlementState): boolean => PRO_STATES.includes(state);\n',
@@ -69,6 +66,8 @@ describe('build-variant.sh', () => {
         '#!/usr/bin/env bash',
         'cp app/src/qa/res/xml/shortcuts.xml "$ROOT/built-shortcuts.xml"',
         buildFails ? 'echo "build failed"; exit 1' : '',
+        // As Metro does: the source map carries the source the bundle was made from.
+        'mkdir -p app/build/generated/sourcemaps/react/playQa && cp ../src/pro/entitlement.ts app/build/generated/sourcemaps/react/playQa/index.android.bundle.map',
         'mkdir -p app/build/outputs/apk/play/qa && echo apk > app/build/outputs/apk/play/qa/app-play-qa.apk',
       ].join('\n'),
       0o755,
@@ -79,7 +78,7 @@ describe('build-variant.sh', () => {
   const run = (root: string) =>
     spawnSync(
       'bash',
-      [path.join(root, 'references/qa/e2e/build-variant.sh'), '.e2e', 'zero E2E', '1', path.join(root, 'out.apk')],
+      [path.join(root, 'scripts/build-variant.sh'), '.e2e', 'zero E2E', '1', path.join(root, 'out.apk')],
       {env: {...process.env, ROOT: root}, encoding: 'utf8'},
     );
 

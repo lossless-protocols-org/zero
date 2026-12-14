@@ -71,7 +71,9 @@ it('saves what was typed in the chosen category, then closes', async () => {
   expect(host.close).toHaveBeenCalledTimes(1);
 });
 
-it('Close leaves without saving', async () => {
+// N-64 (Wave 12): with an amount typed, Close first asks "Discard changes?" (as a screen's back
+// does); Discard leaves, once the dialog has faded. Was: Close left at once. QuickAddSheet.discard.test.tsx has the rest.
+it('Close leaves without saving, after Discard', async () => {
   const host = await open();
   await fireEvent.changeText(screen.getByLabelText('quickAdd.amount'), '45');
   const [scrim, closeButton] = screen.getAllByRole('button', {name: 'quickAdd.close'});
@@ -80,6 +82,9 @@ it('Close leaves without saving', async () => {
     throw new Error('no Close button');
   }
   await fireEvent.press(closeButton);
+  expect(host.close).not.toHaveBeenCalled();
+  await fireEvent.press(screen.getByRole('button', {name: 'dialog.discard'}));
+  await finishLeaving();
   await finishLeaving();
   expect(host.close).toHaveBeenCalledTimes(1);
   expect(await services.getAllExpensesByMonth(userId, periodFor('2026-11'))).toEqual([]);

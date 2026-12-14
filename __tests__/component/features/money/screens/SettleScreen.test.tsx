@@ -43,7 +43,7 @@ let seed: AccountsSeed;
 let anindita = '';
 beforeEach(async () => {
   seed = await seedAccounts(); // Cash 0 (default), HDFC 5,000, Amex owing 1,500, Index fund 9,000
-  anindita = await services.createDebtor('Anindita', seed.userId, 'user', 'Friends', '#222222');
+  anindita = await services.createDebtor('Mira', seed.userId, 'user', 'Friends', '#222222');
   await createDebt(seed.userId, 1000, 'lent', anindita, '2026-11-04T10:00:00', 'Lend', {accountId: seed.bank});
   resetDialogs();
   jest.mocked(goBack).mockClear();
@@ -65,14 +65,14 @@ const rows = async (table: string) =>
   (await database.get(table).query().unsafeFetchRaw()) as Array<Record<string, unknown>>;
 
 describe('with Pro', () => {
-  beforeEach(() => setEntitlement({state: 'lifetime'}));
+  beforeEach(() => setEntitlement({state: 'subscribed'}));
 
   it('paid me back: into the default account, all that stands, a move', async () => {
     await show();
     expect(screen.getByText('Owes you ₹1,000')).toBeTruthy();
     // F128: the Into field says the account with its balance, as Move money's ends do.
     expect(screen.getByLabelText('Into, Cash · ₹0')).toBeTruthy();
-    expect(screen.getByText('After this: Anindita ₹0 · Cash ₹1,000. A move: net worth does not change.')).toBeTruthy();
+    expect(screen.getByText('After this: Mira ₹0 · Cash ₹1,000. A move: net worth does not change.')).toBeTruthy();
     // SE2: while paying back, a pointer to the other way, for when no money changed hands.
     expect(screen.getByText('Or pick “I let it go” if no money changed hands.')).toBeTruthy();
     // P5-S1: no let-go note under "Paid back" (it showed whatever the way); the after line is meta 13.
@@ -97,13 +97,11 @@ describe('with Pro', () => {
     // SE1: no category is chosen for the user; it is picked (it used to be the first one, silently).
     await fireEvent.press(screen.getByRole('radio', {name: 'Snacks'}));
     expect(screen.queryByLabelText(/^Into, /)).toBeNull();
-    expect(
-      screen.getByText('After this: Anindita owes you ₹600. ₹400 is Spent, and net worth falls by it.'),
-    ).toBeTruthy();
+    expect(screen.getByText('After this: Mira owes you ₹600. ₹400 is Spent, and net worth falls by it.')).toBeTruthy();
     await fireEvent.press(screen.getByRole('button', {name: 'Settle'}));
     await settle();
     expect(await rows('expenses')).toEqual([
-      expect.objectContaining({category_id: seed.snacks, account_id: seed.cash, amount: 400, title: 'Anindita'}),
+      expect.objectContaining({category_id: seed.snacks, account_id: seed.cash, amount: 400, title: 'Mira'}),
     ]);
     expect(await rows('debts')).toContainEqual(
       expect.objectContaining({debtor_id: anindita, account_id: seed.cash, amount: 400, type: 'Borrow'}),
@@ -172,7 +170,7 @@ describe('with Pro', () => {
 it('free: no account to choose; the default account takes it', async () => {
   await show();
   expect(screen.queryByLabelText(/^Into, /)).toBeNull();
-  expect(screen.getByText('After this: Anindita ₹0.')).toBeTruthy();
+  expect(screen.getByText('After this: Mira ₹0.')).toBeTruthy();
   await fireEvent.press(screen.getByRole('button', {name: 'Settle'}));
   await settle();
   expect(await rows('debts')).toContainEqual(

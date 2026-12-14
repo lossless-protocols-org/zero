@@ -72,7 +72,12 @@ const PRO_FEATURE_DIRS = ['accounts', 'recurring', 'backup'];
  * A whole Pro feature folder, or a `pro/` folder inside a free feature: the Pro screens of a
  * feature a free user also has (Reports' range and trends, P11 and P12) live there.
  */
-const PRO_FEATURES = `^src/features/((${PRO_FEATURE_DIRS.join('|')})/|[^/]+/pro/)`;
+/**
+ * A screen only Pro may reach that stays in a free feature's folder (E-03): the Money tab. Its
+ * feature also holds Debts, which Free has, so the one screen folder is named here.
+ */
+const PRO_SCREEN_DIRS = ['money/screens/MoneyScreen'];
+const PRO_FEATURES = `^src/features/((${PRO_FEATURE_DIRS.join('|')})/|[^/]+/pro/|(${PRO_SCREEN_DIRS.join('|')})/)`;
 /** The one module that imports them, mounted only when the entitlement says Pro… */
 const PRO_STACK = '^src/navigation/ProStack\\.tsx$';
 /** …and the one module that mounts it. */

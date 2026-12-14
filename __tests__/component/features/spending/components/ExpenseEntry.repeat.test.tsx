@@ -64,7 +64,7 @@ it('without Pro there is no Repeat line; the description field is there when add
 });
 
 it('with Pro, Repeat is a quiet line that opens Never | Week | Month | Year and says what it means', async () => {
-  await act(async () => setEntitlement({state: 'lifetime'}));
+  await act(async () => setEntitlement({state: 'subscribed'}));
   await renderInApp(<ExpenseEntry />);
   await settle();
   expect(screen.getByTestId('repeat-line')).toHaveTextContent(/transaction\.repeatNever/);
@@ -89,7 +89,7 @@ it('with Pro, Repeat is a quiet line that opens Never | Week | Month | Year and 
 });
 
 it('adding with Month saves a rule from today, and the entry is its first occurrence', async () => {
-  await act(async () => setEntitlement({state: 'lifetime'}));
+  await act(async () => setEntitlement({state: 'subscribed'}));
   await renderInApp(<ExpenseEntry />);
   await settle();
   await fillNetflix();
@@ -111,7 +111,7 @@ it('adding with Month saves a rule from today, and the entry is its first occurr
 });
 
 it('M14a: with Repeat on the description field steps aside (a rule keeps no description), and comes back', async () => {
-  await act(async () => setEntitlement({state: 'lifetime'}));
+  await act(async () => setEntitlement({state: 'subscribed'}));
   await renderInApp(<ExpenseEntry />);
   await settle();
   expect(screen.getByPlaceholderText('transaction.descriptionPlaceholder')).toBeTruthy();

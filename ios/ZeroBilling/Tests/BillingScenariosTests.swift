@@ -11,7 +11,9 @@ final class BillingScenariosTests: XCTestCase {
     let fixture = try Fixtures.scenarios()
     let products = try XCTUnwrap((fixture["products"] as? [String: Any])?["ios"] as? [String: [String]])
     XCTAssertEqual(products["subscription"], BillingCatalogue.subscriptions)
-    XCTAssertEqual(products["lifetime"], BillingCatalogue.lifetime)
+    // Monthly and yearly subscriptions only: nothing is sold once.
+    XCTAssertEqual(Set(products.keys), ["subscription"])
+    XCTAssertEqual(BillingCatalogue.subscriptions, ["zero_pro_monthly", "zero_pro_yearly"])
   }
 
   func testEveryScenarioMapsToItsAnswer() throws {
@@ -29,7 +31,9 @@ final class BillingScenariosTests: XCTestCase {
       let answer = BillingAnswer.answer(facts: facts)
       XCTAssertEqual(try Fixtures.json(answer.json), expected, name)
     }
-    XCTAssertGreaterThan(checked, 15, "the fixture was read")
+    // Exactly as many as the fixture holds for the App Store: a scenario whose "ios" key is
+    // misspelt is skipped above, and only this number notices (billingScenarios.test.ts holds the same one).
+    XCTAssertEqual(checked, 26, "scenarios with an App Store side")
   }
 
   /// M5 (audit 2026-11-29): an App Review tester who never bought taps Restore purchases.
@@ -40,46 +44,74 @@ final class BillingScenariosTests: XCTestCase {
     XCTAssertEqual(BillingAnswer.afterRestore(empty, synced: false).json, #"{"kind":"unknown","reason":"noTransactions"}"#)
     // Anything the cache does hold is passed on as it is.
     let owned = StoreAnswer.known([
-      StoreRecord(productId: "zero_pro_lifetime", status: "active", expiresAtMs: nil, willRenew: nil, verified: true)
+      StoreRecord(productId: "zero_pro_yearly", status: "trial", expiresAtMs: 1_800_000_000_000, willRenew: true, verified: true)
     ])
     XCTAssertEqual(BillingAnswer.afterRestore(owned, synced: true).json, owned.json)
   }
 
   func testAnAbsentValueIsWrittenAsNullNeverLeftOut() throws {
     let answer = StoreAnswer.known([
-      StoreRecord(productId: "zero_pro_lifetime", status: "active", expiresAtMs: nil, willRenew: nil, verified: true)
+      StoreRecord(productId: "zero_pro_yearly", status: "pending", expiresAtMs: nil, willRenew: nil, verified: true)
     ])
     XCTAssertEqual(
       answer.json,
-      #"{"entitlements":[{"expiresAtMs":null,"productId":"zero_pro_lifetime","status":"active","verified":true,"willRenew":null}],"kind":"known"}"#
+      #"{"entitlements":[{"expiresAtMs":null,"productId":"zero_pro_yearly","status":"pending","verified":true,"willRenew":null}],"kind":"known"}"#
     )
     XCTAssertEqual(StoreAnswer.unknown(reason: "x").json, #"{"kind":"unknown","reason":"x"}"#)
   }
 
   func testProductsAreWrittenInTheShapeTheAppReads() throws {
     let json = BillingJSON.products([
-      OfferedProduct(id: "zero_pro_monthly", displayPrice: "₹99.00", currencyCode: "INR", period: "month", trialDays: 14),
-      OfferedProduct(id: "zero_pro_lifetime", displayPrice: "₹1,199.00", currencyCode: "INR", period: nil, trialDays: nil),
+      OfferedProduct(
+        id: "zero_pro_monthly", displayPrice: "₹99.00", currencyCode: "INR", priceMicros: 99_000_000, period: "month",
+        trialDays: 14),
+      OfferedProduct(
+        id: "zero_pro_yearly", displayPrice: "₹999.00", currencyCode: "INR", priceMicros: nil, period: "year",
+        trialDays: nil),
     ])
     let expected = try Fixtures.json(
       #"""
-      [{"id":"zero_pro_monthly","displayPrice":"₹99.00","currencyCode":"INR","period":"month","trialDays":14,"offerToken":null},
-       {"id":"zero_pro_lifetime","displayPrice":"₹1,199.00","currencyCode":"INR","period":null,"trialDays":null,"offerToken":null}]
+      [{"id":"zero_pro_monthly","displayPrice":"₹99.00","currencyCode":"INR","priceMicros":99000000,"period":"month","trialDays":14,"offerToken":null},
+       {"id":"zero_pro_yearly","displayPrice":"₹999.00","currencyCode":"INR","priceMicros":null,"period":"year","trialDays":null,"offerToken":null}]
       """#)
     XCTAssertEqual(try Fixtures.json(json), expected)
   }
 
-  func testTheOriginalBuildIsReadFromWhatTheAppStoreSigned() throws {
-    func install(_ version: String?) throws -> NSObject { try Fixtures.json(BillingJSON.originalInstall(signedVersion: version)) }
-    // On iOS the signed value is the build number.
-    XCTAssertEqual(try install("24"), try Fixtures.json(#"{"signed":true,"build":24}"#))
-    // The sandbox and Xcode always say "1.0".
-    XCTAssertEqual(try install("1.0"), try Fixtures.json(#"{"signed":true,"build":1}"#))
-    XCTAssertEqual(try install("40.2.1"), try Fixtures.json(#"{"signed":true,"build":40}"#))
-    let unsigned = try Fixtures.json(#"{"signed":false,"build":null}"#)
-    for unreadable in [nil, "", "beta", ".5", "-3", "1e3"] {
-      XCTAssertEqual(try install(unreadable), unsigned, String(describing: unreadable))
+  /// The price in millionths, from the store's Decimal without passing through a Double, so the app
+  /// can compare it exactly with the planned launch figure (src/pro/regularPrice.ts).
+  func testAPriceIsCountedInExactMillionths() throws {
+    let cases: [(String, Int64)] = [
+      ("19.99", 19_990_000), ("22.99", 22_990_000), ("6.99", 6_990_000), ("54.90", 54_900_000),
+      ("319.99", 319_990_000), ("699", 699_000_000), ("249000", 249_000_000_000), ("0", 0),
+    ]
+    for (text, micros) in cases {
+      XCTAssertEqual(BillingJSON.micros(try XCTUnwrap(Decimal(string: text))), micros, text)
     }
+    // Finer than a millionth, negative or not a number: no figure (the app then names no later price).
+    XCTAssertNil(BillingJSON.micros(try XCTUnwrap(Decimal(string: "19.9900001"))))
+    XCTAssertNil(BillingJSON.micros(try XCTUnwrap(Decimal(string: "-1"))))
+    XCTAssertNil(BillingJSON.micros(Decimal.nan))
+  }
+
+  func testALifetimeTransactionIsNotZerosAnyMore() {
+    let lifetime = ProductFact(productId: "zero_pro_lifetime", entitled: true)
+    XCTAssertEqual(BillingAnswer.answer(facts: [lifetime]), .unknown(reason: "noTransactions"))
+    let yearly = ProductFact(productId: "zero_pro_yearly", entitled: true, renewalState: "subscribed", willAutoRenew: true)
+    XCTAssertEqual(
+      BillingAnswer.answer(facts: [lifetime, yearly]),
+      .known([StoreRecord(productId: "zero_pro_yearly", status: "active", expiresAtMs: nil, willRenew: true, verified: true)]))
+  }
+
+  /// Each plan is offered only with its own period; anything else is left out, not shown wrong.
+  func testEachPlanIsOfferedOnlyWithItsOwnPeriod() {
+    XCTAssertEqual(BillingCatalogue.offeredPeriod(productId: "zero_pro_monthly", unit: "month", value: 1), "month")
+    XCTAssertEqual(BillingCatalogue.offeredPeriod(productId: "zero_pro_yearly", unit: "year", value: 1), "year")
+    XCTAssertNil(BillingCatalogue.offeredPeriod(productId: "zero_pro_monthly", unit: "year", value: 1))
+    XCTAssertNil(BillingCatalogue.offeredPeriod(productId: "zero_pro_yearly", unit: "month", value: 1))
+    XCTAssertNil(BillingCatalogue.offeredPeriod(productId: "zero_pro_yearly", unit: "month", value: 12))
+    XCTAssertNil(BillingCatalogue.offeredPeriod(productId: "zero_pro_monthly", unit: "month", value: 2))
+    XCTAssertNil(BillingCatalogue.offeredPeriod(productId: "zero_pro_monthly", unit: "week", value: 4))
+    XCTAssertNil(BillingCatalogue.offeredPeriod(productId: "zero_pro_lifetime", unit: "year", value: 1))
   }
 
   func testATrialIsCountedInDays() {

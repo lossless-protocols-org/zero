@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- No user yet, or a snapshot this build cannot read: one tap opens zero (which then writes a fresh one). -->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layoutDirection="ltr"
     android:id="@android:id/background"
     style="@style/ZeroWidget.Root"
     android:gravity="center"

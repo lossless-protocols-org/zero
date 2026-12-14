@@ -41,7 +41,7 @@ let seed: AccountsSeed;
 beforeEach(async () => {
   seed = await seedAccounts(); // cash 0 (default), bank 5,000, card owing 1,500, fund 9,000
   resetDialogs();
-  setEntitlement({state: 'lifetime'});
+  setEntitlement({state: 'subscribed'});
   setMockTranslations(ENGLISH);
 });
 afterEach(() => {

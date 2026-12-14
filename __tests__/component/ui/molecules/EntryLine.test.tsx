@@ -6,9 +6,9 @@ import {renderWithTheme} from '../../../harness/render';
 
 it('shows the label and the choice, and a tap opens the choice', async () => {
   const onPress = jest.fn();
-  await renderWithTheme(<EntryLine label="Account" value="Jupiter" onPress={onPress} />);
+  await renderWithTheme(<EntryLine label="Account" value="Northwind" onPress={onPress} />);
   expect(screen.getByText('Account')).toBeTruthy();
-  expect(screen.getByText('Jupiter')).toBeTruthy();
-  await fireEvent.press(screen.getByRole('button', {name: 'Account, Jupiter'}));
+  expect(screen.getByText('Northwind')).toBeTruthy();
+  await fireEvent.press(screen.getByRole('button', {name: 'Account, Northwind'}));
   expect(onPress).toHaveBeenCalledTimes(1);
 });

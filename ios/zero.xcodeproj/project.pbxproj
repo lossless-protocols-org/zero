@@ -48,6 +48,8 @@
 		D289286C0D9441AFB727D58D /* GoogleSansCode-Medium.ttf in Resources */ = {isa = PBXBuildFile; fileRef = FF6F3E21F35A46F583B14070 /* GoogleSansCode-Medium.ttf */; };
 		DB5C338CF7074BD288A99E09 /* GoogleSansCode-Regular.ttf in Resources */ = {isa = PBXBuildFile; fileRef = CB4AAE210D2C4A40BD9DF3EC /* GoogleSansCode-Regular.ttf */; };
 		DD2A8BDF57FA93E112C63E81 /* SharedStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = CDBFBE135DC34C1C546B22FD /* SharedStore.swift */; };
+		E06A11C1E06A11C1E06A11C1 /* ReminderTrigger.swift in Sources */ = {isa = PBXBuildFile; fileRef = E06A11C0E06A11C0E06A11C0 /* ReminderTrigger.swift */; };
+		E06A11C2E06A11C2E06A11C2 /* ReminderTrigger.swift in Sources */ = {isa = PBXBuildFile; fileRef = E06A11C0E06A11C0E06A11C0 /* ReminderTrigger.swift */; };
 		EB60C781D9D83AD600DBD3F3 /* Foundation.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = B103D1A808006EDAA660A178 /* Foundation.framework */; };
 		ED39FB7726254F73CC4ACEC3 /* Localizable.xcstrings in Resources */ = {isa = PBXBuildFile; fileRef = 6F7B367D962EFF84D3DFAFAC /* Localizable.xcstrings */; };
 		F220A315184F0821E6AB1BB6 /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = 71B875C9110080D9B75EC6FE /* PrivacyInfo.xcprivacy */; };
@@ -126,6 +128,7 @@
 		D113C47FB22B2EF1FEAD00BA /* ZeroWidgetBridge.mm */ = {isa = PBXFileReference; includeInIndex = 1; path = ZeroWidgetBridge.mm; sourceTree = "<group>"; };
 		D14A111B8161636267697BFA /* ZeroWidget.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = ZeroWidget.appex; sourceTree = BUILT_PRODUCTS_DIR; };
 		DE909C78D4984135BD71E9B7 /* GoogleSansCode-Light.ttf */ = {isa = PBXFileReference; explicitFileType = undefined; fileEncoding = 9; includeInIndex = 0; lastKnownFileType = unknown; name = "GoogleSansCode-Light.ttf"; path = "../assets/fonts/GoogleSansCode-Light.ttf"; sourceTree = "<group>"; };
+		E06A11C0E06A11C0E06A11C0 /* ReminderTrigger.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = ReminderTrigger.swift; sourceTree = "<group>"; };
 		ED297162215061F000B7C4FE /* JavaScriptCore.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = JavaScriptCore.framework; path = System/Library/Frameworks/JavaScriptCore.framework; sourceTree = SDKROOT; };
 		F614F2F284941F87D296FA02 /* zero.entitlements */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.plist.entitlements; path = zero/zero.entitlements; sourceTree = "<group>"; };
 		F78E20FE86295D1F01A0FA59 /* ZeroBillingStoreObjC.h */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.c.h; path = ZeroBillingStoreObjC.h; sourceTree = "<group>"; };
@@ -159,6 +162,7 @@
 			isa = PBXGroup;
 			children = (
 				6E8C1CD66871D1DEA58F6685 /* MoneyFormat.swift */,
+				E06A11C0E06A11C0E06A11C0 /* ReminderTrigger.swift */,
 				FD7696D543CFBB0770F744CB /* WidgetSnapshot.swift */,
 				CDBFBE135DC34C1C546B22FD /* SharedStore.swift */,
 				6F7B367D962EFF84D3DFAFAC /* Localizable.xcstrings */,
@@ -562,6 +566,7 @@
 				03BB470A0025CF42532C9016 /* ZeroWidgetStore.swift in Sources */,
 				B0E1590C41D56D578166DD5B /* ZeroWidgetBridge.mm in Sources */,
 				A949FE5BC10E1DA5370FDEB3 /* MoneyFormat.swift in Sources */,
+				E06A11C2E06A11C2E06A11C2 /* ReminderTrigger.swift in Sources */,
 				ADD1BB64CF3C7A9E3CCB760B /* WidgetSnapshot.swift in Sources */,
 				DD2A8BDF57FA93E112C63E81 /* SharedStore.swift in Sources */,
 				784C0F9B1DB80F5AD15D633E /* ZeroShortcuts.swift in Sources */,
@@ -591,6 +596,7 @@
 				45E67107445AA93A07296D07 /* ThisMonthView.swift in Sources */,
 				83D26905997BC44422EC6887 /* ZeroLinks.swift in Sources */,
 				3C4F68EFA4083A7E7540DD98 /* MoneyFormat.swift in Sources */,
+				E06A11C1E06A11C1E06A11C1 /* ReminderTrigger.swift in Sources */,
 				933AEE105FA2D13EE133FCCA /* WidgetSnapshot.swift in Sources */,
 				72047418DD4709D5B82667A5 /* SharedStore.swift in Sources */,
 				3CC220E47A42A424CB83DDB4 /* ZeroIntents.swift in Sources */,
@@ -618,7 +624,7 @@
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CLANG_ENABLE_MODULES = YES;
 				CODE_SIGN_ENTITLEMENTS = zero/zero.entitlements;
-				CURRENT_PROJECT_VERSION = 24;
+				CURRENT_PROJECT_VERSION = 40;
 				DEVELOPMENT_TEAM = 6LUZGX8TBM;
 				ENABLE_BITCODE = NO;
 				INFOPLIST_FILE = zero/Info.plist;
@@ -628,7 +634,7 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				MARKETING_VERSION = 2.8.0;
+				MARKETING_VERSION = 3.0.0;
 				OTHER_LDFLAGS = (
 					"$(inherited)",
 					"-ObjC",
@@ -651,7 +657,7 @@
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CLANG_ENABLE_MODULES = YES;
 				CODE_SIGN_ENTITLEMENTS = zero/zero.entitlements;
-				CURRENT_PROJECT_VERSION = 24;
+				CURRENT_PROJECT_VERSION = 40;
 				DEVELOPMENT_TEAM = 6LUZGX8TBM;
 				INFOPLIST_FILE = zero/Info.plist;
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.finance";
@@ -660,7 +666,7 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				MARKETING_VERSION = 2.8.0;
+				MARKETING_VERSION = 3.0.0;
 				OTHER_LDFLAGS = (
 					"$(inherited)",
 					"-ObjC",
@@ -682,7 +688,7 @@
 				CLANG_ENABLE_OBJC_WEAK = NO;
 				CODE_SIGN_ENTITLEMENTS = ZeroWidget/ZeroWidget.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 24;
+				CURRENT_PROJECT_VERSION = 40;
 				DEVELOPMENT_TEAM = 6LUZGX8TBM;
 				ENABLE_USER_SCRIPT_SANDBOXING = YES;
 				GENERATE_INFOPLIST_FILE = NO;
@@ -693,11 +699,12 @@
 					"@executable_path/Frameworks",
 					"@executable_path/../../Frameworks",
 				);
-				MARKETING_VERSION = 2.8.0;
+				MARKETING_VERSION = 3.0.0;
 				PRODUCT_BUNDLE_IDENTIFIER = "$(ZERO_BUNDLE_ID).widget";
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SDKROOT = iphoneos;
 				SKIP_INSTALL = YES;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "$(inherited) ZERO_WIDGET";
 				SWIFT_EMIT_LOC_STRINGS = YES;
 				SWIFT_VERSION = 5.0;
 				TARGETED_DEVICE_FAMILY = "1,2";
@@ -712,7 +719,7 @@
 				CLANG_ENABLE_OBJC_WEAK = NO;
 				CODE_SIGN_ENTITLEMENTS = ZeroWidget/ZeroWidget.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 24;
+				CURRENT_PROJECT_VERSION = 40;
 				DEVELOPMENT_TEAM = 6LUZGX8TBM;
 				ENABLE_USER_SCRIPT_SANDBOXING = YES;
 				GENERATE_INFOPLIST_FILE = NO;
@@ -723,11 +730,12 @@
 					"@executable_path/Frameworks",
 					"@executable_path/../../Frameworks",
 				);
-				MARKETING_VERSION = 2.8.0;
+				MARKETING_VERSION = 3.0.0;
 				PRODUCT_BUNDLE_IDENTIFIER = "$(ZERO_BUNDLE_ID).widget";
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SDKROOT = iphoneos;
 				SKIP_INSTALL = YES;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "$(inherited) ZERO_WIDGET";
 				SWIFT_EMIT_LOC_STRINGS = YES;
 				SWIFT_VERSION = 5.0;
 				TARGETED_DEVICE_FAMILY = "1,2";

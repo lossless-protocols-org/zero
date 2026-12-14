@@ -68,7 +68,7 @@ beforeEach(async () => {
   seed = await seedAccounts(); // cash 0 (default), bank 5,000, card owing 1,500, fund 9,000
   riya = await services.createDebtor('Riya', seed.userId, 'user', 'Friends', '#222222');
   resetDialogs();
-  setEntitlement({state: 'lifetime'});
+  setEntitlement({state: 'subscribed'});
   setMockTranslations(ENGLISH);
 });
 afterEach(() => {
@@ -457,7 +457,7 @@ describe('DEBT-FREE: free projection', () => {
     setEntitlement();
     const free = await renderHookInApp(() => useDebts());
     await waitFor(() => expect(free.result.current.pro).toBe(false));
-    setEntitlement({state: 'lifetime'});
+    setEntitlement({state: 'subscribed'});
     const pro = await renderHookInApp(() => useDebts());
     await waitFor(() => expect(pro.result.current.pro).toBe(true));
     expect({kept: await countKeptProData(), worth: await getNetWorth(seed.userId, today())}).toEqual(before);

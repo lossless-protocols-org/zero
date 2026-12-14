@@ -40,7 +40,7 @@ jest.mock('../../../../../src/ui/hooks/useFormatAmount', () => ({useFormatAmount
 
 beforeAll(async () => {
   jest.useFakeTimers({now: REPORTS_NOW, advanceTimers: true});
-  setEntitlement({state: 'lifetime'});
+  setEntitlement({state: 'subscribed'});
   await seedReports();
   setMockTranslations({
     'common.fieldValue': '{{field}}, {{value}}',

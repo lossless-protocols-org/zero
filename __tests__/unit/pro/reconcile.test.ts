@@ -9,7 +9,7 @@ import {reconcile, registerProducer} from '../../../src/pro/reconcile';
 import type {Entitlement} from '../../../src/pro/schema';
 import {clearErrorLog, getErrorLog} from '../../../src/platform/errorLog';
 
-const LIFETIME: Entitlement = {...NO_ENTITLEMENT, state: 'lifetime', productId: 'zero_pro_lifetime'};
+const PRO: Entitlement = {...NO_ENTITLEMENT, state: 'subscribed', productId: 'zero_pro_yearly'};
 const EXPIRED: Entitlement = {...NO_ENTITLEMENT, state: 'expired', productId: 'zero_pro', endedAtMs: 1};
 
 const removers: Array<() => void> = [];
@@ -26,7 +26,7 @@ afterEach(() => {
 });
 
 it('resolves with nothing registered', async () => {
-  await expect(reconcile(LIFETIME)).resolves.toBeUndefined();
+  await expect(reconcile(PRO)).resolves.toBeUndefined();
 });
 
 it('tells every producer the entitlement, every time, changed or not', async () => {
@@ -37,9 +37,9 @@ it('tells every producer the entitlement, every time, changed or not', async () 
   register('backup', async entitlement => {
     seen.push(`backup ${entitlement.state}`);
   });
-  await reconcile(LIFETIME);
-  await reconcile(LIFETIME);
-  expect(seen).toEqual(['recurring lifetime', 'backup lifetime', 'recurring lifetime', 'backup lifetime']);
+  await reconcile(PRO);
+  await reconcile(PRO);
+  expect(seen).toEqual(['recurring subscribed', 'backup subscribed', 'recurring subscribed', 'backup subscribed']);
 });
 
 it('keeps going when one producer fails, logs it, and tries it again on the next pass', async () => {
@@ -90,10 +90,10 @@ it('runs one pass at a time, and follows a pass with exactly one more for the la
     active -= 1;
   });
 
-  const first = reconcile(LIFETIME);
+  const first = reconcile(PRO);
   // Three changes arrive while the first pass is still running.
   const second = reconcile(EXPIRED);
-  const third = reconcile(LIFETIME);
+  const third = reconcile(PRO);
   const fourth = reconcile(NO_ENTITLEMENT);
   expect(second).toBe(first);
   expect(third).toBe(first);
@@ -101,11 +101,11 @@ it('runs one pass at a time, and follows a pass with exactly one more for the la
   release();
   await first;
 
-  expect(seen).toEqual(['lifetime', 'none']);
+  expect(seen).toEqual(['subscribed', 'none']);
   expect(mostAtOnce).toBe(1);
   // And the next call starts a pass of its own.
   await reconcile(EXPIRED);
-  expect(seen).toEqual(['lifetime', 'none', 'expired']);
+  expect(seen).toEqual(['subscribed', 'none', 'expired']);
 });
 
 it('does not drop a call that arrives just as a pass is finishing', async () => {
@@ -123,12 +123,12 @@ it('does not drop a call that arrives just as a pass is finishing', async () => 
       );
     }
   });
-  await reconcile(LIFETIME);
+  await reconcile(PRO);
   await late;
-  expect(seen).toEqual(['lifetime', 'expired']);
+  expect(seen).toEqual(['subscribed', 'expired']);
   // Nothing stale is left behind to run after a later call.
   await reconcile(NO_ENTITLEMENT);
-  expect(seen).toEqual(['lifetime', 'expired', 'none']);
+  expect(seen).toEqual(['subscribed', 'expired', 'none']);
 });
 
 it('replaces a producer registered again under the same key, and removes only its own', async () => {
@@ -139,14 +139,14 @@ it('replaces a producer registered again under the same key, and removes only it
   const removeOld = registerProducer({key: 'backup', sync: saying('old')});
   const removeNew = registerProducer({key: 'backup', sync: saying('new')});
   removers.push(removeNew);
-  await reconcile(LIFETIME);
+  await reconcile(PRO);
   expect(seen).toEqual(['new']);
 
   removeOld(); // the old one is already gone; the new one must stay
-  await reconcile(LIFETIME);
+  await reconcile(PRO);
   expect(seen).toEqual(['new', 'new']);
 
   removeNew();
-  await reconcile(LIFETIME);
+  await reconcile(PRO);
   expect(seen).toEqual(['new', 'new']);
 });

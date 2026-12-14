@@ -39,7 +39,7 @@
       android:fullBackupContent="@xml/backup_rules"
       tools:targetApi="s"
       android:theme="@style/AppTheme"
-      android:supportsRtl="true">
+      android:supportsRtl="false">
       <activity
         android:name=".MainActivity"
         android:label="@string/app_name"
@@ -79,12 +79,15 @@
         android:configChanges="keyboard|keyboardHidden|orientation|screenLayout|screenSize|smallestScreenSize|uiMode|fontScale|density"
         android:windowSoftInputMode="adjustResize|stateAlwaysVisible" />
 
-      <!-- Reminders (3.0, P9): an alarm posts one; a restart or an update arms them again. -->
+      <!-- Reminders (3.0, P9): an alarm posts one; a restart, an update, or a change of time zone
+           or clock arms them again at their local time (launch item E-06). -->
       <receiver android:name=".reminders.ReminderReceiver" android:exported="false" />
       <receiver android:name=".reminders.RearmReceiver" android:exported="false">
         <intent-filter>
           <action android:name="android.intent.action.BOOT_COMPLETED" />
           <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+          <action android:name="android.intent.action.TIMEZONE_CHANGED" />
+          <action android:name="android.intent.action.TIME_SET" />
         </intent-filter>
       </receiver>
 

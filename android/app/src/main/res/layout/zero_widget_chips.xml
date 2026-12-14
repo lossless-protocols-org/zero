@@ -2,6 +2,7 @@
 <!-- Shared category chips (medium-quick, large): one tap to the quick-add sheet
      with that category chosen. Gone until WidgetRenderer fills them. -->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layoutDirection="ltr"
     android:id="@+id/quick_row"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"

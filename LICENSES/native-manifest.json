@@ -1,0 +1,1266 @@
+{
+  "about": "Native libraries in the app, read by scripts/notices.mjs (see its header). Each entry is covered by an npm package notice (npm), has its own licence text (text), is listed under the one Apache-2.0 text (licence Apache-2.0), or names the terms it is published under (terms). basis says where the licence was read.",
+  "android": {
+    "androidx.activity:activity": {
+      "version": "1.8.1",
+      "name": "AndroidX",
+      "licence": "Apache-2.0",
+      "basis": "AndroidX is Apache-2.0: META-INF/.../LICENSE.txt (Apache 2.0) in 12 AndroidX AARs of this build (e.g. androidx.core:core 1.18.0), and Google lists the AndroidX libraries under Apache 2.0 in billing-9.1.0.aar third_party_licenses. The activity 1.6.0 POM in ~/.gradle says \"The Apache Software License, Version 2.0\" (no POM of 1.8.1 is cached)."
+    },
+    "androidx.activity:activity-ktx": {
+      "version": "1.8.1",
+      "name": "AndroidX",
+      "licence": "Apache-2.0",
+      "basis": "AndroidX is Apache-2.0: META-INF/.../LICENSE.txt (Apache 2.0) in 12 AndroidX AARs of this build (e.g. androidx.core:core 1.18.0), and Google lists the AndroidX libraries under Apache 2.0 in billing-9.1.0.aar third_party_licenses."
+    },
+    "androidx.annotation:annotation": {
+      "version": "1.9.1",
+      "name": "AndroidX",
+      "licence": "Apache-2.0",
+      "basis": "AndroidX is Apache-2.0: META-INF/.../LICENSE.txt (Apache 2.0) in 12 AndroidX AARs of this build (e.g. androidx.core:core 1.18.0), and Google lists the AndroidX libraries under Apache 2.0 in billing-9.1.0.aar third_party_licenses. The annotation 1.2.0 POM in ~/.gradle says \"The Apache Software License, Version 2.0\" (no POM of 1.9.1 is cached)."
+    },
+    "androidx.annotation:annotation-experimental": {
+      "version": "1.4.1",
+      "name": "AndroidX",
+      "licence": "Apache-2.0",
+      "basis": "AndroidX is Apache-2.0: META-INF/.../LICENSE.txt (Apache 2.0) in 12 AndroidX AARs of this build (e.g. androidx.core:core 1.18.0), and Google lists the AndroidX libraries under Apache 2.0 in billing-9.1.0.aar third_party_licenses. The annotation-experimental 1.0.0 POM in ~/.gradle says \"The Apache Software License, Version 2.0\" (no POM of 1.4.1 is cached)."
+    },
+    "androidx.annotation:annotation-jvm": {
+      "version": "1.9.1",
+      "name": "AndroidX",
+      "licence": "Apache-2.0",
+      "basis": "AndroidX is Apache-2.0: META-INF/.../LICENSE.txt (Apache 2.0) in 12 AndroidX AARs of this build (e.g. androidx.core:core 1.18.0), and Google lists the AndroidX libraries under Apache 2.0 in billing-9.1.0.aar third_party_licenses. The annotation-jvm 1.6.0 POM in ~/.gradle says \"The Apache Software License, Version 2.0\" (no POM of 1.9.1 is cached)."
+    },
+    "androidx.appcompat:appcompat": {
+      "version": "1.7.1",
+      "name": "AndroidX",
+      "licence": "Apache-2.0",
+      "basis": "AndroidX is Apache-2.0: META-INF/.../LICENSE.txt (Apache 2.0) in 12 AndroidX AARs of this build (e.g. androidx.core:core 1.18.0), and Google lists the AndroidX libraries under Apache 2.0 in billing-9.1.0.aar third_party_licenses. The appcompat 1.6.1 POM in ~/.gradle says \"The Apache Software License, Version 2.0\" (no POM of 1.7.1 is cached)."
+    },
+    "androidx.appcompat:appcompat-resources": {
+      "version": "1.7.1",
+      "name": "AndroidX",
+      "licence": "Apache-2.0",
+      "basis": "AndroidX is Apache-2.0: META-INF/.../LICENSE.txt (Apache 2.0) in 12 AndroidX AARs of this build (e.g. androidx.core:core 1.18.0), and Google lists the AndroidX libraries under Apache 2.0 in billing-9.1.0.aar third_party_licenses. The appcompat-resources 1.6.1 POM in ~/.gradle says \"The Apache Software License, Version 2.0\" (no POM of 1.7.1 is cached)."
+    },
+    "androidx.arch.core:core-common": {
+      "version": "2.2.0",
+      "name": "AndroidX",
+      "licence": "Apache-2.0",
+      "basis": "AndroidX is Apache-2.0: META-INF/.../LICENSE.txt (Apache 2.0) in 12 AndroidX AARs of this build (e.g. androidx.core:core 1.18.0), and Google lists the AndroidX libraries under Apache 2.0 in billing-9.1.0.aar third_party_licenses. The core-common 2.2.0 POM in ~/.gradle says \"The Apache Software License, Version 2.0\"."
+    },
+    "androidx.arch.core:core-runtime": {
+      "version": "2.2.0",
+      "name": "AndroidX",
+      "licence": "Apache-2.0",
+      "basis": "AndroidX is Apache-2.0: META-INF/.../LICENSE.txt (Apache 2.0) in 12 AndroidX AARs of this build (e.g. androidx.core:core 1.18.0), and Google lists the AndroidX libraries under Apache 2.0 in billing-9.1.0.aar third_party_licenses. The core-runtime 2.2.0 POM in ~/.gradle says \"The Apache Software License, Version 2.0\"."
+    },
+    "androidx.autofill:autofill": {
+      "version": "1.3.0",
+      "name": "AndroidX",
+      "licence": "Apache-2.0",
+      "basis": "AndroidX is Apache-2.0: META-INF/.../LICENSE.txt (Apache 2.0) in 12 AndroidX AARs of this build (e.g. androidx.core:core 1.18.0), and Google lists the AndroidX libraries under Apache 2.0 in billing-9.1.0.aar third_party_licenses."
+    },
+    "androidx.cardview:cardview": {
+      "version": "1.0.0",
+      "name": "AndroidX",
+      "licence": "Apache-2.0",
+      "basis": "AndroidX is Apache-2.0: META-INF/.../LICENSE.txt (Apache 2.0) in 12 AndroidX AARs of this build (e.g. androidx.core:core 1.18.0), and Google lists the AndroidX libraries under Apache 2.0 in billing-9.1.0.aar third_party_licenses. The cardview 1.0.0 POM in ~/.gradle says \"The Apache Software License, Version 2.0\"."
+    },
+    "androidx.collection:collection": {
+      "version": "1.4.4",
+      "name": "AndroidX",
+      "licence": "Apache-2.0",
+      "basis": "AndroidX is Apache-2.0: META-INF/.../LICENSE.txt (Apache 2.0) in 12 AndroidX AARs of this build (e.g. androidx.core:core 1.18.0), and Google lists the AndroidX libraries under Apache 2.0 in billing-9.1.0.aar third_party_licenses. The collection 1.0.0 POM in ~/.gradle says \"The Apache Software License, Version 2.0\" (no POM of 1.4.4 is cached)."
+    },
+    "androidx.collection:collection-jvm": {
+      "version": "1.4.4",
+      "name": "AndroidX",
+      "licence": "Apache-2.0",
+      "basis": "AndroidX is Apache-2.0: META-INF/.../LICENSE.txt (Apache 2.0) in 12 AndroidX AARs of this build (e.g. androidx.core:core 1.18.0), and Google lists the AndroidX libraries under Apache 2.0 in billing-9.1.0.aar third_party_licenses."
+    },
+    "androidx.collection:collection-ktx": {
+      "version": "1.4.4",
+      "name": "AndroidX",
+      "licence": "Apache-2.0",
+      "basis": "AndroidX is Apache-2.0: META-INF/.../LICENSE.txt (Apache 2.0) in 12 AndroidX AARs of this build (e.g. androidx.core:core 1.18.0), and Google lists the AndroidX libraries under Apache 2.0 in billing-9.1.0.aar third_party_licenses."
+    },
+    "androidx.concurrent:concurrent-futures": {
+      "version": "1.1.0",
+      "name": "AndroidX",
+      "licence": "Apache-2.0",
+      "basis": "AndroidX is Apache-2.0: META-INF/.../LICENSE.txt (Apache 2.0) in 12 AndroidX AARs of this build (e.g. androidx.core:core 1.18.0), and Google lists the AndroidX libraries under Apache 2.0 in billing-9.1.0.aar third_party_licenses. The concurrent-futures 1.1.0 POM in ~/.gradle says \"The Apache Software License, Version 2.0\"."
+    },
+    "androidx.constraintlayout:constraintlayout": {
+      "version": "2.1.0",
+      "name": "AndroidX",
+      "licence": "Apache-2.0",
+      "basis": "AndroidX is Apache-2.0: META-INF/.../LICENSE.txt (Apache 2.0) in 12 AndroidX AARs of this build (e.g. androidx.core:core 1.18.0), and Google lists the AndroidX libraries under Apache 2.0 in billing-9.1.0.aar third_party_licenses. The constraintlayout 2.0.1 POM in ~/.gradle says \"The Apache Software License, Version 2.0\" (no POM of 2.1.0 is cached)."
+    },
+    "androidx.constraintlayout:constraintlayout-core": {
+      "version": "1.0.0",
+      "name": "AndroidX",
+      "licence": "Apache-2.0",
+      "basis": "AndroidX is Apache-2.0: META-INF/.../LICENSE.txt (Apache 2.0) in 12 AndroidX AARs of this build (e.g. androidx.core:core 1.18.0), and Google lists the AndroidX libraries under Apache 2.0 in billing-9.1.0.aar third_party_licenses."
+    },
+    "androidx.coordinatorlayout:coordinatorlayout": {
+      "version": "1.2.0",
+      "name": "AndroidX",
+      "licence": "Apache-2.0",
+      "basis": "AndroidX is Apache-2.0: META-INF/.../LICENSE.txt (Apache 2.0) in 12 AndroidX AARs of this build (e.g. androidx.core:core 1.18.0), and Google lists the AndroidX libraries under Apache 2.0 in billing-9.1.0.aar third_party_licenses. The coordinatorlayout 1.1.0 POM in ~/.gradle says \"The Apache Software License, Version 2.0\" (no POM of 1.2.0 is cached)."
+    },
+    "androidx.core:core": {
+      "version": "1.18.0",
+      "name": "AndroidX",
+      "licence": "Apache-2.0",
+      "basis": "AndroidX is Apache-2.0: META-INF/.../LICENSE.txt (Apache 2.0) in 12 AndroidX AARs of this build (e.g. androidx.core:core 1.18.0), and Google lists the AndroidX libraries under Apache 2.0 in billing-9.1.0.aar third_party_licenses. The core 1.10.1 POM in ~/.gradle says \"The Apache Software License, Version 2.0\" (no POM of 1.18.0 is cached)."
+    },
+    "androidx.core:core-ktx": {
+      "version": "1.18.0",
+      "name": "AndroidX",
+      "licence": "Apache-2.0",
+      "basis": "AndroidX is Apache-2.0: META-INF/.../LICENSE.txt (Apache 2.0) in 12 AndroidX AARs of this build (e.g. androidx.core:core 1.18.0), and Google lists the AndroidX libraries under Apache 2.0 in billing-9.1.0.aar third_party_licenses. The core-ktx 1.10.1 POM in ~/.gradle says \"The Apache Software License, Version 2.0\" (no POM of 1.18.0 is cached)."
+    },
+    "androidx.core:core-viewtree": {
+      "version": "1.0.0",
+      "name": "AndroidX",
+      "licence": "Apache-2.0",
+      "basis": "AndroidX is Apache-2.0: META-INF/.../LICENSE.txt (Apache 2.0) in 12 AndroidX AARs of this build (e.g. androidx.core:core 1.18.0), and Google lists the AndroidX libraries under Apache 2.0 in billing-9.1.0.aar third_party_licenses."
+    },
+    "androidx.cursoradapter:cursoradapter": {
+      "version": "1.0.0",
+      "name": "AndroidX",
+      "licence": "Apache-2.0",
+      "basis": "AndroidX is Apache-2.0: META-INF/.../LICENSE.txt (Apache 2.0) in 12 AndroidX AARs of this build (e.g. androidx.core:core 1.18.0), and Google lists the AndroidX libraries under Apache 2.0 in billing-9.1.0.aar third_party_licenses. The cursoradapter 1.0.0 POM in ~/.gradle says \"The Apache Software License, Version 2.0\"."
+    },
+    "androidx.customview:customview": {
+      "version": "1.1.0",
+      "name": "AndroidX",
+      "licence": "Apache-2.0",
+      "basis": "AndroidX is Apache-2.0: META-INF/.../LICENSE.txt (Apache 2.0) in 12 AndroidX AARs of this build (e.g. androidx.core:core 1.18.0), and Google lists the AndroidX libraries under Apache 2.0 in billing-9.1.0.aar third_party_licenses. The customview 1.1.0 POM in ~/.gradle says \"The Apache Software License, Version 2.0\"."
+    },
+    "androidx.drawerlayout:drawerlayout": {
+      "version": "1.1.1",
+      "name": "AndroidX",
+      "licence": "Apache-2.0",
+      "basis": "AndroidX is Apache-2.0: META-INF/.../LICENSE.txt (Apache 2.0) in 12 AndroidX AARs of this build (e.g. androidx.core:core 1.18.0), and Google lists the AndroidX libraries under Apache 2.0 in billing-9.1.0.aar third_party_licenses. The drawerlayout 1.1.1 POM in ~/.gradle says \"The Apache Software License, Version 2.0\"."
+    },
+    "androidx.dynamicanimation:dynamicanimation": {
+      "version": "1.1.0",
+      "name": "AndroidX",
+      "licence": "Apache-2.0",
+      "basis": "AndroidX is Apache-2.0: META-INF/.../LICENSE.txt (Apache 2.0) in 12 AndroidX AARs of this build (e.g. androidx.core:core 1.18.0), and Google lists the AndroidX libraries under Apache 2.0 in billing-9.1.0.aar third_party_licenses. The dynamicanimation 1.0.0 POM in ~/.gradle says \"The Apache Software License, Version 2.0\" (no POM of 1.1.0 is cached)."
+    },
+    "androidx.emoji2:emoji2": {
+      "version": "1.3.0",
+      "name": "AndroidX",
+      "licence": "Apache-2.0",
+      "basis": "AndroidX is Apache-2.0: META-INF/.../LICENSE.txt (Apache 2.0) in 12 AndroidX AARs of this build (e.g. androidx.core:core 1.18.0), and Google lists the AndroidX libraries under Apache 2.0 in billing-9.1.0.aar third_party_licenses. The emoji2 1.2.0 POM in ~/.gradle says \"The Apache Software License, Version 2.0\" (no POM of 1.3.0 is cached)."
+    },
+    "androidx.emoji2:emoji2-views-helper": {
+      "version": "1.3.0",
+      "name": "AndroidX",
+      "licence": "Apache-2.0",
+      "basis": "AndroidX is Apache-2.0: META-INF/.../LICENSE.txt (Apache 2.0) in 12 AndroidX AARs of this build (e.g. androidx.core:core 1.18.0), and Google lists the AndroidX libraries under Apache 2.0 in billing-9.1.0.aar third_party_licenses. The emoji2-views-helper 1.2.0 POM in ~/.gradle says \"The Apache Software License, Version 2.0\" (no POM of 1.3.0 is cached)."
+    },
+    "androidx.fragment:fragment": {
+      "version": "1.8.9",
+      "name": "AndroidX",
+      "licence": "Apache-2.0",
+      "basis": "AndroidX is Apache-2.0: META-INF/.../LICENSE.txt (Apache 2.0) in 12 AndroidX AARs of this build (e.g. androidx.core:core 1.18.0), and Google lists the AndroidX libraries under Apache 2.0 in billing-9.1.0.aar third_party_licenses. The fragment 1.3.6 POM in ~/.gradle says \"The Apache Software License, Version 2.0\" (no POM of 1.8.9 is cached)."
+    },
+    "androidx.fragment:fragment-ktx": {
+      "version": "1.8.9",
+      "name": "AndroidX",
+      "licence": "Apache-2.0",
+      "basis": "AndroidX is Apache-2.0: META-INF/.../LICENSE.txt (Apache 2.0) in 12 AndroidX AARs of this build (e.g. androidx.core:core 1.18.0), and Google lists the AndroidX libraries under Apache 2.0 in billing-9.1.0.aar third_party_licenses."
+    },
+    "androidx.graphics:graphics-shapes": {
+      "version": "1.0.1",
+      "name": "AndroidX",
+      "licence": "Apache-2.0",
+      "basis": "AndroidX is Apache-2.0: META-INF/.../LICENSE.txt (Apache 2.0) in 12 AndroidX AARs of this build (e.g. androidx.core:core 1.18.0), and Google lists the AndroidX libraries under Apache 2.0 in billing-9.1.0.aar third_party_licenses."
+    },
+    "androidx.graphics:graphics-shapes-android": {
+      "version": "1.0.1",
+      "name": "AndroidX",
+      "licence": "Apache-2.0",
+      "basis": "AndroidX is Apache-2.0: META-INF/.../LICENSE.txt (Apache 2.0) in 12 AndroidX AARs of this build (e.g. androidx.core:core 1.18.0), and Google lists the AndroidX libraries under Apache 2.0 in billing-9.1.0.aar third_party_licenses."
+    },
+    "androidx.interpolator:interpolator": {
+      "version": "1.0.0",
+      "name": "AndroidX",
+      "licence": "Apache-2.0",
+      "basis": "AndroidX is Apache-2.0: META-INF/.../LICENSE.txt (Apache 2.0) in 12 AndroidX AARs of this build (e.g. androidx.core:core 1.18.0), and Google lists the AndroidX libraries under Apache 2.0 in billing-9.1.0.aar third_party_licenses. The interpolator 1.0.0 POM in ~/.gradle says \"The Apache Software License, Version 2.0\"."
+    },
+    "androidx.lifecycle:lifecycle-common": {
+      "version": "2.6.2",
+      "name": "AndroidX",
+      "licence": "Apache-2.0",
+      "basis": "AndroidX is Apache-2.0: META-INF/.../LICENSE.txt (Apache 2.0) in 12 AndroidX AARs of this build (e.g. androidx.core:core 1.18.0), and Google lists the AndroidX libraries under Apache 2.0 in billing-9.1.0.aar third_party_licenses. The lifecycle-common 2.3.1 POM in ~/.gradle says \"The Apache Software License, Version 2.0\" (no POM of 2.6.2 is cached)."
+    },
+    "androidx.lifecycle:lifecycle-livedata": {
+      "version": "2.6.2",
+      "name": "AndroidX",
+      "licence": "Apache-2.0",
+      "basis": "AndroidX is Apache-2.0: META-INF/.../LICENSE.txt (Apache 2.0) in 12 AndroidX AARs of this build (e.g. androidx.core:core 1.18.0), and Google lists the AndroidX libraries under Apache 2.0 in billing-9.1.0.aar third_party_licenses. The lifecycle-livedata 2.0.0 POM in ~/.gradle says \"The Apache Software License, Version 2.0\" (no POM of 2.6.2 is cached)."
+    },
+    "androidx.lifecycle:lifecycle-livedata-core": {
+      "version": "2.6.2",
+      "name": "AndroidX",
+      "licence": "Apache-2.0",
+      "basis": "AndroidX is Apache-2.0: META-INF/.../LICENSE.txt (Apache 2.0) in 12 AndroidX AARs of this build (e.g. androidx.core:core 1.18.0), and Google lists the AndroidX libraries under Apache 2.0 in billing-9.1.0.aar third_party_licenses. The lifecycle-livedata-core 2.3.1 POM in ~/.gradle says \"The Apache Software License, Version 2.0\" (no POM of 2.6.2 is cached)."
+    },
+    "androidx.lifecycle:lifecycle-livedata-core-ktx": {
+      "version": "2.6.2",
+      "name": "AndroidX",
+      "licence": "Apache-2.0",
+      "basis": "AndroidX is Apache-2.0: META-INF/.../LICENSE.txt (Apache 2.0) in 12 AndroidX AARs of this build (e.g. androidx.core:core 1.18.0), and Google lists the AndroidX libraries under Apache 2.0 in billing-9.1.0.aar third_party_licenses."
+    },
+    "androidx.lifecycle:lifecycle-process": {
+      "version": "2.6.2",
+      "name": "AndroidX",
+      "licence": "Apache-2.0",
+      "basis": "AndroidX is Apache-2.0: META-INF/.../LICENSE.txt (Apache 2.0) in 12 AndroidX AARs of this build (e.g. androidx.core:core 1.18.0), and Google lists the AndroidX libraries under Apache 2.0 in billing-9.1.0.aar third_party_licenses. The lifecycle-process 2.4.1 POM in ~/.gradle says \"The Apache Software License, Version 2.0\" (no POM of 2.6.2 is cached)."
+    },
+    "androidx.lifecycle:lifecycle-runtime": {
+      "version": "2.6.2",
+      "name": "AndroidX",
+      "licence": "Apache-2.0",
+      "basis": "AndroidX is Apache-2.0: META-INF/.../LICENSE.txt (Apache 2.0) in 12 AndroidX AARs of this build (e.g. androidx.core:core 1.18.0), and Google lists the AndroidX libraries under Apache 2.0 in billing-9.1.0.aar third_party_licenses. The lifecycle-runtime 2.0.0 POM in ~/.gradle says \"The Apache Software License, Version 2.0\" (no POM of 2.6.2 is cached)."
+    },
+    "androidx.lifecycle:lifecycle-runtime-ktx": {
+      "version": "2.6.2",
+      "name": "AndroidX",
+      "licence": "Apache-2.0",
+      "basis": "AndroidX is Apache-2.0: META-INF/.../LICENSE.txt (Apache 2.0) in 12 AndroidX AARs of this build (e.g. androidx.core:core 1.18.0), and Google lists the AndroidX libraries under Apache 2.0 in billing-9.1.0.aar third_party_licenses."
+    },
+    "androidx.lifecycle:lifecycle-viewmodel": {
+      "version": "2.6.2",
+      "name": "AndroidX",
+      "licence": "Apache-2.0",
+      "basis": "AndroidX is Apache-2.0: META-INF/.../LICENSE.txt (Apache 2.0) in 12 AndroidX AARs of this build (e.g. androidx.core:core 1.18.0), and Google lists the AndroidX libraries under Apache 2.0 in billing-9.1.0.aar third_party_licenses. The lifecycle-viewmodel 2.3.1 POM in ~/.gradle says \"The Apache Software License, Version 2.0\" (no POM of 2.6.2 is cached)."
+    },
+    "androidx.lifecycle:lifecycle-viewmodel-ktx": {
+      "version": "2.6.2",
+      "name": "AndroidX",
+      "licence": "Apache-2.0",
+      "basis": "AndroidX is Apache-2.0: META-INF/.../LICENSE.txt (Apache 2.0) in 12 AndroidX AARs of this build (e.g. androidx.core:core 1.18.0), and Google lists the AndroidX libraries under Apache 2.0 in billing-9.1.0.aar third_party_licenses."
+    },
+    "androidx.lifecycle:lifecycle-viewmodel-savedstate": {
+      "version": "2.6.2",
+      "name": "AndroidX",
+      "licence": "Apache-2.0",
+      "basis": "AndroidX is Apache-2.0: META-INF/.../LICENSE.txt (Apache 2.0) in 12 AndroidX AARs of this build (e.g. androidx.core:core 1.18.0), and Google lists the AndroidX libraries under Apache 2.0 in billing-9.1.0.aar third_party_licenses. The lifecycle-viewmodel-savedstate 2.3.1 POM in ~/.gradle says \"The Apache Software License, Version 2.0\" (no POM of 2.6.2 is cached)."
+    },
+    "androidx.loader:loader": {
+      "version": "1.0.0",
+      "name": "AndroidX",
+      "licence": "Apache-2.0",
+      "basis": "AndroidX is Apache-2.0: META-INF/.../LICENSE.txt (Apache 2.0) in 12 AndroidX AARs of this build (e.g. androidx.core:core 1.18.0), and Google lists the AndroidX libraries under Apache 2.0 in billing-9.1.0.aar third_party_licenses. The loader 1.0.0 POM in ~/.gradle says \"The Apache Software License, Version 2.0\"."
+    },
+    "androidx.profileinstaller:profileinstaller": {
+      "version": "1.3.1",
+      "name": "AndroidX",
+      "licence": "Apache-2.0",
+      "basis": "AndroidX is Apache-2.0: META-INF/.../LICENSE.txt (Apache 2.0) in 12 AndroidX AARs of this build (e.g. androidx.core:core 1.18.0), and Google lists the AndroidX libraries under Apache 2.0 in billing-9.1.0.aar third_party_licenses. The profileinstaller 1.3.0 POM in ~/.gradle says \"The Apache Software License, Version 2.0\" (no POM of 1.3.1 is cached)."
+    },
+    "androidx.recyclerview:recyclerview": {
+      "version": "1.2.1",
+      "name": "AndroidX",
+      "licence": "Apache-2.0",
+      "basis": "AndroidX is Apache-2.0: META-INF/.../LICENSE.txt (Apache 2.0) in 12 AndroidX AARs of this build (e.g. androidx.core:core 1.18.0), and Google lists the AndroidX libraries under Apache 2.0 in billing-9.1.0.aar third_party_licenses. The recyclerview 1.0.0 POM in ~/.gradle says \"The Apache Software License, Version 2.0\" (no POM of 1.2.1 is cached)."
+    },
+    "androidx.resourceinspection:resourceinspection-annotation": {
+      "version": "1.0.1",
+      "name": "AndroidX",
+      "licence": "Apache-2.0",
+      "basis": "AndroidX is Apache-2.0: META-INF/.../LICENSE.txt (Apache 2.0) in 12 AndroidX AARs of this build (e.g. androidx.core:core 1.18.0), and Google lists the AndroidX libraries under Apache 2.0 in billing-9.1.0.aar third_party_licenses. The resourceinspection-annotation 1.0.1 POM in ~/.gradle says \"The Apache Software License, Version 2.0\"."
+    },
+    "androidx.savedstate:savedstate": {
+      "version": "1.2.1",
+      "name": "AndroidX",
+      "licence": "Apache-2.0",
+      "basis": "AndroidX is Apache-2.0: META-INF/.../LICENSE.txt (Apache 2.0) in 12 AndroidX AARs of this build (e.g. androidx.core:core 1.18.0), and Google lists the AndroidX libraries under Apache 2.0 in billing-9.1.0.aar third_party_licenses. The savedstate 1.2.1 POM in ~/.gradle says \"The Apache Software License, Version 2.0\"."
+    },
+    "androidx.savedstate:savedstate-ktx": {
+      "version": "1.2.1",
+      "name": "AndroidX",
+      "licence": "Apache-2.0",
+      "basis": "AndroidX is Apache-2.0: META-INF/.../LICENSE.txt (Apache 2.0) in 12 AndroidX AARs of this build (e.g. androidx.core:core 1.18.0), and Google lists the AndroidX libraries under Apache 2.0 in billing-9.1.0.aar third_party_licenses."
+    },
+    "androidx.startup:startup-runtime": {
+      "version": "1.1.1",
+      "name": "AndroidX",
+      "licence": "Apache-2.0",
+      "basis": "AndroidX is Apache-2.0: META-INF/.../LICENSE.txt (Apache 2.0) in 12 AndroidX AARs of this build (e.g. androidx.core:core 1.18.0), and Google lists the AndroidX libraries under Apache 2.0 in billing-9.1.0.aar third_party_licenses. The startup-runtime 1.1.1 POM in ~/.gradle says \"The Apache Software License, Version 2.0\"."
+    },
+    "androidx.swiperefreshlayout:swiperefreshlayout": {
+      "version": "1.1.0",
+      "name": "AndroidX",
+      "licence": "Apache-2.0",
+      "basis": "AndroidX is Apache-2.0: META-INF/.../LICENSE.txt (Apache 2.0) in 12 AndroidX AARs of this build (e.g. androidx.core:core 1.18.0), and Google lists the AndroidX libraries under Apache 2.0 in billing-9.1.0.aar third_party_licenses."
+    },
+    "androidx.tracing:tracing": {
+      "version": "1.2.0",
+      "name": "AndroidX",
+      "licence": "Apache-2.0",
+      "basis": "AndroidX is Apache-2.0: META-INF/.../LICENSE.txt (Apache 2.0) in 12 AndroidX AARs of this build (e.g. androidx.core:core 1.18.0), and Google lists the AndroidX libraries under Apache 2.0 in billing-9.1.0.aar third_party_licenses. The tracing 1.0.0 POM in ~/.gradle says \"The Apache Software License, Version 2.0\" (no POM of 1.2.0 is cached)."
+    },
+    "androidx.transition:transition": {
+      "version": "1.7.0",
+      "name": "AndroidX",
+      "licence": "Apache-2.0",
+      "basis": "AndroidX is Apache-2.0: META-INF/.../LICENSE.txt (Apache 2.0) in 12 AndroidX AARs of this build (e.g. androidx.core:core 1.18.0), and Google lists the AndroidX libraries under Apache 2.0 in billing-9.1.0.aar third_party_licenses. The transition 1.2.0 POM in ~/.gradle says \"The Apache Software License, Version 2.0\" (no POM of 1.7.0 is cached)."
+    },
+    "androidx.transition:transition-ktx": {
+      "version": "1.7.0",
+      "name": "AndroidX",
+      "licence": "Apache-2.0",
+      "basis": "AndroidX is Apache-2.0: META-INF/.../LICENSE.txt (Apache 2.0) in 12 AndroidX AARs of this build (e.g. androidx.core:core 1.18.0), and Google lists the AndroidX libraries under Apache 2.0 in billing-9.1.0.aar third_party_licenses."
+    },
+    "androidx.vectordrawable:vectordrawable": {
+      "version": "1.1.0",
+      "name": "AndroidX",
+      "licence": "Apache-2.0",
+      "basis": "AndroidX is Apache-2.0: META-INF/.../LICENSE.txt (Apache 2.0) in 12 AndroidX AARs of this build (e.g. androidx.core:core 1.18.0), and Google lists the AndroidX libraries under Apache 2.0 in billing-9.1.0.aar third_party_licenses. The vectordrawable 1.1.0 POM in ~/.gradle says \"The Apache Software License, Version 2.0\"."
+    },
+    "androidx.vectordrawable:vectordrawable-animated": {
+      "version": "1.1.0",
+      "name": "AndroidX",
+      "licence": "Apache-2.0",
+      "basis": "AndroidX is Apache-2.0: META-INF/.../LICENSE.txt (Apache 2.0) in 12 AndroidX AARs of this build (e.g. androidx.core:core 1.18.0), and Google lists the AndroidX libraries under Apache 2.0 in billing-9.1.0.aar third_party_licenses. The vectordrawable-animated 1.1.0 POM in ~/.gradle says \"The Apache Software License, Version 2.0\"."
+    },
+    "androidx.versionedparcelable:versionedparcelable": {
+      "version": "1.1.1",
+      "name": "AndroidX",
+      "licence": "Apache-2.0",
+      "basis": "AndroidX is Apache-2.0: META-INF/.../LICENSE.txt (Apache 2.0) in 12 AndroidX AARs of this build (e.g. androidx.core:core 1.18.0), and Google lists the AndroidX libraries under Apache 2.0 in billing-9.1.0.aar third_party_licenses. The versionedparcelable 1.1.1 POM in ~/.gradle says \"The Apache Software License, Version 2.0\"."
+    },
+    "androidx.viewpager2:viewpager2": {
+      "version": "1.0.0",
+      "name": "AndroidX",
+      "licence": "Apache-2.0",
+      "basis": "AndroidX is Apache-2.0: META-INF/.../LICENSE.txt (Apache 2.0) in 12 AndroidX AARs of this build (e.g. androidx.core:core 1.18.0), and Google lists the AndroidX libraries under Apache 2.0 in billing-9.1.0.aar third_party_licenses. The viewpager2 1.0.0 POM in ~/.gradle says \"The Apache Software License, Version 2.0\"."
+    },
+    "androidx.viewpager:viewpager": {
+      "version": "1.0.0",
+      "name": "AndroidX",
+      "licence": "Apache-2.0",
+      "basis": "AndroidX is Apache-2.0: META-INF/.../LICENSE.txt (Apache 2.0) in 12 AndroidX AARs of this build (e.g. androidx.core:core 1.18.0), and Google lists the AndroidX libraries under Apache 2.0 in billing-9.1.0.aar third_party_licenses. The viewpager 1.0.0 POM in ~/.gradle says \"The Apache Software License, Version 2.0\"."
+    },
+    "androidx.window:window": {
+      "version": "1.5.1",
+      "name": "AndroidX",
+      "licence": "Apache-2.0",
+      "basis": "AndroidX is Apache-2.0: META-INF/.../LICENSE.txt (Apache 2.0) in 12 AndroidX AARs of this build (e.g. androidx.core:core 1.18.0), and Google lists the AndroidX libraries under Apache 2.0 in billing-9.1.0.aar third_party_licenses."
+    },
+    "androidx.window:window-core": {
+      "version": "1.5.1",
+      "name": "AndroidX",
+      "licence": "Apache-2.0",
+      "basis": "AndroidX is Apache-2.0: META-INF/.../LICENSE.txt (Apache 2.0) in 12 AndroidX AARs of this build (e.g. androidx.core:core 1.18.0), and Google lists the AndroidX libraries under Apache 2.0 in billing-9.1.0.aar third_party_licenses."
+    },
+    "androidx.window:window-core-android": {
+      "version": "1.5.1",
+      "name": "AndroidX",
+      "licence": "Apache-2.0",
+      "basis": "AndroidX is Apache-2.0: META-INF/.../LICENSE.txt (Apache 2.0) in 12 AndroidX AARs of this build (e.g. androidx.core:core 1.18.0), and Google lists the AndroidX libraries under Apache 2.0 in billing-9.1.0.aar third_party_licenses."
+    },
+    "com.android.billingclient:billing": {
+      "version": "9.1.0",
+      "name": "Google Play Billing Library",
+      "licence": "Android Software Development Kit License",
+      "terms": "https://developer.android.com/studio/terms",
+      "basis": "Google's Play libraries are published under the Android Software Development Kit License; the AAR carries Google's third_party_licenses for the open-source parts inside it.",
+      "googleNotices": "Android SDK Platforms, AndroidX activity library, AndroidX annotation experimental library, AndroidX annotation library, AndroidX architecture core common library, AndroidX architecture core runtime library, AndroidX asynclayoutinflater library, AndroidX collection library, AndroidX compose runtime annotation library, AndroidX concurrent futures library, AndroidX coordinatorlayout library, AndroidX core ktx library, AndroidX core library, AndroidX core viewtree library, AndroidX cursoradapter library, AndroidX customview library, AndroidX documentfile library, AndroidX drawerlayout library, AndroidX fragment library, AndroidX interpolator library, AndroidX legacy coreui library, AndroidX legacy coreutils library, AndroidX legacy v4 library, AndroidX lifecycle common library, AndroidX lifecycle livedatacore library, AndroidX lifecycle runtime library, AndroidX lifecycle viewmodel library, AndroidX lifecycle viewmodel savedstate library, AndroidX loader library, AndroidX localbroadcastmanager library, AndroidX media base library, AndroidX navigationevent library, AndroidX print library, AndroidX savedstate library, AndroidX swiperefreshlayout library, AndroidX tracing library, AndroidX versionedparcelable library, AndroidX viewpager library, Animal Sniffer, Checker Framework Annotations, Dagger, Error Prone, Firebase, Google Auto, Guava JDK5, Guava JDK7, HighwayHash, J2ObjC, JSR 250, JSR 305, JSR 330, JSpecify, Jakarta Inject, JsInterop Annotations, Kotlin, Kotlin coroutines, Protocol Buffers, Protocol Buffers for Java, SafeParcelable library, apksig, gsfclient, java_annotations, kotlin, kotlinx_atomicfu, kotlinx_serialization",
+      "playOnly": true
+    },
+    "com.facebook.fbjni:fbjni": {
+      "version": "0.7.0",
+      "name": "fbjni",
+      "licence": "Apache-2.0",
+      "basis": "github.com/facebookincubator/fbjni (Apache-2.0, as the project states it); neither its LICENSE file nor a POM was read here: none is cached, and the network was refused for POMs."
+    },
+    "com.facebook.fresco:drawee": {
+      "version": "3.7.0",
+      "name": "Fresco",
+      "licence": "MIT",
+      "text": "LICENSES/third-party/native/fresco.txt",
+      "basis": "LICENSE at github.com/facebook/fresco tag v3.7.0 (fetched 2026-12-13)."
+    },
+    "com.facebook.fresco:fbcore": {
+      "version": "3.7.0",
+      "name": "Fresco",
+      "licence": "MIT",
+      "text": "LICENSES/third-party/native/fresco.txt",
+      "basis": "LICENSE at github.com/facebook/fresco tag v3.7.0 (fetched 2026-12-13)."
+    },
+    "com.facebook.fresco:fresco": {
+      "version": "3.7.0",
+      "name": "Fresco",
+      "licence": "MIT",
+      "text": "LICENSES/third-party/native/fresco.txt",
+      "basis": "LICENSE at github.com/facebook/fresco tag v3.7.0 (fetched 2026-12-13)."
+    },
+    "com.facebook.fresco:imagepipeline": {
+      "version": "3.7.0",
+      "name": "Fresco",
+      "licence": "MIT",
+      "text": "LICENSES/third-party/native/fresco.txt",
+      "basis": "LICENSE at github.com/facebook/fresco tag v3.7.0 (fetched 2026-12-13)."
+    },
+    "com.facebook.fresco:imagepipeline-base": {
+      "version": "3.7.0",
+      "name": "Fresco",
+      "licence": "MIT",
+      "text": "LICENSES/third-party/native/fresco.txt",
+      "basis": "LICENSE at github.com/facebook/fresco tag v3.7.0 (fetched 2026-12-13)."
+    },
+    "com.facebook.fresco:imagepipeline-native": {
+      "version": "3.7.0",
+      "name": "Fresco",
+      "licence": "MIT",
+      "text": "LICENSES/third-party/native/fresco.txt",
+      "basis": "LICENSE at github.com/facebook/fresco tag v3.7.0 (fetched 2026-12-13)."
+    },
+    "com.facebook.fresco:imagepipeline-okhttp3": {
+      "version": "3.7.0",
+      "name": "Fresco",
+      "licence": "MIT",
+      "text": "LICENSES/third-party/native/fresco.txt",
+      "basis": "LICENSE at github.com/facebook/fresco tag v3.7.0 (fetched 2026-12-13)."
+    },
+    "com.facebook.fresco:memory-type-ashmem": {
+      "version": "3.7.0",
+      "name": "Fresco",
+      "licence": "MIT",
+      "text": "LICENSES/third-party/native/fresco.txt",
+      "basis": "LICENSE at github.com/facebook/fresco tag v3.7.0 (fetched 2026-12-13)."
+    },
+    "com.facebook.fresco:memory-type-java": {
+      "version": "3.7.0",
+      "name": "Fresco",
+      "licence": "MIT",
+      "text": "LICENSES/third-party/native/fresco.txt",
+      "basis": "LICENSE at github.com/facebook/fresco tag v3.7.0 (fetched 2026-12-13)."
+    },
+    "com.facebook.fresco:memory-type-native": {
+      "version": "3.7.0",
+      "name": "Fresco",
+      "licence": "MIT",
+      "text": "LICENSES/third-party/native/fresco.txt",
+      "basis": "LICENSE at github.com/facebook/fresco tag v3.7.0 (fetched 2026-12-13)."
+    },
+    "com.facebook.fresco:middleware": {
+      "version": "3.7.0",
+      "name": "Fresco",
+      "licence": "MIT",
+      "text": "LICENSES/third-party/native/fresco.txt",
+      "basis": "LICENSE at github.com/facebook/fresco tag v3.7.0 (fetched 2026-12-13)."
+    },
+    "com.facebook.fresco:nativeimagefilters": {
+      "version": "3.7.0",
+      "name": "Fresco",
+      "licence": "MIT",
+      "text": "LICENSES/third-party/native/fresco.txt",
+      "basis": "LICENSE at github.com/facebook/fresco tag v3.7.0 (fetched 2026-12-13)."
+    },
+    "com.facebook.fresco:nativeimagetranscoder": {
+      "version": "3.7.0",
+      "name": "Fresco",
+      "licence": "MIT",
+      "text": "LICENSES/third-party/native/fresco.txt",
+      "basis": "LICENSE at github.com/facebook/fresco tag v3.7.0 (fetched 2026-12-13)."
+    },
+    "com.facebook.fresco:soloader": {
+      "version": "3.7.0",
+      "name": "Fresco",
+      "licence": "MIT",
+      "text": "LICENSES/third-party/native/fresco.txt",
+      "basis": "LICENSE at github.com/facebook/fresco tag v3.7.0 (fetched 2026-12-13)."
+    },
+    "com.facebook.fresco:ui-common": {
+      "version": "3.7.0",
+      "name": "Fresco",
+      "licence": "MIT",
+      "text": "LICENSES/third-party/native/fresco.txt",
+      "basis": "LICENSE at github.com/facebook/fresco tag v3.7.0 (fetched 2026-12-13)."
+    },
+    "com.facebook.fresco:ui-core": {
+      "version": "3.7.0",
+      "name": "Fresco",
+      "licence": "MIT",
+      "text": "LICENSES/third-party/native/fresco.txt",
+      "basis": "LICENSE at github.com/facebook/fresco tag v3.7.0 (fetched 2026-12-13)."
+    },
+    "com.facebook.fresco:urimod": {
+      "version": "3.7.0",
+      "name": "Fresco",
+      "licence": "MIT",
+      "text": "LICENSES/third-party/native/fresco.txt",
+      "basis": "LICENSE at github.com/facebook/fresco tag v3.7.0 (fetched 2026-12-13)."
+    },
+    "com.facebook.fresco:vito-source": {
+      "version": "3.7.0",
+      "name": "Fresco",
+      "licence": "MIT",
+      "text": "LICENSES/third-party/native/fresco.txt",
+      "basis": "LICENSE at github.com/facebook/fresco tag v3.7.0 (fetched 2026-12-13)."
+    },
+    "com.facebook.hermes:hermes-android": {
+      "version": "260318099.0.5",
+      "name": "Hermes",
+      "licence": "MIT",
+      "text": "LICENSES/third-party/native/hermes.txt",
+      "basis": "LICENSE shipped in ios/Pods/hermes-engine (the same Hermes release, 260318099.0.5)."
+    },
+    "com.facebook.infer.annotation:infer-annotation": {
+      "version": "0.18.0",
+      "name": "Infer annotations",
+      "licence": "MIT",
+      "text": "LICENSES/third-party/native/infer-annotation.txt",
+      "basis": "LICENSE at github.com/facebook/infer tag v0.17.0 (fetched 2026-12-13; no v0.18.0 tag has a root LICENSE, the v0.17.0 file is identical to main)."
+    },
+    "com.facebook.react:react-android": {
+      "version": "0.88.1",
+      "npm": "react-native"
+    },
+    "com.facebook.soloader:annotation": {
+      "version": "0.12.1",
+      "name": "SoLoader",
+      "licence": "Apache-2.0",
+      "basis": "github.com/facebook/SoLoader (Apache-2.0, as the project states it); neither its LICENSE file nor a POM was read here: none is cached, and the network was refused for POMs."
+    },
+    "com.facebook.soloader:nativeloader": {
+      "version": "0.12.1",
+      "name": "SoLoader",
+      "licence": "Apache-2.0",
+      "basis": "github.com/facebook/SoLoader (Apache-2.0, as the project states it); neither its LICENSE file nor a POM was read here: none is cached, and the network was refused for POMs."
+    },
+    "com.facebook.soloader:soloader": {
+      "version": "0.12.1",
+      "name": "SoLoader",
+      "licence": "Apache-2.0",
+      "basis": "github.com/facebook/SoLoader (Apache-2.0, as the project states it); neither its LICENSE file nor a POM was read here: none is cached, and the network was refused for POMs."
+    },
+    "com.facebook.yoga:proguard-annotations": {
+      "version": "1.19.0",
+      "name": "Yoga",
+      "licence": "MIT",
+      "text": "LICENSES/third-party/native/yoga.txt",
+      "basis": "LICENSE at github.com/facebook/yoga tag v1.19.0 (fetched 2026-12-13)."
+    },
+    "com.google.android.datatransport:transport-api": {
+      "version": "3.0.0",
+      "name": "Firebase Data Transport API",
+      "licence": "Apache-2.0",
+      "basis": "Open source in github.com/firebase/firebase-android-sdk (transport/transport-api), Apache-2.0; its AAR lists no third-party parts.",
+      "playOnly": true
+    },
+    "com.google.android.gms:play-services-base": {
+      "version": "18.5.0",
+      "name": "Google Play services",
+      "licence": "Android Software Development Kit License",
+      "terms": "https://developer.android.com/studio/terms",
+      "basis": "Google's Play libraries are published under the Android Software Development Kit License; the AAR carries Google's third_party_licenses for the open-source parts inside it.",
+      "googleNotices": "Animal Sniffer, Checker Framework Annotations, Error Prone, Guava JDK5, Guava JDK7, J2ObjC, JSR 305, JSpecify, JsInterop Annotations, Kotlin, Kotlin coroutines, SafeParcelable library, apksig, gsfclient, java_annotations, kotlinx_atomicfu",
+      "playOnly": true
+    },
+    "com.google.android.gms:play-services-basement": {
+      "version": "18.9.0",
+      "name": "Google Play services",
+      "licence": "Android Software Development Kit License",
+      "terms": "https://developer.android.com/studio/terms",
+      "basis": "Google's Play libraries are published under the Android Software Development Kit License; the AAR carries Google's third_party_licenses for the open-source parts inside it.",
+      "googleNotices": "Animal Sniffer, Checker Framework Annotations, Error Prone, Guava JDK5, Guava JDK7, J2ObjC, JSR 305, JSpecify, JsInterop Annotations, Kotlin, Kotlin coroutines, SafeParcelable library, apksig, gsfclient, java_annotations, kotlinx_atomicfu, kotlinx_serialization",
+      "playOnly": true
+    },
+    "com.google.android.gms:play-services-location": {
+      "version": "19.0.0",
+      "name": "Google Play services",
+      "licence": "Android Software Development Kit License",
+      "terms": "https://developer.android.com/studio/terms",
+      "basis": "Google's Play libraries are published under the Android Software Development Kit License; the AAR carries Google's third_party_licenses for the open-source parts inside it.",
+      "googleNotices": "AndroidX lifecycle common library, AndroidX lifecycle livedatacore library, AndroidX lifecycle runtime library, Animal Sniffer, Checker Framework Annotations, Error Prone, Google Auto, Guava JDK5, Guava JDK7, J2ObjC, JSR 250, JSR 305, JSR 330, JsInterop Annotations, SafeParcelable library, apksig",
+      "playOnly": true
+    },
+    "com.google.android.gms:play-services-places-placereport": {
+      "version": "17.0.0",
+      "name": "Google Play services",
+      "licence": "Android Software Development Kit License",
+      "terms": "https://developer.android.com/studio/terms",
+      "basis": "Google's Play libraries are published under the Android Software Development Kit License; the AAR carries Google's third_party_licenses for the open-source parts inside it.",
+      "googleNotices": "ICU4C, JSR 305, PCRE, Protobuf Nano, RE2, STL, UTF, darts_clone, flatbuffers, safeparcel, zlib",
+      "playOnly": true
+    },
+    "com.google.android.gms:play-services-tasks": {
+      "version": "18.2.0",
+      "name": "Google Play services",
+      "licence": "Android Software Development Kit License",
+      "terms": "https://developer.android.com/studio/terms",
+      "basis": "Google's Play libraries are published under the Android Software Development Kit License; the AAR carries Google's third_party_licenses for the open-source parts inside it.",
+      "googleNotices": "Animal Sniffer, Checker Framework Annotations, Error Prone, Guava JDK5, Guava JDK7, J2ObjC, JSR 305, JSpecify, JsInterop Annotations, Kotlin, Kotlin coroutines, SafeParcelable library, apksig, gsfclient, java_annotations, kotlinx_atomicfu",
+      "playOnly": true
+    },
+    "com.google.android.material:material": {
+      "version": "1.13.0",
+      "name": "Material Components for Android",
+      "licence": "Apache-2.0",
+      "basis": "Material Components for Android, github.com/material-components/material-components-android. The material 1.10.0 POM in ~/.gradle says \"The Apache Software License, Version 2.0\" (no POM of 1.13.0 is cached)."
+    },
+    "com.google.code.findbugs:jsr305": {
+      "version": "3.0.2",
+      "name": "JSR 305 annotations",
+      "licence": "BSD-3-Clause",
+      "text": "LICENSES/third-party/native/jsr305.txt",
+      "basis": "The JSR 305 notice Google ships in billing-9.1.0.aar third_party_licenses (BSD-3-Clause, JSR305 expert group); the Maven POM says Apache-2.0, the BSD text is the stricter one. The jsr305 3.0.2 POM in ~/.gradle says \"The Apache Software License, Version 2.0\"."
+    },
+    "com.google.errorprone:error_prone_annotations": {
+      "version": "2.15.0",
+      "name": "Error Prone annotations",
+      "licence": "Apache-2.0",
+      "basis": "Google lists Error Prone under Apache 2.0 in billing-9.1.0.aar third_party_licenses. The error_prone_annotations 2.15.0 POM in ~/.gradle says \"Apache 2.0\"."
+    },
+    "com.google.guava:listenablefuture": {
+      "version": "1.0",
+      "name": "Guava ListenableFuture",
+      "licence": "Apache-2.0",
+      "basis": "Google lists Guava under Apache 2.0 in billing-9.1.0.aar third_party_licenses."
+    },
+    "com.parse.bolts:bolts-tasks": {
+      "version": "1.4.0",
+      "name": "Bolts",
+      "licence": "BSD-3-Clause",
+      "text": "LICENSES/third-party/native/bolts.txt",
+      "basis": "LICENSE at github.com/BoltsFramework/Bolts-Android tag 1.4.0 (fetched 2026-12-13)."
+    },
+    "com.squareup.okhttp3:okhttp": {
+      "version": "4.9.2",
+      "name": "OkHttp (public suffix list notice)",
+      "licence": "Apache-2.0",
+      "text": "LICENSES/third-party/native/okhttp-publicsuffix-NOTICE.txt",
+      "basis": "github.com/square/okhttp (Apache-2.0); the NOTICE is okhttp3/internal/publicsuffix/NOTICE inside okhttp-4.9.2.jar (MPL-2.0 public suffix list); the licence as the project states it: neither its LICENSE file nor a POM was read here (none is cached, and the network was refused for POMs)."
+    },
+    "com.squareup.okhttp3:okhttp-urlconnection": {
+      "version": "4.9.2",
+      "name": "OkHttp",
+      "licence": "Apache-2.0",
+      "basis": "github.com/square/okhttp (Apache-2.0); the licence as the project states it: neither its LICENSE file nor a POM was read here (none is cached, and the network was refused for POMs)."
+    },
+    "com.squareup.okio:okio": {
+      "version": "2.9.0",
+      "name": "Okio",
+      "licence": "Apache-2.0",
+      "basis": "github.com/square/okio (Apache-2.0); the licence as the project states it: neither its LICENSE file nor a POM was read here (none is cached, and the network was refused for POMs)."
+    },
+    "io.github.zhongwuzw:annotation": {
+      "version": "2.4.1",
+      "name": "MMKV",
+      "licence": "BSD-3-Clause",
+      "text": "LICENSES/third-party/native/mmkv.txt",
+      "basis": "Tencent MMKV LICENSE.TXT at github.com/Tencent/MMKV tag v2.4.1 (fetched 2026-12-13, identical to ios/Pods/MMKVCore 2.4.0); io.github.zhongwuzw publishes the MMKV core that react-native-mmkv 4 uses."
+    },
+    "io.github.zhongwuzw:mmkv": {
+      "version": "2.4.1",
+      "name": "MMKV",
+      "licence": "BSD-3-Clause",
+      "text": "LICENSES/third-party/native/mmkv.txt",
+      "basis": "Tencent MMKV LICENSE.TXT at github.com/Tencent/MMKV tag v2.4.1 (fetched 2026-12-13, identical to ios/Pods/MMKVCore 2.4.0); io.github.zhongwuzw publishes the MMKV core that react-native-mmkv 4 uses."
+    },
+    "javax.inject:javax.inject": {
+      "version": "1",
+      "name": "javax.inject",
+      "licence": "Apache-2.0",
+      "basis": "Google lists JSR 330 under Apache 2.0 in play-services-location-19.0.0.aar third_party_licenses. The javax.inject 1 POM in ~/.gradle says \"The Apache Software License, Version 2.0\"."
+    },
+    "org.jetbrains.kotlin:kotlin-annotations-jvm": {
+      "version": "1.3.72",
+      "name": "Kotlin",
+      "licence": "Apache-2.0",
+      "basis": "github.com/JetBrains/kotlin and kotlinx.coroutines (Apache-2.0)."
+    },
+    "org.jetbrains.kotlin:kotlin-bom": {
+      "version": "1.8.22",
+      "name": "Kotlin",
+      "licence": "Apache-2.0",
+      "basis": "github.com/JetBrains/kotlin and kotlinx.coroutines (Apache-2.0). The kotlin-bom 1.8.22 POM in ~/.gradle says \"The Apache Software License, Version 2.0\"."
+    },
+    "org.jetbrains.kotlin:kotlin-stdlib": {
+      "version": "2.2.10",
+      "name": "Kotlin",
+      "licence": "Apache-2.0",
+      "basis": "github.com/JetBrains/kotlin and kotlinx.coroutines (Apache-2.0). The kotlin-stdlib 2.2.10 POM in ~/.gradle says \"The Apache License, Version 2.0\"."
+    },
+    "org.jetbrains.kotlin:kotlin-stdlib-common": {
+      "version": "2.2.10",
+      "name": "Kotlin",
+      "licence": "Apache-2.0",
+      "basis": "github.com/JetBrains/kotlin and kotlinx.coroutines (Apache-2.0). The kotlin-stdlib-common 2.2.10 POM in ~/.gradle says \"The Apache License, Version 2.0\"."
+    },
+    "org.jetbrains.kotlin:kotlin-stdlib-jdk7": {
+      "version": "2.2.0",
+      "name": "Kotlin",
+      "licence": "Apache-2.0",
+      "basis": "github.com/JetBrains/kotlin and kotlinx.coroutines (Apache-2.0). The kotlin-stdlib-jdk7 1.8.0 POM in ~/.gradle says \"The Apache License, Version 2.0\" (no POM of 2.2.0 is cached)."
+    },
+    "org.jetbrains.kotlin:kotlin-stdlib-jdk8": {
+      "version": "1.8.22",
+      "name": "Kotlin",
+      "licence": "Apache-2.0",
+      "basis": "github.com/JetBrains/kotlin and kotlinx.coroutines (Apache-2.0). The kotlin-stdlib-jdk8 1.8.22 POM in ~/.gradle says \"The Apache License, Version 2.0\"."
+    },
+    "org.jetbrains.kotlinx:kotlinx-coroutines-android": {
+      "version": "1.9.0",
+      "name": "Kotlin",
+      "licence": "Apache-2.0",
+      "basis": "github.com/JetBrains/kotlin and kotlinx.coroutines (Apache-2.0). The kotlinx-coroutines-android 1.6.4 POM in ~/.gradle says \"The Apache Software License, Version 2.0\" (no POM of 1.9.0 is cached)."
+    },
+    "org.jetbrains.kotlinx:kotlinx-coroutines-bom": {
+      "version": "1.9.0",
+      "name": "Kotlin",
+      "licence": "Apache-2.0",
+      "basis": "github.com/JetBrains/kotlin and kotlinx.coroutines (Apache-2.0). The kotlinx-coroutines-bom 1.9.0 POM in ~/.gradle says \"The Apache Software License, Version 2.0\"."
+    },
+    "org.jetbrains.kotlinx:kotlinx-coroutines-core": {
+      "version": "1.9.0",
+      "name": "Kotlin",
+      "licence": "Apache-2.0",
+      "basis": "github.com/JetBrains/kotlin and kotlinx.coroutines (Apache-2.0). The kotlinx-coroutines-core 1.9.0 POM in ~/.gradle says \"The Apache Software License, Version 2.0\"."
+    },
+    "org.jetbrains.kotlinx:kotlinx-coroutines-core-jvm": {
+      "version": "1.9.0",
+      "name": "Kotlin",
+      "licence": "Apache-2.0",
+      "basis": "github.com/JetBrains/kotlin and kotlinx.coroutines (Apache-2.0). The kotlinx-coroutines-core-jvm 1.9.0 POM in ~/.gradle says \"The Apache Software License, Version 2.0\"."
+    },
+    "org.jetbrains:annotations": {
+      "version": "23.0.0",
+      "name": "JetBrains annotations",
+      "licence": "Apache-2.0",
+      "basis": "github.com/JetBrains/java-annotations (Apache-2.0). The annotations 13.0 POM in ~/.gradle says \"The Apache Software License, Version 2.0\" (no POM of 23.0.0 is cached)."
+    },
+    "org.jspecify:jspecify": {
+      "version": "1.0.0",
+      "name": "JSpecify",
+      "licence": "Apache-2.0",
+      "basis": "github.com/jspecify/jspecify (Apache-2.0). Google lists JSpecify under Apache 2.0 in billing-9.1.0.aar third_party_licenses; the licence as the project states it: neither its LICENSE file nor a POM was read here (none is cached, and the network was refused for POMs)."
+    }
+  },
+  "androidNative": {
+    "Boost": {
+      "version": "1.83.0",
+      "toml": "boost",
+      "inside": "com.facebook.react:react-android",
+      "name": "Boost",
+      "licence": "BSL-1.0",
+      "text": "LICENSES/third-party/native/boost.txt",
+      "basis": "LICENSE_1_0.txt of the boost 1.84.0 pod (the Boost Software License text is the same in every release)."
+    },
+    "Folly": {
+      "version": "2024.11.18.00",
+      "toml": "folly",
+      "inside": "com.facebook.react:react-android",
+      "name": "Folly",
+      "licence": "Apache-2.0",
+      "text": "LICENSES/third-party/native/folly-farmhash.txt",
+      "basis": "Folly LICENSE (RCT-Folly 2024.11.18.00 pod): Apache-2.0, listed under the Apache-2.0 text; its own notice keeps only the MIT notice of folly/external/farmhash that the LICENSE adds.",
+      "textLicence": "MIT"
+    },
+    "double-conversion": {
+      "version": "1.1.6",
+      "toml": "doubleconversion",
+      "inside": "com.facebook.react:react-android",
+      "name": "double-conversion",
+      "licence": "BSD-3-Clause",
+      "text": "LICENSES/third-party/native/double-conversion.txt",
+      "basis": "LICENSE of the DoubleConversion 1.1.6 pod."
+    },
+    "fast_float": {
+      "version": "8.0.0",
+      "toml": "fastFloat",
+      "inside": "com.facebook.react:react-android",
+      "name": "fast_float",
+      "licence": "Apache-2.0",
+      "basis": "fast_float is Apache-2.0 OR BSL-1.0 OR MIT (LICENSE-APACHE, LICENSE-BOOST, LICENSE-MIT in its repository); zero takes Apache-2.0, so it is listed under the Apache-2.0 text. Code in react-android."
+    },
+    "fmt": {
+      "version": "12.1.0",
+      "toml": "fmt",
+      "inside": "com.facebook.react:react-android",
+      "name": "{fmt}",
+      "licence": "MIT",
+      "text": "LICENSES/third-party/native/fmt.txt",
+      "basis": "LICENSE at github.com/fmtlib/fmt tag 12.1.0 (fetched 2026-12-13)."
+    },
+    "glog": {
+      "version": "0.3.5",
+      "toml": "glog",
+      "inside": "com.facebook.react:react-android",
+      "name": "glog",
+      "licence": "BSD-3-Clause",
+      "text": "LICENSES/third-party/native/glog.txt",
+      "basis": "COPYING of the glog 0.3.5 pod."
+    },
+    "libc++": {
+      "version": "NDK 28.0.12916984",
+      "inside": "react-android, fbjni and mmkv (libc++_shared.so)",
+      "name": "LLVM libc++ (libc++_shared.so)",
+      "licence": "Apache-2.0 WITH LLVM-exception",
+      "text": "LICENSES/third-party/native/libcxx.txt",
+      "basis": "The libc++ and libc++abi sections of NOTICE.toolchain in Android NDK 28.0.12916984 (android/build.gradle ndkVersion): Apache-2.0 with LLVM Exceptions, and the legacy NCSA/MIT licence with its copyright lines."
+    },
+    "libjpeg-turbo": {
+      "version": "2.1.5.1",
+      "inside": "com.facebook.fresco:nativeimagetranscoder",
+      "name": "libjpeg-turbo",
+      "licence": "IJG AND BSD-3-Clause AND Zlib",
+      "text": "LICENSES/third-party/native/libjpeg-turbo.txt",
+      "basis": "libnative-imagetranscoder.so in nativeimagetranscoder-3.7.0.aar says \"libjpeg-turbo version 2.1.5.1\"; LICENSE.md and README.ijg LEGAL ISSUES at github.com/libjpeg-turbo/libjpeg-turbo tag 2.1.5.1 (fetched 2026-12-13)."
+    }
+  },
+  "androidNotShipped": {
+    "gflags": "Listed in libs.versions.toml but not built into react-android: ReactAndroid/src/main/jni/third-party holds only boost, double-conversion, fast_float, fmt, folly and glog, and its glog config.h leaves HAVE_LIB_GFLAGS undefined (checked 2026-12-13).",
+    "nlohmannjson": "Listed in libs.versions.toml but not built into react-android: ReactAndroid/src/main/jni/third-party has no nlohmann folder and no ReactAndroid or ReactCommon CMakeLists.txt names it; its only mention in ReactCommon is a comment in jsi/hermes-interfaces.h (checked 2026-12-13)."
+  },
+  "ios": {
+    "DoubleConversion": {
+      "version": "1.1.6",
+      "name": "double-conversion",
+      "licence": "BSD-3-Clause",
+      "text": "LICENSES/third-party/native/double-conversion.txt",
+      "basis": "Library text from the same release as this pod, kept in LICENSES/third-party/native; code in ReactNativeDependencies."
+    },
+    "FBLazyVector": {
+      "version": "0.88.1",
+      "npm": "react-native"
+    },
+    "MMKVCore": {
+      "version": "2.4.0",
+      "name": "MMKV",
+      "licence": "BSD-3-Clause",
+      "text": "LICENSES/third-party/native/mmkv.txt",
+      "basis": "LICENSE.TXT in ios/Pods/MMKVCore."
+    },
+    "NitroMmkv": {
+      "version": "4.3.2",
+      "npm": "react-native-mmkv"
+    },
+    "NitroModules": {
+      "version": "0.37.1",
+      "npm": "react-native-nitro-modules"
+    },
+    "RCT-Folly": {
+      "version": "2024.11.18.00",
+      "name": "Folly",
+      "licence": "Apache-2.0",
+      "text": "LICENSES/third-party/native/folly-farmhash.txt",
+      "basis": "Folly LICENSE (RCT-Folly 2024.11.18.00 pod): Apache-2.0, listed under the Apache-2.0 text; its own notice keeps only the MIT notice of folly/external/farmhash that the LICENSE adds.",
+      "textLicence": "MIT"
+    },
+    "RCTDeprecation": {
+      "version": "0.88.1",
+      "npm": "react-native"
+    },
+    "RCTRequired": {
+      "version": "0.88.1",
+      "npm": "react-native"
+    },
+    "RCTSwiftUI": {
+      "version": "0.88.1",
+      "npm": "react-native"
+    },
+    "RCTSwiftUIWrapper": {
+      "version": "0.88.1",
+      "npm": "react-native"
+    },
+    "RCTTypeSafety": {
+      "version": "0.88.1",
+      "npm": "react-native"
+    },
+    "RNDateTimePicker": {
+      "version": "9.2.2",
+      "npm": "@react-native-community/datetimepicker"
+    },
+    "RNFS": {
+      "version": "2.20.0",
+      "npm": "react-native-fs"
+    },
+    "RNGestureHandler": {
+      "version": "3.4.0",
+      "npm": "react-native-gesture-handler"
+    },
+    "RNLocalize": {
+      "version": "3.7.2",
+      "npm": "react-native-localize"
+    },
+    "RNReanimated": {
+      "version": "4.7.1",
+      "npm": "react-native-reanimated"
+    },
+    "RNSVG": {
+      "version": "15.16.0",
+      "npm": "react-native-svg"
+    },
+    "RNScreens": {
+      "version": "4.30.1",
+      "npm": "react-native-screens"
+    },
+    "RNWorklets": {
+      "version": "0.13.1",
+      "npm": "react-native-worklets"
+    },
+    "React": {
+      "version": "0.88.1",
+      "npm": "react-native"
+    },
+    "React-Core": {
+      "version": "0.88.1",
+      "npm": "react-native"
+    },
+    "React-Core-prebuilt": {
+      "version": "0.88.1",
+      "npm": "react-native"
+    },
+    "React-CoreModules": {
+      "version": "0.88.1",
+      "npm": "react-native"
+    },
+    "React-Fabric": {
+      "version": "0.88.1",
+      "npm": "react-native"
+    },
+    "React-FabricComponents": {
+      "version": "0.88.1",
+      "npm": "react-native"
+    },
+    "React-FabricImage": {
+      "version": "0.88.1",
+      "npm": "react-native"
+    },
+    "React-ImageManager": {
+      "version": "0.88.1",
+      "npm": "react-native"
+    },
+    "React-Mapbuffer": {
+      "version": "0.88.1",
+      "npm": "react-native"
+    },
+    "React-NativeModulesApple": {
+      "version": "0.88.1",
+      "npm": "react-native"
+    },
+    "React-RCTActionSheet": {
+      "version": "0.88.1",
+      "npm": "react-native"
+    },
+    "React-RCTAnimatedModuleProvider": {
+      "version": "0.88.1",
+      "npm": "react-native"
+    },
+    "React-RCTAnimation": {
+      "version": "0.88.1",
+      "npm": "react-native"
+    },
+    "React-RCTAppDelegate": {
+      "version": "0.88.1",
+      "npm": "react-native"
+    },
+    "React-RCTBlob": {
+      "version": "0.88.1",
+      "npm": "react-native"
+    },
+    "React-RCTFBReactNativeSpec": {
+      "version": "0.88.1",
+      "npm": "react-native"
+    },
+    "React-RCTFabric": {
+      "version": "0.88.1",
+      "npm": "react-native"
+    },
+    "React-RCTImage": {
+      "version": "0.88.1",
+      "npm": "react-native"
+    },
+    "React-RCTLinking": {
+      "version": "0.88.1",
+      "npm": "react-native"
+    },
+    "React-RCTNetwork": {
+      "version": "0.88.1",
+      "npm": "react-native"
+    },
+    "React-RCTRuntime": {
+      "version": "0.88.1",
+      "npm": "react-native"
+    },
+    "React-RCTSettings": {
+      "version": "0.88.1",
+      "npm": "react-native"
+    },
+    "React-RCTText": {
+      "version": "0.88.1",
+      "npm": "react-native"
+    },
+    "React-RCTVibration": {
+      "version": "0.88.1",
+      "npm": "react-native"
+    },
+    "React-RuntimeApple": {
+      "version": "0.88.1",
+      "npm": "react-native"
+    },
+    "React-RuntimeCore": {
+      "version": "0.88.1",
+      "npm": "react-native"
+    },
+    "React-RuntimeHermes": {
+      "version": "0.88.1",
+      "npm": "react-native"
+    },
+    "React-bridging": {
+      "version": "0.88.1",
+      "npm": "react-native"
+    },
+    "React-callinvoker": {
+      "version": "0.88.1",
+      "npm": "react-native"
+    },
+    "React-cxxreact": {
+      "version": "0.88.1",
+      "npm": "react-native"
+    },
+    "React-cxxstableapi": {
+      "version": "0.88.1",
+      "npm": "react-native"
+    },
+    "React-debug": {
+      "version": "0.88.1",
+      "npm": "react-native"
+    },
+    "React-defaultsnativemodule": {
+      "version": "0.88.1",
+      "npm": "react-native"
+    },
+    "React-domnativemodule": {
+      "version": "0.88.1",
+      "npm": "react-native"
+    },
+    "React-featureflags": {
+      "version": "0.88.1",
+      "npm": "react-native"
+    },
+    "React-featureflagsnativemodule": {
+      "version": "0.88.1",
+      "npm": "react-native"
+    },
+    "React-graphics": {
+      "version": "0.88.1",
+      "npm": "react-native"
+    },
+    "React-hermes": {
+      "version": "0.88.1",
+      "npm": "react-native"
+    },
+    "React-idlecallbacksnativemodule": {
+      "version": "0.88.1",
+      "npm": "react-native"
+    },
+    "React-intersectionobservernativemodule": {
+      "version": "0.88.1",
+      "npm": "react-native"
+    },
+    "React-jserrorhandler": {
+      "version": "0.88.1",
+      "npm": "react-native"
+    },
+    "React-jsi": {
+      "version": "0.88.1",
+      "npm": "react-native"
+    },
+    "React-jsiexecutor": {
+      "version": "0.88.1",
+      "npm": "react-native"
+    },
+    "React-jsinspector": {
+      "version": "0.88.1",
+      "npm": "react-native"
+    },
+    "React-jsinspectorcdp": {
+      "version": "0.88.1",
+      "npm": "react-native"
+    },
+    "React-jsinspectornetwork": {
+      "version": "0.88.1",
+      "npm": "react-native"
+    },
+    "React-jsinspectortracing": {
+      "version": "0.88.1",
+      "npm": "react-native"
+    },
+    "React-jsitooling": {
+      "version": "0.88.1",
+      "npm": "react-native"
+    },
+    "React-jsitracing": {
+      "version": "0.88.1",
+      "npm": "react-native"
+    },
+    "React-logger": {
+      "version": "0.88.1",
+      "npm": "react-native"
+    },
+    "React-microtasksnativemodule": {
+      "version": "0.88.1",
+      "npm": "react-native"
+    },
+    "React-mutationobservernativemodule": {
+      "version": "0.88.1",
+      "npm": "react-native"
+    },
+    "React-networking": {
+      "version": "0.88.1",
+      "npm": "react-native"
+    },
+    "React-oscompat": {
+      "version": "0.88.1",
+      "npm": "react-native"
+    },
+    "React-perflogger": {
+      "version": "0.88.1",
+      "npm": "react-native"
+    },
+    "React-performancecdpmetrics": {
+      "version": "0.88.1",
+      "npm": "react-native"
+    },
+    "React-performancetimeline": {
+      "version": "0.88.1",
+      "npm": "react-native"
+    },
+    "React-rendererconsistency": {
+      "version": "0.88.1",
+      "npm": "react-native"
+    },
+    "React-renderercss": {
+      "version": "0.88.1",
+      "npm": "react-native"
+    },
+    "React-rendererdebug": {
+      "version": "0.88.1",
+      "npm": "react-native"
+    },
+    "React-resizeobservernativemodule": {
+      "version": "0.88.1",
+      "npm": "react-native"
+    },
+    "React-runtimeexecutor": {
+      "version": "0.88.1",
+      "npm": "react-native"
+    },
+    "React-runtimescheduler": {
+      "version": "0.88.1",
+      "npm": "react-native"
+    },
+    "React-timing": {
+      "version": "0.88.1",
+      "npm": "react-native"
+    },
+    "React-utils": {
+      "version": "0.88.1",
+      "npm": "react-native"
+    },
+    "React-viewtransitionnativemodule": {
+      "version": "0.88.1",
+      "npm": "react-native"
+    },
+    "React-webperformancenativemodule": {
+      "version": "0.88.1",
+      "npm": "react-native"
+    },
+    "ReactAppDependencyProvider": {
+      "version": "0.88.1",
+      "npm": "react-native",
+      "basis": "Generated at pod install by React Native's codegen (ios/build/generated), from React Native and the app's own specs."
+    },
+    "ReactCodegen": {
+      "version": "0.88.1",
+      "npm": "react-native",
+      "basis": "Generated at pod install by React Native's codegen (ios/build/generated), from React Native and the app's own specs."
+    },
+    "ReactCommon": {
+      "version": "0.88.1",
+      "npm": "react-native"
+    },
+    "ReactNativeDependencies": {
+      "version": "0.88.1",
+      "npm": "react-native",
+      "basis": "React Native's prebuilt binary of boost, DoubleConversion, fast_float, fmt, glog, RCT-Folly and SocketRocket, each listed as its own pod here."
+    },
+    "SocketRocket": {
+      "version": "0.7.1",
+      "name": "SocketRocket",
+      "licence": "BSD-3-Clause",
+      "text": "LICENSES/third-party/native/socketrocket.txt",
+      "basis": "Library text from the same release as this pod, kept in LICENSES/third-party/native (LICENSE); code in ReactNativeDependencies."
+    },
+    "WatermelonDB": {
+      "version": "0.28.0",
+      "npm": "@nozbe/watermelondb"
+    },
+    "Yoga": {
+      "version": "0.0.0",
+      "npm": "react-native"
+    },
+    "boost": {
+      "version": "1.84.0",
+      "name": "Boost",
+      "licence": "BSL-1.0",
+      "text": "LICENSES/third-party/native/boost.txt",
+      "basis": "Library text from the same release as this pod, kept in LICENSES/third-party/native (LICENSE_1_0.txt); code in ReactNativeDependencies."
+    },
+    "fast_float": {
+      "version": "8.0.0",
+      "name": "fast_float",
+      "licence": "Apache-2.0",
+      "basis": "fast_float is Apache-2.0 OR BSL-1.0 OR MIT (LICENSE-APACHE, LICENSE-BOOST, LICENSE-MIT in its repository); zero takes Apache-2.0, so it is listed under the Apache-2.0 text. Code in ReactNativeDependencies."
+    },
+    "fmt": {
+      "version": "12.1.0",
+      "name": "{fmt}",
+      "licence": "MIT",
+      "text": "LICENSES/third-party/native/fmt.txt",
+      "basis": "LICENSE at github.com/fmtlib/fmt tag 12.1.0 (fetched 2026-12-13); code in ReactNativeDependencies."
+    },
+    "glog": {
+      "version": "0.3.5",
+      "name": "glog",
+      "licence": "BSD-3-Clause",
+      "text": "LICENSES/third-party/native/glog.txt",
+      "basis": "Library text from the same release as this pod, kept in LICENSES/third-party/native (COPYING); code in ReactNativeDependencies."
+    },
+    "hermes-engine": {
+      "version": "260318099.0.5",
+      "name": "Hermes",
+      "licence": "MIT",
+      "text": "LICENSES/third-party/native/hermes.txt",
+      "basis": "LICENSE in ios/Pods/hermes-engine."
+    },
+    "react-native-document-picker": {
+      "version": "12.0.3",
+      "npm": "@react-native-documents/picker"
+    },
+    "react-native-get-random-values": {
+      "version": "2.1.0",
+      "npm": "react-native-get-random-values"
+    },
+    "react-native-safe-area-context": {
+      "version": "5.11.1",
+      "npm": "react-native-safe-area-context"
+    },
+    "simdjson": {
+      "version": "3.9.4",
+      "npm": "@nozbe/simdjson"
+    }
+  }
+}

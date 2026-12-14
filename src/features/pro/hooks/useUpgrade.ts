@@ -1,8 +1,6 @@
 import {useCallback, useEffect, useRef, useState} from 'react';
 import {useTranslation} from 'react-i18next';
-import {getFirstSeenVersion} from '../../../platform/firstSeenVersion';
 import {nativeBilling, type Billing} from '../../../pro/billing';
-import {isThanksEligible} from '../../../pro/eligibility';
 import {isPro} from '../../../pro/entitlement';
 import {getStoreStatus, refreshEntitlement, restoreEntitlement} from '../../../pro/entitlementStore';
 import type {StoreProduct} from '../../../pro/schema';
@@ -21,9 +19,12 @@ export type UpgradeState =
  * The upgrade sheet's dealings with the store: what is on offer, and buying
  * it. Every outcome is said in words, and Pro is announced only once the
  * entitlement says so: a payment still clearing is called exactly that.
- * `onDone` runs when there is nothing left to do on the sheet.
+ * `closeSheet` closes the sheet, resolving once it is gone. Every outcome but
+ * a cancel closes it first and is said after (G-08): on iOS the app's dialog
+ * cannot be presented over the sheet's own Modal; it was refused, and after
+ * Close the app took no more taps.
  */
-export const useUpgrade = (onDone: () => void, billing: Billing = nativeBilling) => {
+export const useUpgrade = (closeSheet: () => Promise<void>, billing: Billing = nativeBilling) => {
   const {t} = useTranslation();
   const {showAlert} = useDialog();
   const [state, setState] = useState<UpgradeState>({phase: 'loading'});
@@ -36,17 +37,9 @@ export const useUpgrade = (onDone: () => void, billing: Billing = nativeBilling)
       if (!(await billing.isAvailable())) {
         return {phase: 'unavailable'};
       }
-      const [products, originalInstall] = await Promise.all([
-        billing.getProducts(UPGRADE_PRODUCT_IDS),
-        billing.getOriginalInstall(),
-      ]);
-      const eligible = isThanksEligible({
-        firstSeenVersion: getFirstSeenVersion(),
-        originalInstall,
-        nowMs: Date.now(),
-      });
-      const offer = upgradeOffer(products, eligible);
-      return offer.monthly || offer.lifetime ? {phase: 'ready', offer} : {phase: 'empty'};
+      // The same two plans for everyone: nothing about the buyer or the install is asked.
+      const offer = upgradeOffer(await billing.getProducts(UPGRADE_PRODUCT_IDS));
+      return offer.yearly || offer.monthly ? {phase: 'ready', offer} : {phase: 'empty'};
     })();
     if (mounted.current) {
       setState(next);
@@ -80,18 +73,28 @@ export const useUpgrade = (onDone: () => void, billing: Billing = nativeBilling)
         const entitlement =
           outcome === 'alreadyOwned' ? await restoreEntitlement(billing) : await refreshEntitlement(billing);
         const storeAnswered = getStoreStatus().lastAnswer?.kind === 'known';
+        // The sheet has gone while the purchase was open (closed, or Play never said how its own
+        // sheet ended and the request was closed later as "failed"). The store was still asked
+        // above, so a payment that did go through turns Pro on and is announced; one that did
+        // not says nothing, because nobody is waiting for it, and there is no sheet left to close.
+        const gone = !mounted.current;
+        if (gone && (outcome === 'unavailable' || outcome === 'failed')) {
+          return;
+        }
+        // G-08: one window at a time. The sheet is closed, and gone, before a word is said.
+        if (!gone) {
+          await closeSheet();
+        }
         if (outcome === 'unavailable') {
           await showAlert({type: 'error', message: t('pro.purchaseUnavailable')});
         } else if (outcome === 'failed') {
           await showAlert({type: 'error', message: t('pro.purchaseFailed')});
         } else if (outcome === 'pending' || entitlement.state === 'pending') {
-          // Paid for and not cleared. Said first: a subscriber buying lifetime is already Pro, and
-          // must still hear that this payment has not gone through yet.
+          // Paid for and not cleared. Said first: where the entitlement already reads Pro (another
+          // subscription still held), this payment must still be heard as not gone through yet.
           await showAlert({type: 'info', message: t('pro.pending')});
-          onDone();
         } else if (isPro(entitlement.state)) {
           await showAlert({type: 'success', message: t('pro.purchased')});
-          onDone();
         } else if (outcome === 'alreadyOwned') {
           // The store says owned and the restore does not show it: say which of the two happened.
           await showAlert(
@@ -102,7 +105,6 @@ export const useUpgrade = (onDone: () => void, billing: Billing = nativeBilling)
         } else {
           // "Purchased", and the store's own answer has not caught up with it yet.
           await showAlert({type: 'info', message: t('pro.pending')});
-          onDone();
         }
       } finally {
         inFlight.current = false;
@@ -111,7 +113,7 @@ export const useUpgrade = (onDone: () => void, billing: Billing = nativeBilling)
         }
       }
     },
-    [billing, onDone, showAlert, t],
+    [billing, closeSheet, showAlert, t],
   );
 
   return {state, buying, buy, retry: load};

@@ -10,8 +10,8 @@ import {z} from 'zod';
 
 /**
  * What the store says about one product the user has or had.
- * - active: owned (a subscription that is paid up, or a one-time purchase). Google Play
- *   reports a trial and a grace period as active too: its client cannot tell them apart.
+ * - active: a subscription that is paid up. Google Play reports a trial and a grace period as
+ *   active too: its client cannot tell them apart.
  * - trial, grace: the App Store's free trial and billing grace period.
  * - onHold: a subscription whose payment failed and whose grace has run out.
  * - pending: paid for but not cleared yet (UPI, cash, Ask to Buy). Not owned yet.
@@ -52,7 +52,6 @@ const entitlementStateSchema = z.enum([
   'onHold',
   'expired',
   'revoked',
-  'lifetime',
 ]);
 export type EntitlementState = z.infer<typeof entitlementStateSchema>;
 
@@ -64,12 +63,15 @@ const entitlementSchema = z.object({
   expiresAtMs: z.number().finite().nullable(),
   /** False once renewal is off, so Settings can say when Pro ends (App Store only). */
   willRenew: z.boolean().nullable(),
-  /** A lifetime owner whose subscription is still renewing: the store keeps charging until they cancel. */
-  alsoSubscribed: z.boolean(),
   /** When Pro last ended on this phone; null while Pro is on or was never on. One notice per value. */
   endedAtMs: z.number().finite().nullable(),
 });
-/** What zero has decided about who is paying. Derived from store answers; a cache, never an authority. */
+/**
+ * What zero has decided about who is paying. Derived from store answers; a cache, never an authority.
+ * A stored value with a state this build does not know (`lifetime`, sold before 2026-12-13) does
+ * not read as one: the phone starts from "none" and the next store answer decides. Keys this build
+ * no longer has (`alsoSubscribed`) are dropped on reading.
+ */
 export type Entitlement = z.infer<typeof entitlementSchema>;
 
 const storeProductSchema = z.object({
@@ -77,8 +79,15 @@ const storeProductSchema = z.object({
   /** The price as the store formats it for this buyer, tax included where the law says so. Shown as is. */
   displayPrice: z.string(),
   currencyCode: z.string(),
-  /** How often it renews; null for a one-time purchase. */
-  period: z.enum(['month']).nullable(),
+  /**
+   * The same price as the store's own number, in millionths of the currency (Play's
+   * `priceAmountMicros`; App Store `Product.price` × 1,000,000), so it compares exactly. Only used
+   * to tell whether this buyer is charged the planned launch figure. Missing or unreadable reads
+   * as null: the product is still offered, the sheet just names no later price.
+   */
+  priceMicros: z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER).nullable().catch(null),
+  /** How often it renews. zero sells subscriptions only: a product without a period is not offered. */
+  period: z.enum(['month', 'year']),
   /** Days of free trial this buyer is eligible for; null when none. */
   trialDays: z.number().int().positive().nullable(),
   /** Google Play's token for the offer to buy, handed back to `purchase`; null on the App Store. */
@@ -90,14 +99,6 @@ export type StoreProduct = z.infer<typeof storeProductSchema>;
 const purchaseOutcomeSchema = z.enum(['purchased', 'pending', 'cancelled', 'alreadyOwned', 'unavailable', 'failed']);
 /** How a purchase attempt ended. `pending` is paid-but-not-cleared: Pro stays off until the store confirms. */
 export type PurchaseOutcome = z.infer<typeof purchaseOutcomeSchema>;
-
-const originalInstallSchema = z.object({
-  /** True when the store signed the value (App Store, iOS 16+). */
-  signed: z.boolean(),
-  /** The build number this store account first downloaded, or null where the store does not say. */
-  build: z.number().int().nonnegative().nullable(),
-});
-export type OriginalInstall = z.infer<typeof originalInstallSchema>;
 
 const fromJson = <T>(schema: z.ZodType<T>, json: string | null | undefined): T | undefined => {
   if (typeof json !== 'string') {
@@ -117,20 +118,22 @@ const fromJson = <T>(schema: z.ZodType<T>, json: string | null | undefined): T |
 export const parseStoreAnswer = (json: string | null | undefined): StoreAnswer =>
   fromJson(storeAnswerSchema, json) ?? {kind: 'unknown', reason: 'malformed'};
 
-/** The products in `json`; none when it is not a product list (the sheet then offers nothing to buy). */
+/**
+ * The products in `json`; none when it is not a product list (the sheet then offers nothing to buy).
+ * A product that does not read as one (no period, a period zero does not sell) is left out and
+ * the rest are kept: one stray product does not empty the sheet.
+ */
 export const parseStoreProducts = (json: string | null | undefined): StoreProduct[] =>
-  fromJson(z.array(storeProductSchema), json) ?? [];
+  (fromJson(z.array(z.unknown()), json) ?? []).flatMap(item => {
+    const parsed = storeProductSchema.safeParse(item);
+    return parsed.success ? [parsed.data] : [];
+  });
 
 /** The outcome named by `value`; `failed` for anything else. */
 export const parsePurchaseOutcome = (value: string | null | undefined): PurchaseOutcome => {
   const parsed = purchaseOutcomeSchema.safeParse(value);
   return parsed.success ? parsed.data : 'failed';
 };
-
-export const UNSIGNED_INSTALL: OriginalInstall = {signed: false, build: null};
-
-export const parseOriginalInstall = (json: string | null | undefined): OriginalInstall =>
-  fromJson(originalInstallSchema, json) ?? UNSIGNED_INSTALL;
 
 /** The stored entitlement in `json`, or undefined when there is none or it does not read as one. */
 export const parseEntitlement = (json: string | null | undefined): Entitlement | undefined =>

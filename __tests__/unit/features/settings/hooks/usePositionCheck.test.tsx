@@ -13,7 +13,7 @@ jest.mock('../../../../../src/pro/entitlementStore', () =>
 
 beforeEach(async () => {
   await seedAccounts();
-  await act(async () => setEntitlement({state: 'lifetime'}));
+  await act(async () => setEntitlement({state: 'subscribed'}));
 });
 afterEach(async () => {
   await act(async () => resetEntitlement());

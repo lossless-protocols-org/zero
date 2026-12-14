@@ -8,7 +8,7 @@ import {gs} from '../globalStyles';
 interface EntryLineProps {
   /** The quiet name on the left ("Account", "Into", "Repeat", "Back to"). */
   label: string;
-  /** What is chosen now, on the right ("Jupiter", "Never"). */
+  /** What is chosen now, on the right ("Northwind", "Never"). */
   value: string;
   onPress: () => void;
   testID?: string;
@@ -43,5 +43,6 @@ export const EntryLine: React.FC<EntryLineProps> = ({label, value, onPress, test
 };
 
 const styles = StyleSheet.create({
-  line: {height: 44},
+  // E-11: a least height; a fixed 44 cut the label at the largest text.
+  line: {minHeight: 44},
 });

@@ -65,7 +65,7 @@ beforeEach(async () => {
   userId = await services.createUser('Asha', '');
   await services.createCurrency('INR', '₹', 'Indian Rupee', userId);
   gifts = await services.createCategory('Gifts', userId, 'gift', '#111111', 'expense');
-  mockRoute.params.debtorId = await services.createDebtor('Anindita', userId, 'user', 'Friends', '#222222');
+  mockRoute.params.debtorId = await services.createDebtor('Mira', userId, 'user', 'Friends', '#222222');
   await store.dispatch(fetchUserData());
   resetDialogs();
   jest.mocked(navigate).mockClear();
@@ -80,7 +80,7 @@ const settle = (way: 'paidBack' | 'letGo', amount: number) =>
     categoryId: way === 'letGo' ? gifts : undefined,
     accountId: null,
     description: SETTLEMENT_DESCRIPTION,
-    title: 'Anindita',
+    title: 'Mira',
   });
 
 const show = async () => {
@@ -139,7 +139,7 @@ it('a settlement is not edited: a tap asks to delete it; a let-go one names its 
   answerNextDialog(false);
   await fireEvent.press(screen.getByText('Settled up ₹2000'));
   await act(() => new Promise<void>(resolve => setTimeout(resolve, 0)));
-  expect(dialogsSaid()).toEqual([expect.stringMatching(/^warning: This also deletes “Anindita”/)]);
+  expect(dialogsSaid()).toEqual([expect.stringMatching(/^warning: This also deletes “Mira”/)]);
 });
 
 it('D16, a quiet month: a person reads in person words, never account or spending words', async () => {

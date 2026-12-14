@@ -13,6 +13,7 @@ import * as services from '../../../harness/services';
 import {createRefund} from '../../../../src/data/services/refundService';
 import {createIncome} from '../../../../src/data/services/incomeService';
 import {publishWidgetSnapshot, startWidgetPublisher} from '../../../../src/features/widgets/publish';
+import * as pendingEntries from '../../../../src/features/widgets/pendingEntries';
 import * as summaries from '../../../../src/data/services/periodSummaryService';
 import {markTimeToInteractive} from '../../../../src/platform/startupMarker';
 import {getQuickCategories} from '../../../../src/data/services/categoryService';
@@ -116,7 +117,7 @@ describe('with a user', () => {
   it('with a month start day and Pro, "this month" runs from that day, and the widget is told the day', async () => {
     const userId = await seed();
     await setMonthStartDay(userId, 7);
-    setEntitlement({state: 'lifetime'});
+    setEntitlement({state: 'subscribed'});
     await publishWidgetSnapshot(NOW);
     const s = lastSnapshot();
     // 6 November is the last day of the month that began on 7 October.
@@ -215,8 +216,18 @@ describe('with a user', () => {
 });
 
 describe('publishing schedule', () => {
-  beforeEach(() => jest.useFakeTimers({doNotFake: ['nextTick', 'setImmediate', 'queueMicrotask']}));
-  afterEach(() => jest.useRealTimers());
+  // The jest preset makes currentState a mock function; the app reads it as React Native's string. These
+  // run in the foreground unless a test says otherwise.
+  const state = AppState as unknown as {currentState: unknown}; // a writable plain property in both
+  const presetState = state.currentState;
+  beforeEach(() => {
+    jest.useFakeTimers({doNotFake: ['nextTick', 'setImmediate', 'queueMicrotask']});
+    state.currentState = 'active';
+  });
+  afterEach(() => {
+    jest.useRealTimers();
+    state.currentState = presetState;
+  });
 
   const settle = async (ms: number) => {
     await jest.advanceTimersByTimeAsync(ms);
@@ -247,7 +258,7 @@ describe('publishing schedule', () => {
   });
 
   it('Pro ending (or starting) republishes at once: bills and the Pro month must not stay on the widget (M11)', async () => {
-    setEntitlement({state: 'lifetime'});
+    setEntitlement({state: 'subscribed'});
     const userId = await services.createUser('Ravi', '');
     await services.createCurrency('INR', '₹', 'Indian Rupee', userId);
     mockWriteSnapshot.mockClear();
@@ -301,5 +312,56 @@ describe('publishing schedule', () => {
       stop();
       spy.mockRestore();
     }
+  });
+
+  // D-03: an App Shortcut run while zero is not running launches it in the background to run the intent.
+  // Start-up saved the queued entries before the intent ran, so "Undo last entry" found nothing to take back.
+  // Out of the foreground the queue is left alone (as when the app is suspended); it is saved on coming back.
+  describe('entries made outside the app are saved in the foreground only', () => {
+    let appState: ((state: string) => void) | undefined;
+    let listen: jest.SpyInstance;
+    let apply: jest.SpyInstance;
+    beforeEach(async () => {
+      listen = jest.spyOn(AppState, 'addEventListener').mockImplementation((_type, listener) => {
+        appState = listener as (state: string) => void; // the publisher's one 'change' listener
+        return {remove: () => undefined} as ReturnType<typeof AppState.addEventListener>; // only remove is used
+      });
+      apply = jest.spyOn(pendingEntries, 'applyPendingEntries').mockResolvedValue([]);
+      const userId = await services.createUser('Ravi', '');
+      await services.createCurrency('INR', '₹', 'Indian Rupee', userId);
+    });
+    afterEach(() => {
+      listen.mockRestore();
+      apply.mockRestore();
+    });
+
+    it('a launch in the background saves nothing until the app comes to the foreground', async () => {
+      state.currentState = 'background';
+      const stop = startWidgetPublisher();
+      try {
+        markTimeToInteractive();
+        await settle(1000);
+        expect(mockWriteSnapshot).toHaveBeenCalledTimes(1); // the widget is still published
+        expect(apply).not.toHaveBeenCalled();
+        appState?.('active');
+        await settle(10);
+        expect(apply).toHaveBeenCalledTimes(1);
+      } finally {
+        stop();
+      }
+    });
+
+    it('a launch in the foreground saves them at start-up', async () => {
+      state.currentState = 'active';
+      const stop = startWidgetPublisher();
+      try {
+        markTimeToInteractive();
+        await settle(1000);
+        expect(apply).toHaveBeenCalledTimes(1);
+        expect(mockWriteSnapshot).toHaveBeenCalledTimes(1); // then the start-up publish
+      } finally {
+        stop();
+      }
+    });
   });
 });

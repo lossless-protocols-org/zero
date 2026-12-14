@@ -348,6 +348,16 @@ export const ExistingUserScreen = () => {
               {t('existingUser.leftOutRules', {count: syncStats.rejectedRules})}
             </PrimaryText>
           )}
+          {isSyncComplete && syncStats.rejectedBudgets > 0 && (
+            <PrimaryText token="meta" color={colors.secondaryText} style={gs.mt10}>
+              {t('existingUser.leftOutBudgets', {count: syncStats.rejectedBudgets})}
+            </PrimaryText>
+          )}
+          {isSyncComplete && syncStats.madeByRules > 0 && (
+            <PrimaryText token="meta" color={colors.secondaryText} style={gs.mt10}>
+              {t('existingUser.madeByRules', {count: syncStats.madeByRules})}
+            </PrimaryText>
+          )}
         </View>
       )}
     </OnboardingStep>

@@ -12,6 +12,7 @@ import {BackupPassphraseScreen} from '../features/backup/screens/BackupPassphras
 import {RangeReportScreen} from '../features/reports/pro/RangeReportScreen';
 import {TrendsScreen} from '../features/reports/pro/TrendsScreen';
 import {TrendsBody} from '../features/reports/pro/TrendsBody';
+import {MoneyScreen} from '../features/money/screens/MoneyScreen';
 
 /** A Pro screen: its route name (also listed in `proLinks.ts`) and its component. */
 export interface ProScreen {
@@ -51,3 +52,9 @@ export const PRO_SCREENS: readonly ProScreen[] = [
  * imported here (L8) and HomeStack hands it to the Reports tab only while Pro is applied.
  */
 export const PRO_TRENDS_BODY = TrendsBody;
+
+/**
+ * The Money tab (held accounts): Pro's, though its feature also holds Debts, which Free has. It
+ * is imported here (L8, launch item E-03) and HomeStack mounts the tab only while Pro is applied.
+ */
+export const PRO_MONEY_TAB = MoneyScreen;

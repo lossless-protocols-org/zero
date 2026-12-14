@@ -24,14 +24,10 @@ data class SubscriptionOffer(
     val phases: List<OfferPhase>,
 )
 
-/** A product as Play describes it to this buyer, reduced to what the app shows and buys. */
+/** A subscription as Play describes it to this buyer, reduced to what the app shows and buys. */
 data class PlayProduct(
     val productId: String,
-    /** One-time products: the price, and the token of the offer to buy (null on a Play Store too old to give one). */
-    val oneTimePrice: String? = null,
-    val oneTimeCurrency: String? = null,
-    val oneTimeOfferToken: String? = null,
-    /** Subscriptions: every offer this buyer is eligible for. */
+    /** Every offer this buyer is eligible for. */
     val offers: List<SubscriptionOffer> = emptyList(),
 )
 
@@ -40,20 +36,25 @@ data class OfferedProduct(
     val id: String,
     val displayPrice: String,
     val currencyCode: String,
-    val period: String?,
+    /** The same price in millionths (Play's `priceAmountMicros`), so the app compares it exactly. */
+    val priceMicros: Long,
+    /** "month" or "year": a product with no period is not offered. */
+    val period: String,
     val trialDays: Int?,
     val offerToken: String?,
 )
 
 object PlayOffers {
   /**
-   * The offer zero sells: the free trial on the monthly base plan where Play
-   * says this buyer is eligible for it (Play returns only eligible offers),
-   * otherwise the base plan itself. Null when the monthly plan is not on offer.
+   * The offer zero sells for [productId]: the free trial on that subscription's
+   * own base plan where Play says this buyer is eligible for it (Play returns
+   * only eligible offers), otherwise the base plan itself. Null when that plan
+   * is not on offer, or [productId] is not something zero sells.
    */
-  fun chosen(offers: List<SubscriptionOffer>): SubscriptionOffer? {
-    val monthly = offers.filter { it.basePlanId == PlayCatalogue.BASE_PLAN }
-    return monthly.firstOrNull { it.offerId == PlayCatalogue.TRIAL_OFFER } ?: monthly.firstOrNull { it.offerId == null }
+  fun chosen(productId: String, offers: List<SubscriptionOffer>): SubscriptionOffer? {
+    val plan = PlayCatalogue.plans[productId] ?: return null
+    val own = offers.filter { it.basePlanId == plan.basePlanId }
+    return own.firstOrNull { it.offerId == PlayCatalogue.TRIAL_OFFER } ?: own.firstOrNull { it.offerId == null }
   }
 
   /** Days in an ISO 8601 period of one unit ("P14D", "P2W", "P1M", "P1Y"), or null for anything else. */
@@ -72,20 +73,23 @@ object PlayOffers {
 
   /** What the app is told about a product, or null when it cannot be described truthfully (so it is not offered). */
   fun offered(product: PlayProduct): OfferedProduct? {
-    if (product.productId in PlayCatalogue.lifetime) {
-      val price = product.oneTimePrice ?: return null
-      val currency = product.oneTimeCurrency ?: return null
-      return OfferedProduct(product.productId, price, currency, period = null, trialDays = null, offerToken = product.oneTimeOfferToken)
-    }
-    if (product.productId !in PlayCatalogue.subscriptions) return null
-    val offer = chosen(product.offers) ?: return null
+    val plan = PlayCatalogue.plans[product.productId] ?: return null
+    val offer = chosen(product.productId, product.offers) ?: return null
     // What the buyer pays once any introduction is over: the phase that repeats.
     val paid = offer.phases.lastOrNull { it.recurring } ?: return null
-    // The app says "a month" on the upgrade sheet; a plan of another length is not what it describes.
-    if (paid.billingPeriod != "P1M") return null
+    // The card names the period ("a month", "a year"); a plan billed over another length is not what it says.
+    if (paid.billingPeriod != plan.billingPeriod) return null
     val free = offer.phases.firstOrNull()?.takeIf { it.priceMicros == 0L && !it.recurring }
     val trialDays = free?.let { phase -> days(phase.billingPeriod)?.let { it * phase.cycleCount.coerceAtLeast(1) } }
-    return OfferedProduct(product.productId, paid.formattedPrice, paid.currencyCode, period = "month", trialDays = trialDays, offerToken = offer.offerToken)
+    return OfferedProduct(
+        product.productId,
+        paid.formattedPrice,
+        paid.currencyCode,
+        priceMicros = paid.priceMicros,
+        period = plan.period,
+        trialDays = trialDays,
+        offerToken = offer.offerToken,
+    )
   }
 
   /** The JSON the app parses, in the order the app asked. Every key is always present. */
@@ -97,7 +101,8 @@ object PlayOffers {
                   .put("id", product.id)
                   .put("displayPrice", product.displayPrice)
                   .put("currencyCode", product.currencyCode)
-                  .put("period", product.period ?: JSONObject.NULL)
+                  .put("priceMicros", product.priceMicros)
+                  .put("period", product.period)
                   .put("trialDays", product.trialDays ?: JSONObject.NULL)
                   .put("offerToken", product.offerToken ?: JSONObject.NULL)
             })

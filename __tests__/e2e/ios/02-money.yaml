@@ -11,11 +11,16 @@
 # Hand figures from small_fixture.expected(2026-12-05):
 #   Axis 59,550 · Wallet 1,450 · Gold 5,500 · Visa −1,850 · Car loan −95,000 · Asha +1,000 · Ravi −400
 #   Held 66,500 · Net worth −29,750
-appId: com.anotherwhy.zero
+appId: ${APP_ID}
 ---
+# Guard: a test build only, never the store app. It runs before anything is launched or cleared,
+# and fails when APP_ID is not given (-e APP_ID=com.anotherwhy.zero.<suffix>).
+- assertTrue:
+    condition: ${typeof APP_ID === 'string' && ['com.anotherwhy.zero.e2e', 'com.anotherwhy.zero.e2efree', 'com.anotherwhy.zero.upgrade', 'com.anotherwhy.zero.pro', 'com.anotherwhy.zero.free', 'com.anotherwhy.zero.prodata', 'com.anotherwhy.zero.freedata'].indexOf(APP_ID) >= 0}
+    label: 'APP_ID is one of the disposable test ids (__tests__/e2e/test-app-ids.json), never the store app or an owner build'
 - runFlow: common/restore-small.yaml
 - tapOn: 'Money'
-- assertVisible: 'Held · today, Dec 5, ₹66,500.*'
+- assertVisible: 'Held · today, Dec 13, ₹66,500.*'
 - assertVisible: 'Net worth, −₹29,750'
 - assertVisible: 'Axis, Never checked, ₹59,550'
 - assertVisible: 'Wallet, Never checked, ₹1,450'
@@ -29,19 +34,19 @@ appId: com.anotherwhy.zero
 - tapOn:
     id: 'has-balance' # the "Has a balance already" switch row
 - tapOn: # the amount field, not its "Balance" label above it (same text)
-    text: 'Balance'
+    text: 'Balance( today)?' # W3 2026-12-13: the label reads 'Balance today' when the date is today
     below:
-      text: 'Balance'
+      text: 'Balance( today)?' # W3 2026-12-13: the label reads 'Balance today' when the date is today
 - inputText: '10000'
 - runFlow: common/close-pad.yaml # the decimal pad's Done bar (IOS-5)
 - tapOn: 'Date, .*'
 - runFlow: common/day-back-1.yaml # Dec 5 → Dec 4
 - tapOn: 'Done'
-- assertVisible: 'Date, Dec 4, 2026'
+- assertVisible: 'Date, Dec 12, 2026'
 - tapOn: 'Add'
 # Held 66,500 + 10,000 = 76,500 · net worth −29,750 + 10,000 = −19,750
-- assertVisible: 'QA Savings, Checked Dec 4, ₹10,000'
-- assertVisible: 'Held · today, Dec 5, ₹76,500.*'
+- assertVisible: 'QA Savings, Never checked, ₹10,000' # W3: an opening balance is not a check (ruling A7)
+- assertVisible: 'Held · today, Dec 13, ₹76,500.*'
 - assertVisible: 'Net worth, −₹19,750'
 # edit: the saved date shows, a rename saves
 - swipe:
@@ -51,12 +56,12 @@ appId: com.anotherwhy.zero
     text: 'Edit account'
     below: 'Axis, .*'
 - assertVisible: 'Edit account'
-- assertVisible: 'Date, Dec 4, 2026'
+- assertVisible: 'Date, Dec 12, 2026'
 - tapOn: 'QA Savings'
 - inputText: ' 2'
 - runFlow: common/close-text-keyboard.yaml # hideKeyboard cannot close this form's keyboard (2026-12)
 - tapOn: 'Update'
-- assertVisible: 'QA Savings 2, Checked Dec 4, ₹10,000'
+- assertVisible: 'QA Savings 2, Never checked, ₹10,000' # W3: ruling A7
 
 # --- H2 edit: an account with older spending, switch the balance on, leave the date ---
 - tapOn: 'Add account'
@@ -86,7 +91,7 @@ appId: com.anotherwhy.zero
 - tapOn: 'Date, .*'
 - runFlow: common/day-back-3.yaml # 5 → 2
 - tapOn: 'Done'
-- assertVisible: 'Date, Dec 2, 2026'
+- assertVisible: 'Date, Dec 10, 2026'
 # D-G (design audit 2026-12): five most-used categories, then More; Add is pinned and names the amount.
 - runFlow:
     when:
@@ -110,18 +115,18 @@ appId: com.anotherwhy.zero
 - assertVisible: 'QA Cash'
 - tapOn:
     id: 'has-balance'
-- assertVisible: 'Date, Dec 5, 2026' # today, untouched
+- assertVisible: 'Date, Dec 13, 2026' # today, untouched
 - tapOn: # the amount field, not its "Balance" label above it (same text)
-    text: 'Balance'
+    text: 'Balance( today)?' # W3 2026-12-13: the label reads 'Balance today' when the date is today
     below:
-      text: 'Balance'
+      text: 'Balance( today)?' # W3 2026-12-13: the label reads 'Balance today' when the date is today
 - inputText: '5000'
 - runFlow: common/close-pad.yaml # the decimal pad's Done bar (IOS-5)
 - tapOn: 'Update'
 # the typed balance holds; the 2,000 spent on Dec 2 is before it (audit H2: was 3,000)
-- assertVisible: 'QA Cash, Checked Dec 5, ₹5,000'
+- assertVisible: 'QA Cash, Never checked, ₹5,000' # W3: ruling A7
 # Held 59,550 + 10,000 + 1,450 + 5,000 + 5,500 = 81,500 · net worth 81,500 − 1,850 − 95,000 + 1,000 − 400 = −14,750
-- assertVisible: 'Held · today, Dec 5, ₹81,500.*'
+- assertVisible: 'Held · today, Dec 13, ₹81,500.*'
 - assertVisible: 'Net worth, −₹14,750'
 
 # --- M3: Check balance with a gap on Axis (record 59,550) ---
@@ -131,7 +136,7 @@ appId: com.anotherwhy.zero
 - runFlow: common/close-pad.yaml # the decimal pad's Done bar (IOS-5)
 - assertVisible: '₹550 less than the record.*' # 2026-12: one element with the sentence that follows
 - tapOn: 'Save'
-- assertVisible: 'Balance · today, Dec 5, ₹59,000, Last checked Dec 5: Check gap −₹550'
+- assertVisible: 'Balance · today, Dec 13, ₹59,000, Last checked Dec 13: Check gap −₹550'
 # period: 20,000 + 50,250 − 2,700 − 8,000 − 550 = 59,000
 - assertVisible: 'On Nov 30, ₹20,000'
 - assertVisible: 'Check gap, −₹550' # P5-L1 (D-J)
@@ -145,7 +150,7 @@ appId: com.anotherwhy.zero
 - runFlow: common/close-pad.yaml # the decimal pad's Done bar (IOS-5)
 - assertVisible: '₹750 less than the record.*'
 - tapOn: 'Save'
-- assertVisible: 'Balance · today, Dec 5, ₹58,800, Last checked Dec 5: Check gap −₹750'
+- assertVisible: 'Balance · today, Dec 13, ₹58,800, Last checked Dec 13: Check gap −₹750'
 - assertVisible: 'Checked: ₹59,000, Set aside by a later check that day, ₹0'
 - assertVisible: 'Checked: ₹58,800, Check gap −₹750, −₹750'
 - tapOn: 'Go back'
@@ -161,9 +166,9 @@ appId: com.anotherwhy.zero
 - tapOn: 'At the end of, .*'
 - runFlow: common/day-back-3.yaml # Dec 5 → Dec 2
 - tapOn: 'Done'
-- assertVisible: 'At the end of, Dec 2, 2026'
+- assertVisible: 'At the end of, Dec 10, 2026'
 - tapOn: 'Save'
-- assertVisible: 'Balance · today, Dec 5, ₹10,000, Last checked Dec 4: Check gap \+₹500'
+- assertVisible: 'Balance · today, Dec 13, ₹10,000, Last checked Dec 12: Check gap \+₹500'
 - assertVisible: 'Checked: ₹9,500, Matched, ₹0'
 - assertVisible: 'Checked: ₹10,000, Check gap \+₹500, \+₹500'
 - tapOn: 'Go back'
@@ -184,12 +189,12 @@ appId: com.anotherwhy.zero
 - tapOn: 'Date, .*'
 - runFlow: common/month-back-1.yaml # Dec 5 → Nov 5
 - tapOn: 'Done'
-- assertVisible: 'Date, Nov 5, 2026'
+- assertVisible: 'Date, Nov 13, 2026'
 - assertVisible: 'After this: Wallet ₹1,150 · Asha owes you ₹1,300 · totals unchanged.'
 - tapOn:
     text: 'Move'
     below: 'After this: .*'
-- assertVisible: 'Balance · today, Dec 5, ₹1,150.*'
+- assertVisible: 'Balance · today, Dec 13, ₹1,150.*'
 - tapOn: 'Move'
 - tapOn: 'To, .*'
 - tapOn: 'Axis, .*' # CU3: picker rows read "name, balance"
@@ -202,21 +207,23 @@ appId: com.anotherwhy.zero
 - tapOn: 'Date, .*'
 - runFlow: common/month-back-1.yaml # Dec 5 → Nov 5
 - tapOn: 'Done'
-- assertVisible: 'Date, Nov 5, 2026'
+- assertVisible: 'Date, Nov 13, 2026'
 - tapOn:
     text: 'Move'
     below: 'After this: .*'
 # Wallet 1,450 − 300 − 200 = 950
-- assertVisible: 'Balance · today, Dec 5, ₹950.*'
+- assertVisible: 'Balance · today, Dec 13, ₹950.*'
 - scrollUntilVisible:
     element: 'Earlier entries'
+    centerElement: true # W8 2026-12-13: at the screen's bottom edge the tap did not open it (as 05)
+- waitForAnimationToEnd # FLOW-02: a tap while the list still glides lands on the row it was over
 - tapOn: 'Earlier entries'
 - scrollUntilVisible:
     element: 'To Axis, Move, −₹200'
 - tapOn: 'To Axis, Move, −₹200'
 - assertVisible: 'Edit move'
 # edit the note (an amount retyped by the test driver does not reach the form's state on iOS; see report)
-- tapOn: 'Savings plan, card bill, cash from an ATM…'
+- tapOn: 'Savings plan, card bill.*' # W8: the placeholder is now 'Savings plan, card bill…'
 - inputText: 'QA fixed'
 - runFlow: common/return-key.yaml
 - tapOn: 'Update'
@@ -228,7 +235,7 @@ appId: com.anotherwhy.zero
       - tapOn: 'Update'
 - assertVisible: 'To Axis, Move · QA fixed, −₹200'
 - scrollUntilVisible: # the list stays scrolled down to the edited row
-    element: 'Balance · today, Dec 5, ₹950.*'
+    element: 'Balance · today, Dec 13, ₹950.*'
     direction: UP
 - tapOn: 'Go back'
 - tapOn: 'Debts'
@@ -238,13 +245,15 @@ appId: com.anotherwhy.zero
 - tapOn: 'Asha, .*'
 - scrollUntilVisible:
     element: 'Earlier entries'
+    centerElement: true # W8 2026-12-13: at the screen's bottom edge the tap did not open it (as 05)
+- waitForAnimationToEnd # FLOW-02: a tap while the list still glides lands on the row it was over
 - tapOn: 'Earlier entries'
 - scrollUntilVisible:
     element: 'You lent ₹300 · from Wallet.*'
 # D6: a person's row reads 'You lent ₹X · from <account>' and opens Move money to edit it ('Edit move')
 - tapOn: 'You lent ₹300 · from Wallet.*'
 - assertVisible: 'Edit move'
-- tapOn: 'Savings plan, card bill, cash from an ATM…'
+- tapOn: 'Savings plan, card bill.*' # W8: the placeholder is now 'Savings plan, card bill…'
 - inputText: 'QA lend'
 - runFlow: common/close-text-keyboard.yaml # hideKeyboard cannot close this form's keyboard (2026-12)
 - tapOn: 'Update'
@@ -256,5 +265,5 @@ appId: com.anotherwhy.zero
       - tapOn: 'Update'
 - assertVisible: 'You lent ₹300 · from Wallet, QA lend, \+₹300'
 # 1,000 + 300 = 1,300
-- assertVisible: 'Owes you · today, Dec 5, ₹1,300.*'
+- assertVisible: 'Owes you · today, Dec 13, ₹1,300.*'
 - assertVisible: 'On Nov 30, ₹300'

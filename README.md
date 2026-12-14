@@ -9,7 +9,8 @@ zero is a lightweight, open-source expense tracking app for Android & iOS, built
 ## Get it
 
 - [Play Store](https://play.google.com/store/apps/details?id=com.anotherwhy.zero) · [App Store](https://apps.apple.com/in/app/zero-offline-expense-tracker/id6759560225)
-- [GitHub Releases](https://github.com/lossless-protocols-org/zero/releases) — every release carries the signed APK.
+- [GitHub Releases](https://github.com/lossless-protocols-org/zero/releases) — every release carries a signed APK, its `SHA256SUMS`, and the source of that exact build (the release tag).
+  From 3.0 the GitHub APK is the `foss` build: the free app with no store code in it at all, so zero Pro cannot be bought in it (purchases exist only in the Play Store and App Store builds).
   The GitHub APK is signed with a different key than the Play build, so one cannot be installed over the other: **Settings → Export data** first, uninstall, install, import.
 
 ## Community and support
@@ -167,9 +168,12 @@ contracts/             # Fixtures the JS, Kotlin and Swift sides all read
 
 ### Prerequisites
 
-- Node.js >= 22.13
-- Bun (package manager)
-- Android Studio / Xcode 16.1+
+- Node.js 22.13 (`.nvmrc`)
+- Bun 1.4.4 (`packageManager` in `package.json`)
+- Android: JDK 17 and the Android SDK; Gradle installs the NDK that `android/build.gradle` names
+- iOS: Xcode 27.2 (`scripts/toolchain-pins.json`); the Swift code uses iOS 26 APIs, so older Xcodes cannot build it
+
+There are two Android builds of one app (`android/app/build.gradle`): `play`, the store build, which links Google Play Billing, and `foss`, the same app with no store code, which is the GitHub release. Neither holds the INTERNET permission. A build without the upload keystore is left unsigned.
 
 ```bash
 git clone https://github.com/lossless-protocols-org/zero.git
@@ -184,7 +188,13 @@ bun run typecheck # tsc --strict
 bun run test      # jest (every suite but the SQLite ones)
 bun run test:sqlite # bun: WatermelonDB's SQL on real SQLite
 bun run check     # the whole JS gate, as CI runs it
+
+# The GitHub APK's code, unsigned, and the check that it asks for nothing it should not
+cd android && ./gradlew assembleFossRelease -PreactNativeArchitectures=arm64-v8a && cd ..
+node scripts/check-no-read.mjs --flavour foss --apk android/app/build/outputs/apk/foss/release/app-foss-release-unsigned.apk
 ```
+
+Store and GitHub builds are made only by `scripts/release.sh` (`bun run android:release`, `android:release:foss`, `ios:release`), from a clean tree at a pushed release tag; `docs/RELEASE_QA.md` has the procedure.
 
 ## Contributing
 

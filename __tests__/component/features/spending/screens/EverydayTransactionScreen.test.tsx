@@ -86,7 +86,7 @@ const settle = () => act(() => new Promise<void>(resolve => setTimeout(resolve, 
 
 describe('a day', () => {
   it('with Pro: its Total Spent, its rows, and how many moves of that day are not listed', async () => {
-    await act(async () => setEntitlement({state: 'lifetime'}));
+    await act(async () => setEntitlement({state: 'subscribed'}));
     mockParams = {isDate: '2026-11-05'};
     await renderInApp(<EverydayTransactionScreen />);
     await settle();

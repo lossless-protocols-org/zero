@@ -7,16 +7,28 @@
  */
 import React from 'react';
 import {StyleSheet, Text, View} from 'react-native';
-import {fireEvent, screen} from '@testing-library/react-native';
+import {act, fireEvent, screen} from '@testing-library/react-native';
 import {SheetManager} from 'react-native-actions-sheet';
 import {CustomBottomSheet} from '../../../../src/ui/molecules/CustomBottomSheet';
 import {renderWithTheme} from '../../../harness/render';
+import {getAnySheetShown} from '../../../../src/ui/hooks/useSheetShown';
 
 jest.mock('react-i18next', () => require('../../../harness/mocks/reactI18next'));
 jest.mock('react-native-actions-sheet', () => {
   const {View: MockView} = require('react-native');
-  const MockSheet = ({CustomHeaderComponent, children}: {CustomHeaderComponent?: unknown; children?: unknown}) => (
-    <MockView>
+  const MockSheet = ({
+    CustomHeaderComponent,
+    children,
+    onOpen,
+    onClose,
+  }: {
+    CustomHeaderComponent?: unknown;
+    children?: unknown;
+    onOpen?: () => void;
+    onClose?: () => void;
+  }) => (
+    // The library's open and close, kept as props the suite can call.
+    <MockView testID="mock-sheet" onOpen={onOpen} onClose={onClose}>
       {/* The sheet passes a rendered header element (or null / undefined) and its children: both are nodes. */}
       {CustomHeaderComponent as React.ReactNode}
       {children as React.ReactNode}
@@ -72,4 +84,24 @@ it('has no close unless asked, and no bar at all with header null', async () => 
     </CustomBottomSheet>,
   );
   expect(screen.queryByTestId('app-bar')).toBeNull();
+});
+
+// G-08: what zero says unasked (ProAnnouncements) waits while a sheet is up, because on iOS the app's
+// dialog cannot be presented over a sheet's Modal. The library's onClose comes once that Modal is gone.
+it('says it is up from its open until its Modal has gone, and runs the caller’s own open and close', async () => {
+  const onOpen = jest.fn();
+  const onClose = jest.fn();
+  await renderWithTheme(
+    <CustomBottomSheet sheetId="theme-sheet" onOpen={onOpen} onClose={onClose}>
+      <View />
+    </CustomBottomSheet>,
+  );
+  const sheet = screen.getByTestId('mock-sheet');
+  expect(getAnySheetShown()).toBe(false);
+  await act(async () => sheet.props['onOpen']());
+  expect(getAnySheetShown()).toBe(true);
+  await act(async () => sheet.props['onClose']());
+  expect(getAnySheetShown()).toBe(false);
+  expect(onOpen).toHaveBeenCalledTimes(1);
+  expect(onClose).toHaveBeenCalledTimes(1);
 });

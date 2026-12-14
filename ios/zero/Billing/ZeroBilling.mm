@@ -101,13 +101,6 @@ RCT_EXPORT_MODULE(NativeBilling)
   }];
 }
 
-- (void)getOriginalInstall:(RCTPromiseResolveBlock)resolve reject:(RCTPromiseRejectBlock)reject
-{
-  [ZeroBillingStore getOriginalInstall:^(NSString *json) {
-    resolve(json);
-  }];
-}
-
 - (std::shared_ptr<facebook::react::TurboModule>)getTurboModule:
     (const facebook::react::ObjCTurboModule::InitParams &)params
 {

@@ -21,7 +21,8 @@
       "addExpense": "Add expense",
       "addIncome": "Money in",
       "summary": "November: ₹45,029 spent. Today: ₹120.",
-      "hiddenSummary": ""
+      "hiddenSummary": "",
+      "hiddenIncome": ""
     },
     "quick": [
       {
@@ -114,7 +115,8 @@
       "addExpense": "Add expense",
       "addIncome": "Money in",
       "summary": "November spending hidden",
-      "hiddenSummary": "%@ spending hidden"
+      "hiddenSummary": "%@ spending hidden",
+      "hiddenIncome": "Money in hidden"
     },
     "quick": [
       {
@@ -181,7 +183,8 @@
       "addExpense": "Add expense",
       "addIncome": "Money in",
       "summary": "November: ₹7,500 spent. Today: ₹120.",
-      "hiddenSummary": ""
+      "hiddenSummary": "",
+      "hiddenIncome": ""
     },
     "quick": [],
     "categories": [],
@@ -244,7 +247,8 @@
       "addExpense": "Add expense",
       "addIncome": "Money in",
       "summary": "November: ₹7,500 spent. Today: ₹120.",
-      "hiddenSummary": ""
+      "hiddenSummary": "",
+      "hiddenIncome": ""
     },
     "quick": [],
     "categories": [],
@@ -303,7 +307,8 @@
       "addExpense": "",
       "addIncome": "",
       "summary": "",
-      "hiddenSummary": ""
+      "hiddenSummary": "",
+      "hiddenIncome": ""
     },
     "quick": [],
     "categories": [],
@@ -341,7 +346,8 @@
       "addExpense": "Add expense",
       "addIncome": "Money in",
       "summary": "7 Nov – 6 Dec: ₹45,029 spent. Today: ₹120.",
-      "hiddenSummary": ""
+      "hiddenSummary": "",
+      "hiddenIncome": ""
     },
     "quick": [
       {

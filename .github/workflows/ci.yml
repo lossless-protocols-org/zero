@@ -1,15 +1,23 @@
 name: CI
 
 # The release gate (docs/RELEASE_QA.md §1) on every push and pull request to
-# main. Until 2.8 CI ran only typecheck and the no-read source check; lint,
-# jest, the coverage ratchet, the SQLite suites and the Kotlin tests were a
-# manual promise (audit 2026-11-08 §7.1).
+# main and to the branch that holds 3.0 (zero-pro; launch item C-02: until
+# 2026-12 it ran on main only, so no run had ever checked the 3.0 code). Until
+# 2.8 CI ran only typecheck and the no-read source check; lint, jest, the
+# coverage ratchet, the SQLite suites and the Kotlin tests were a manual
+# promise (audit 2026-11-08 §7.1).
+#
+# The job names are the required status checks on main (launch item C-03):
+# renaming a job silently stops it being required. Change both together.
 
 on:
   push:
-    branches: [main]
+    branches: [main, zero-pro]
   pull_request:
-    branches: [main]
+    branches: [main, zero-pro]
+
+permissions:
+  contents: read
 
 concurrency:
   group: ci-${{ github.ref }}
@@ -21,7 +29,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - uses: oven-sh/setup-bun@v2
         with:
@@ -41,7 +49,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - uses: oven-sh/setup-bun@v2
         with:
@@ -51,41 +59,76 @@ jobs:
       - name: Install dependencies
         run: bun install --frozen-lockfile
 
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@v6
         with:
           distribution: temurin
           java-version: '17'
 
-      - uses: gradle/actions/setup-gradle@v4
+      - uses: gradle/actions/setup-gradle@v6
 
       # The runner image does not carry the NDK zero pins (android/build.gradle ndkVersion); Gradle installs
       # it on first use, which needs the SDK licences accepted.
       - name: Accept Android SDK licences
         run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null
 
+      # --continue and no -q: every failing test is run and named in the log (the one run on this
+      # branch said only "22 tests completed, 7 failed"), and the reports are kept below.
       - name: Kotlin unit tests (JVM + Robolectric)
-        run: bun run test:android
+        working-directory: android
+        run: ./gradlew :app:testPlayDebugUnitTest :app:testFossDebugUnitTest --continue
 
       # New Lint errors fail; what existed on 2026-11-09 is in app/lint-baseline.xml (audit §6.3).
+      # Runs even when a test failed, so one red run shows both.
       - name: Android Lint
+        if: ${{ !cancelled() }}
         working-directory: android
         run: ./gradlew :app:lintPlayDebug :app:lintFossDebug -q
 
+      - name: Keep the test and Lint reports
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: android-unit-reports
+          path: |
+            android/app/build/reports/tests/
+            android/app/build/test-results/
+            android/app/build/reports/lint-results-*.html
+          if-no-files-found: warn
+          retention-days: 14
+
   ios-shared:
     name: Swift code (widget reader, money format, queue, Siri matching, App Store billing)
-    # ZeroShared uses iOS 26 APIs (SnippetIntent); Xcode 16 on macos-15 cannot build it.
-    runs-on: macos-26
+    # The Xcode 27 image (its own label; macos-26 stops at Xcode 26.6). The one named Xcode is the one
+    # scripts/toolchain-pins.json names and releases are built with (launch item C-04). On macos-26
+    # the billing tests failed: Xcode 26.6 with the iOS 26.5 simulator cannot run SKTestSession from
+    # the command line (Apple FB22237318; references in launch item C-02). Not yet proven fixed here:
+    # the result bundle below shows it on the first run.
+    runs-on: xcode-27
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
-      - name: Newest Xcode on the image
-        run: sudo xcode-select -s "$(ls -d /Applications/Xcode_*.app | sort -V | tail -1)" && xcodebuild -version
+      - name: Select the pinned Xcode (scripts/toolchain-pins.json)
+        run: |
+          version=$(python3 -c 'import json; print(json.load(open("scripts/toolchain-pins.json"))["xcode"])')
+          sudo xcode-select -s "/Applications/Xcode_${version}.app"
+          xcodebuild -version
 
       # The Swift tests read contracts/, the fixtures the JS and Kotlin tests read. The billing
       # tests run against Xcode's local test store: no network, no Apple account.
       - name: Swift tests
+        env:
+          ZERO_TEST_RESULTS: ${{ runner.temp }}/swift-results
         run: sh scripts/test-ios.sh
+
+      - name: Keep the Swift test result bundles
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: swift-test-results
+          path: ${{ runner.temp }}/swift-results
+          if-no-files-found: warn
+          retention-days: 14
 
   android-apk-privacy:
     name: Release APK holds only allowed permissions and code (${{ matrix.flavour }})
@@ -103,7 +146,7 @@ jobs:
           - flavour: foss
             task: assembleFossRelease
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - uses: oven-sh/setup-bun@v2
         with:
@@ -112,12 +155,12 @@ jobs:
       - name: Install dependencies
         run: bun install --frozen-lockfile
 
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@v6
         with:
           distribution: temurin
           java-version: '17'
 
-      - uses: gradle/actions/setup-gradle@v4
+      - uses: gradle/actions/setup-gradle@v6
 
       # The runner image does not carry the NDK zero pins (android/build.gradle ndkVersion); Gradle installs
       # it on first use, which needs the SDK licences accepted.

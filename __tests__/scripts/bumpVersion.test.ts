@@ -76,38 +76,20 @@ it('refuses when a version field is missing or the iOS targets disagree', () => 
 });
 
 /**
- * H5 (audit 2026-11-29; owner decision 5): the first 3.0 build is 40. A store
- * build of 3.0 numbered below it would sign every new iOS install as one from
- * before Pro (`originalAppVersion` < FIRST_3_0_BUILD), and so offer the
- * thank-you price to every new buyer.
+ * Build numbers (pricing change 2026-12-13): with no thank-you price there is no longer a
+ * "first 3.0 build" that a store-signed original build is compared with, so a 3.x version is
+ * numbered like any other: the higher of the two platforms, plus one. 3.0 is already at 40.
  */
-describe('the first 3.0 build', () => {
-  const {FIRST_3_0_BUILD} = require('../../src/pro/eligibility') as {FIRST_3_0_BUILD: number};
-  const {PRO_MAJOR} = require('../../src/pro/appVersion') as {PRO_MAJOR: number};
+describe('the next build number', () => {
   const at = (code: number, build: number) => ({
     gradle: `versionCode ${code}\n        versionName "2.8.0"`,
     pbx: `CURRENT_PROJECT_VERSION = ${build};\nMARKETING_VERSION = 2.8.0;\nCURRENT_PROJECT_VERSION = ${build};\nMARKETING_VERSION = 2.8.0;`,
     appVersionSource: "const APP_VERSION = '2.8.0';\n",
   });
 
-  it('3.0.0 from 2.8.0 at build 24 jumps both platforms to FIRST_3_0_BUILD', () => {
-    const plan = planBump({version: '3.0.0', pkgVersion: '2.8.0', ...at(24, 24)});
-    expect(plan.error).toBeUndefined();
-    expect(plan.newCode).toBe(FIRST_3_0_BUILD);
-    expect(plan.newBuild).toBe(FIRST_3_0_BUILD);
-    expect(plan.gradle).toContain(`versionCode ${FIRST_3_0_BUILD}\n`);
-    expect(plan.pbx).toBe(
-      `CURRENT_PROJECT_VERSION = ${FIRST_3_0_BUILD};\nMARKETING_VERSION = 3.0.0;\nCURRENT_PROJECT_VERSION = ${FIRST_3_0_BUILD};\nMARKETING_VERSION = 3.0.0;`,
-    );
-  });
-
-  it('any 3.x below the first 3.0 build jumps to it; at or past it, it is one more as always', () => {
-    expect(planBump({version: '3.1', pkgVersion: '2.8.0', ...at(30, 30)}).newBuild).toBe(FIRST_3_0_BUILD);
+  it('is one more for a 3.x as for a 2.x: no jump to a first Pro build', () => {
+    expect(planBump({version: '3.0.0', pkgVersion: '2.8.0', ...at(24, 24)}).newBuild).toBe(25);
     expect(planBump({version: '3.0.1', pkgVersion: '3.0.0', ...at(40, 40)}).newBuild).toBe(41);
-    expect(planBump({version: '3.0.1', pkgVersion: '3.0.0', ...at(40, 40)}).newCode).toBe(41);
-  });
-
-  it('a 2.x stays one more: the jump is for Pro builds only', () => {
     const plan = planBump({version: '2.8.1', pkgVersion: '2.8.0', ...at(24, 24)});
     expect([plan.newCode, plan.newBuild]).toEqual([25, 25]);
   });
@@ -119,17 +101,7 @@ describe('the first 3.0 build', () => {
     expect([pro.newCode, pro.newBuild]).toEqual([46, 46]);
   });
 
-  it('standing rule: once the app is 3.x, no shipped build number is below FIRST_3_0_BUILD', () => {
-    const version = JSON.parse(fs.readFileSync(fromRoot('package.json'), 'utf8')).version as string;
-    if (Number(version.split('.')[0]) < PRO_MAJOR) {
-      return; // still 2.x: the bump above is what moves it
-    }
-    const code = Number(/versionCode\s+(\d+)/.exec(fs.readFileSync(fromRoot('android/app/build.gradle'), 'utf8'))?.[1]);
-    const builds = [
-      ...fs
-        .readFileSync(fromRoot('ios/zero.xcodeproj/project.pbxproj'), 'utf8')
-        .matchAll(/CURRENT_PROJECT_VERSION\s*=\s*(\d+);/g),
-    ].map(match => Number(match[1]));
-    expect(Math.min(code, ...builds)).toBeGreaterThanOrEqual(FIRST_3_0_BUILD);
+  it('no longer reads src/pro/eligibility.ts, which is gone', () => {
+    expect(fs.readFileSync(fromRoot('scripts', 'bump-version.js'), 'utf8')).not.toMatch(/eligibility|FIRST_3_0_BUILD/);
   });
 });

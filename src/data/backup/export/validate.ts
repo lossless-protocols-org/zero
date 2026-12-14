@@ -241,7 +241,15 @@ const exportDataSchema = z.object({
   recurring: z.array(recurringRuleSchema).default([]),
 });
 
-const exportEnvelopeSchema = z.object({
+/**
+ * The v6 envelope: CLOSED since 3.0.0 (launch item A-02). 3.0.0's reader is this plain `z.object`,
+ * which drops a field it does not know without a word, so a field added, removed or renamed in any
+ * schema above is a new format: bump CURRENT_EXPORT_VERSION to 7 (3.0.0 then refuses the file with
+ * its "newer version" message) and freeze a new copy. __tests__/contract/v6FormatFrozen.test.ts
+ * holds every field here to the frozen 3.0.0 reader's.
+ * @internal test
+ */
+export const exportEnvelopeSchema = z.object({
   key: z.string(),
   version: z.number().optional(),
   data: exportDataSchema,

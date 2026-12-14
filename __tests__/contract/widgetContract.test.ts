@@ -27,6 +27,7 @@ const text: Text = {
   addIncome: 'Money in',
   hidden: '••••',
   hiddenSummary: '%@ spending hidden',
+  hiddenIncome: 'Money in hidden',
   left: amount => `${amount} left`,
   over: amount => `${amount} over budget`,
   incomeLine: (received, kept, keptText) =>

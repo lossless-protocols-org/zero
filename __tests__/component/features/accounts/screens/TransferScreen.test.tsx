@@ -66,7 +66,7 @@ beforeEach(async () => {
   yuva = await services.createDebtor('Yuva', seed.userId, null, 'Friends', null);
   resetDialogs();
   jest.mocked(goBack).mockClear();
-  setEntitlement({state: 'lifetime'});
+  setEntitlement({state: 'subscribed'});
   setMockTranslations({...ACCOUNTS_ENGLISH, 'money.move': 'Move'});
   // The box lines teach for three views (HintDisclosure): each test starts on a first view.
   for (const id of ['accounts.moveFootCard', 'accounts.moveLineLoan', 'accounts.moveLinePerson']) {

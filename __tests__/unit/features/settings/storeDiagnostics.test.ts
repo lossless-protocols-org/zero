@@ -52,14 +52,10 @@ it('says when the store did not say, and why, and when Pro ended', () => {
   expect(lines).toContain('store: did not say (noStore)');
 });
 
-it('says when a lifetime owner is still being charged for a subscription', () => {
-  const entitlement = {
-    ...NO_ENTITLEMENT,
-    state: 'lifetime' as const,
-    productId: 'zero_pro_lifetime',
-    alsoSubscribed: true,
-  };
+it('names the state alone: no second-subscription remark is left', () => {
+  const entitlement = {...NO_ENTITLEMENT, state: 'subscribed' as const, productId: 'zero_pro_yearly'};
   const lines = storeDiagnosticLines({entitlement, lastAnswer: {kind: 'known', records: 2}}, null);
-  expect(lines[0]).toBe('pro: lifetime (a subscription is still renewing)');
+  expect(lines[0]).toBe('pro: subscribed');
+  expect(lines[1]).toBe('product: zero_pro_yearly');
   expect(lines).toContain('store: answered, 2 records');
 });

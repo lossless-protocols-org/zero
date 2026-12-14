@@ -43,7 +43,7 @@ it('without Pro: no add on the Income tab, and the note says why', async () => {
 });
 
 it('with Pro: the add opens the form for an income category, and the Free note is gone', async () => {
-  await act(async () => setEntitlement({state: 'lifetime'}));
+  await act(async () => setEntitlement({state: 'subscribed'}));
   await openIncomeTab();
   expect(screen.queryByText('categories.incomeFreeNote')).toBeNull();
   const add = screen.getByLabelText('categories.addIncomeCategory');

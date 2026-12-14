@@ -1,0 +1,109 @@
+{
+  "key": "zeroVt3zA7vQg9jN1xDk",
+  "version": 3,
+  "data": {
+    "users": [
+      {
+        "username": "TestUser",
+        "email": "test@zero.app"
+      }
+    ],
+    "categories": [
+      {"name": "Food", "icon": "utensils-crossed", "color": "#6E8E55"},
+      {"name": "Shopping", "icon": "shopping-bag", "color": "#A870A8"},
+      {"name": "Travel", "icon": "plane", "color": "#D06850"},
+      {"name": "Utilities", "icon": "wifi", "color": "#BF6B30"},
+      {"name": "Entertainment", "icon": "gamepad-2", "color": "#4588BB"}
+    ],
+    "expenses": [
+      {
+        "title": "Cà phê",
+        "amount": 35000,
+        "description": "Zero-decimal: should show 35,000 or 35.000",
+        "category": {"name": "Food"},
+        "date": "2026-06-01T09:00:00"
+      },
+      {
+        "title": "Cơm trưa",
+        "amount": 85000,
+        "description": "Zero-decimal: 85,000",
+        "category": {"name": "Food"},
+        "date": "2026-06-01T12:30:00"
+      },
+      {
+        "title": "Siêu thị",
+        "amount": 750000,
+        "description": "Zero-decimal: 750,000",
+        "category": {"name": "Shopping"},
+        "date": "2026-06-02T10:00:00"
+      },
+      {
+        "title": "Điện thoại",
+        "amount": 12500000,
+        "description": "Zero-decimal: 12,500,000",
+        "category": {"name": "Shopping"},
+        "date": "2026-06-03T14:00:00"
+      },
+      {
+        "title": "Thuê nhà",
+        "amount": 8000000,
+        "description": "Zero-decimal: 8,000,000",
+        "category": {"name": "Utilities"},
+        "date": "2026-06-01T00:00:00"
+      },
+      {
+        "title": "Vé máy bay",
+        "amount": 5500000,
+        "description": "Zero-decimal: 5,500,000",
+        "category": {"name": "Travel"},
+        "date": "2026-06-05T08:00:00"
+      },
+      {
+        "title": "Du lịch",
+        "amount": 25000000,
+        "description": "Zero-decimal: 25,000,000",
+        "category": {"name": "Travel"},
+        "date": "2026-06-06T10:00:00"
+      },
+      {
+        "title": "Xe máy",
+        "amount": 45000000,
+        "description": "Zero-decimal: 45,000,000",
+        "category": {"name": "Shopping"},
+        "date": "2026-06-07T11:00:00"
+      },
+      {
+        "title": "Đặt cọc nhà",
+        "amount": 500000000,
+        "description": "Zero-decimal: 500,000,000",
+        "category": {"name": "Utilities"},
+        "date": "2026-06-08T09:00:00"
+      },
+      {
+        "title": "YouTube Premium",
+        "amount": 79000,
+        "description": "Zero-decimal: 79,000",
+        "category": {"name": "Entertainment"},
+        "date": "2026-06-09T08:00:00"
+      }
+    ],
+    "currencies": [{"code": "VND", "symbol": "₫", "name": "Vietnamese Dong"}],
+    "debtors": [{"title": "Minh", "icon": "user", "type": "Person", "color": "#3A85B5"}],
+    "debts": [
+      {
+        "amount": 2000000,
+        "description": "Dinner",
+        "debtor": {"title": "Minh"},
+        "date": "2026-06-01T15:00:00",
+        "type": "Lend"
+      },
+      {
+        "amount": 100000000,
+        "description": "Motorbike loan",
+        "debtor": {"title": "Minh"},
+        "date": "2026-06-02T10:00:00",
+        "type": "Borrow"
+      }
+    ]
+  }
+}

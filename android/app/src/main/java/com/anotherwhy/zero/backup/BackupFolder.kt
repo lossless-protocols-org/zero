@@ -121,7 +121,8 @@ class BackupFolder(private val context: Context) {
    * Writes `bytes` as the day's backup, replacing an earlier one of that day,
    * then deletes what is past `keep`. The day's old file is never deleted
    * before the new one has its name: the new one is written and synced as a
-   * partial, the old one is renamed aside, the partial takes the name, and only
+   * partial and read back (its size and header must be what was written, or
+   * the run fails), the old one is renamed aside, the partial takes the name, and only
    * then does the old one go. If the swap fails, the old one gets its name back.
    */
   fun write(day: String, bytes: ByteArray, keep: Int): String {
@@ -151,6 +152,19 @@ class BackupFolder(private val context: Context) {
         stream.flush()
         it.fileDescriptor.sync()
       }
+    }
+    // Read back before the old file is touched (launch item A-11): a file the folder cut short
+    // fails the run here, with the day's earlier backup still in place under its name.
+    try {
+      val readBack = resolver.openInputStream(partial) ?: throw IOException("the new backup could not be read back")
+      readBack.use { BackupFormat.checkWritten(bytes, it) }
+    } catch (e: IOException) {
+      try {
+        DocumentsContract.deleteDocument(resolver, partial)
+      } catch (ignored: Exception) {
+        // A partial that will not go is removed by the next write.
+      }
+      throw e
     }
     val aside =
         before[finalName]?.let {

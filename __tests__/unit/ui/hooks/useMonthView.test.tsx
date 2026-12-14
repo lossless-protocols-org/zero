@@ -98,7 +98,7 @@ it('names the month for its title: the name alone this year, the short form anot
 // 3.0 (P11): months that start on the user's salary day (Pro).
 describe('with months starting on the 20th', () => {
   beforeAll(() => {
-    setEntitlement({state: 'lifetime'});
+    setEntitlement({state: 'subscribed'});
     setStoredMonthStartDay(20);
   });
   afterAll(() => {
@@ -154,7 +154,7 @@ describe('with months starting on the 20th', () => {
       days: 30,
     });
     expect(view.result.current.totals).toMatchObject({spent: 20, count: 1});
-    setEntitlement({state: 'lifetime'});
+    setEntitlement({state: 'subscribed'});
   });
 });
 
@@ -163,7 +163,7 @@ it('a selection of its own goes back to today’s month when the start day chang
   const view = await renderHookInApp(() => useMonthNavigation({shared: false}));
   expect(view.result.current).toMatchObject({yearMonth: '2026-11', isCurrentMonth: true});
   await act(async () => {
-    setEntitlement({state: 'lifetime'});
+    setEntitlement({state: 'subscribed'});
     setStoredMonthStartDay(20);
   });
   // On the 15th, with months starting on the 20th, '2026-11' would be days that have not come.

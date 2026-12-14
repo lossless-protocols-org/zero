@@ -48,7 +48,10 @@ class GooglePlayStore(context: Context) : PlayStore {
             val reported = purchases.orEmpty().map(::storePurchase)
             main.post { onPurchasesUpdated?.invoke(storeResult(result), reported) }
           }
-          // Required by Play for one-time products: cash and bank-approved payments clear later.
+          // The library requires this switch on every client, as Google's own set-up does, although
+          // zero sells no one-time product (the capture build's hidden key check needs it to be
+          // pending; PurchaseSample.KEY_CHECK). Pending subscription payments are left off: Play offers
+          // them only for prepaid plans (`enablePrepaidPlans()`), and zero sells none.
           .enablePendingPurchases(PendingPurchasesParams.newBuilder().enableOneTimeProducts().build())
           .build()
 
@@ -101,10 +104,10 @@ class GooglePlayStore(context: Context) : PlayStore {
     }
   }
 
-  override fun purchases(type: ProductType, includeSuspended: Boolean, done: (StoreResult, List<StorePurchase>) -> Unit) {
+  override fun purchases(includeSuspended: Boolean, done: (StoreResult, List<StorePurchase>) -> Unit) {
     val params =
         QueryPurchasesParams.newBuilder()
-            .setProductType(playType(type))
+            .setProductType(BillingClient.ProductType.SUBS)
             // Paused or on hold: still the user's, with no access. Without this they are simply not returned.
             .includeSuspendedSubscriptions(includeSuspended)
             .build()
@@ -114,13 +117,13 @@ class GooglePlayStore(context: Context) : PlayStore {
     }
   }
 
-  override fun products(ids: List<String>, type: ProductType, done: (StoreResult, List<PlayProduct>) -> Unit) {
-    details(ids, type) { result, found -> done(result, found.map(::playProduct)) }
+  override fun products(ids: List<String>, done: (StoreResult, List<PlayProduct>) -> Unit) {
+    details(ids) { result, found -> done(result, found.map(::playProduct)) }
   }
 
-  private fun details(ids: List<String>, type: ProductType, done: (StoreResult, List<ProductDetails>) -> Unit) {
+  private fun details(ids: List<String>, done: (StoreResult, List<ProductDetails>) -> Unit) {
     val products =
-        ids.map { QueryProductDetailsParams.Product.newBuilder().setProductId(it).setProductType(playType(type)).build() }
+        ids.map { QueryProductDetailsParams.Product.newBuilder().setProductId(it).setProductType(BillingClient.ProductType.SUBS).build() }
     client.queryProductDetailsAsync(QueryProductDetailsParams.newBuilder().setProductList(products).build()) { result, found ->
       // A product Play could not fetch (not found, no offer for this buyer) is in the
       // unfetched list, and simply not offered here.
@@ -129,9 +132,9 @@ class GooglePlayStore(context: Context) : PlayStore {
     }
   }
 
-  override fun launch(activity: Activity, productId: String, type: ProductType, offerToken: String?, done: (StoreResult) -> Unit) {
+  override fun launch(activity: Activity, productId: String, offerToken: String?, done: (StoreResult) -> Unit) {
     // Fetched afresh for every purchase: Google warns that a cached ProductDetails can fail the flow.
-    details(listOf(productId), type) { fetched, found ->
+    details(listOf(productId)) { fetched, found ->
       if (!fetched.ok) return@details done(fetched)
       val product =
           found.firstOrNull { it.productId == productId }
@@ -139,17 +142,37 @@ class GooglePlayStore(context: Context) : PlayStore {
       // The token the app chose from getProducts; failing that, the offer zero sells.
       val token =
           offerToken
-              ?: when (type) {
-                ProductType.SUBSCRIPTION -> PlayOffers.chosen(playProduct(product).offers)?.offerToken
-                ProductType.ONE_TIME -> product.oneTimePurchaseOfferDetailsList?.firstOrNull()?.offerToken
-              }
-      if (type == ProductType.SUBSCRIPTION && token == null) {
-        return@details done(StoreResult(StoreResult.Code.UNAVAILABLE, "noOffer"))
-      }
-      val item = BillingFlowParams.ProductDetailsParams.newBuilder().setProductDetails(product)
-      if (!token.isNullOrEmpty()) item.setOfferToken(token)
+              ?: PlayOffers.chosen(productId, playProduct(product).offers)?.offerToken
+              ?: return@details done(StoreResult(StoreResult.Code.UNAVAILABLE, "noOffer"))
+      val item = BillingFlowParams.ProductDetailsParams.newBuilder().setProductDetails(product).setOfferToken(token)
       val params = BillingFlowParams.newBuilder().setProductDetailsParamsList(listOf(item.build())).build()
       done(storeResult(client.launchBillingFlow(activity, params)))
+    }
+  }
+
+  /**
+   * The capture build's key check only (PurchaseSample.KEY_CHECK). Asked as a one-time product,
+   * with the offer token of the first purchase option Play offers this buyer, when it gives one;
+   * otherwise launched without a token. A library error is reported, not thrown, so the key
+   * check's log always says how it ended.
+   */
+  override fun launchOneTime(activity: Activity, productId: String, done: (StoreResult) -> Unit) {
+    val asked = QueryProductDetailsParams.Product.newBuilder().setProductId(productId).setProductType(BillingClient.ProductType.INAPP).build()
+    client.queryProductDetailsAsync(QueryProductDetailsParams.newBuilder().setProductList(listOf(asked)).build()) { result, found ->
+      main.post {
+        if (result.responseCode != BillingResponseCode.OK) return@post done(storeResult(result))
+        val product =
+            found.productDetailsList.firstOrNull { it.productId == productId }
+                ?: return@post done(StoreResult(StoreResult.Code.UNAVAILABLE, "ITEM_UNAVAILABLE"))
+        try {
+          val item = BillingFlowParams.ProductDetailsParams.newBuilder().setProductDetails(product)
+          product.oneTimePurchaseOfferDetailsList?.firstOrNull()?.offerToken?.takeIf { it.isNotEmpty() }?.let(item::setOfferToken)
+          val params = BillingFlowParams.newBuilder().setProductDetailsParamsList(listOf(item.build())).build()
+          done(storeResult(client.launchBillingFlow(activity, params)))
+        } catch (error: RuntimeException) {
+          done(StoreResult(StoreResult.Code.ERROR, "launchBillingFlow: ${error.javaClass.simpleName}"))
+        }
+      }
     }
   }
 
@@ -161,12 +184,6 @@ class GooglePlayStore(context: Context) : PlayStore {
 
   companion object {
     private const val CONNECT_TIMEOUT_MS = 10_000L
-
-    private fun playType(type: ProductType) =
-        when (type) {
-          ProductType.SUBSCRIPTION -> BillingClient.ProductType.SUBS
-          ProductType.ONE_TIME -> BillingClient.ProductType.INAPP
-        }
 
     /** Play's response code as the app acts on it. Anything not listed, today's or a later library's, is an error. */
     fun storeResult(code: Int): StoreResult =
@@ -205,13 +222,9 @@ class GooglePlayStore(context: Context) : PlayStore {
             signature = purchase.signature,
         )
 
-    private fun playProduct(details: ProductDetails): PlayProduct {
-      val oneTime = details.oneTimePurchaseOfferDetails
-      return PlayProduct(
+    private fun playProduct(details: ProductDetails): PlayProduct =
+      PlayProduct(
           productId = details.productId,
-          oneTimePrice = oneTime?.formattedPrice,
-          oneTimeCurrency = oneTime?.priceCurrencyCode,
-          oneTimeOfferToken = details.oneTimePurchaseOfferDetailsList?.firstOrNull()?.offerToken,
           offers =
               details.subscriptionOfferDetails.orEmpty().map { offer ->
                 SubscriptionOffer(
@@ -231,7 +244,6 @@ class GooglePlayStore(context: Context) : PlayStore {
                         },
                   )
               },
-        )
-    }
+      )
   }
 }

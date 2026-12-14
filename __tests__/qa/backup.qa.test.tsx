@@ -3,7 +3,7 @@
  * restore. A rich record (richRecord.ts) touching every table is exported,
  * wiped and restored; the data part must come back byte for byte and every
  * figure must be the same. Older files (the legacy fixtures and the currency
- * set in references/test_data), wrong, corrupt and too-new files through the
+ * set in __tests__/fixtures/currency-backups), wrong, corrupt and too-new files through the
  * onboarding restore hook; the encrypted backup's JSON (what the automatic
  * backup hands the vault) restored through the passphrase path; the CSV;
  * delete all data; a currency change. Real LokiJS database and services; the
@@ -36,6 +36,7 @@ import {backUpNow} from '../../src/pro/autoBackup';
 import {renderHookInApp} from '../harness/render';
 import {resetDialogs} from '../harness/mocks/dialogs';
 import {fromRoot} from '../harness/paths';
+import {seedCategory} from '../harness/seedCategory';
 import {backupText, dataOf, restorable, seedRichRecord, type RichRecord} from './richRecord';
 
 jest.mock('react-i18next', () => require('../harness/mocks/reactI18next'));
@@ -175,7 +176,10 @@ describe('BAK round trip: export → wipe → restore on a rich record', () => {
     // "Snacks" is added, never used, removed (archived); later a new "Snacks" is made and used.
     const old = await createCategory('Snacks', seed.userId, 'cookie', '#123456', 'expense');
     await softDeleteCategoryById(old);
-    const fresh = await createCategory('Snacks', seed.userId, 'candy', '#654321', 'expense');
+    // 3.0 refuses a new category under an archived one's name (launch item A-05), but data made
+    // before 3.0 can hold such a pair, so the active twin is written as a row, as old data has it.
+    const fresh = 'snacks-active';
+    await seedCategory(database, fresh, {userId: seed.userId, name: 'Snacks'});
     await createExpense(seed.userId, 'Chips', 40, '', fresh, '2026-10-05T10:00:00');
     const first = await backupText();
     await restoreText(first);
@@ -186,7 +190,9 @@ describe('BAK round trip: export → wipe → restore on a rich record', () => {
 describe('BAK older files restore', () => {
   const legacyDir = path.join(__dirname, '..', 'contract', 'fixtures', 'legacy');
   const legacy = fs.readdirSync(legacyDir).filter(f => f.endsWith('.json'));
-  const currencySet = fs.readdirSync(fromRoot('references', 'test_data')).filter(f => f.endsWith('.json'));
+  const currencySet = fs
+    .readdirSync(fromRoot('__tests__', 'fixtures', 'currency-backups'))
+    .filter(f => f.endsWith('.json'));
 
   it.each(legacy)('BAK-OLD %s restores, and its backup is a fixed point', async file => {
     const raw: unknown = JSON.parse(fs.readFileSync(path.join(legacyDir, file), 'utf8'));
@@ -197,7 +203,8 @@ describe('BAK older files restore', () => {
   });
 
   it.each(currencySet)('BAK-CUR %s restores with its currency and every expense total', async file => {
-    const raw = JSON.parse(fs.readFileSync(fromRoot('references', 'test_data', file), 'utf8')) as {
+    // Cast: the fixture files are backups this test wrote; a wrong shape fails the assertions below.
+    const raw = JSON.parse(fs.readFileSync(fromRoot('__tests__', 'fixtures', 'currency-backups', file), 'utf8')) as {
       data: {currencies: Array<{code: string}>; expenses: Array<{amount: number}>};
     }; // a committed fixture of the backup format
     const {userId} = await importAllData(restorable(raw));

@@ -9,6 +9,7 @@
  * point (the keyboard's comma is turned into one as it is typed, exactly as in
  * a plain amount field); grouping separators are never accepted.
  */
+import {toLatinDigits} from './amountInput';
 
 export type AmountOperator = '+' | '−' | '×' | '÷';
 
@@ -19,7 +20,7 @@ type AmountExpressionResult =
   | {kind: 'empty'}
   /** `isSum`: the text had an operator, so the field should show `value` once committed. */
   | {kind: 'value'; value: number; isSum: boolean}
-  | {kind: 'error'; reason: 'divideByZero' | 'negative' | 'tooLarge'};
+  | {kind: 'error'; reason: 'divideByZero' | 'negative' | 'tooLarge' | 'decimals'};
 
 /** What a hardware keyboard or a paste may type for each operator. */
 const ALIASES: Readonly<Record<string, AmountOperator>> = {
@@ -42,16 +43,16 @@ const isOperator = (c: string): c is AmountOperator => c === '+' || c === '−' 
  * dot, operator look-alikes become the four operators, anything else is
  * dropped. A sum never starts with an operator, two operators in a row keep
  * the last (a changed mind, not an error), and each number keeps one point.
- * Decimals are kept as typed, even past the currency's (`_maxDecimals`, kept
- * for the callers): "12.5" in yen is never "125" (F88, ruling A8), and a third
- * decimal is never cut (F82, ruling C23). A single amount reaches the form as
+ * Decimals are kept as typed, even past the currency's: "12.5" in yen is
+ * never "125" (F88, ruling A8), and a third decimal is never cut (F82,
+ * ruling C23). A single amount reaches the form as
  * typed and the amount rules say why it cannot be saved; a sum's result is
  * rounded to the currency by evaluateAmountExpression and shown.
  */
-export const normalizeAmountExpression = (text: string, _maxDecimals: number): string => {
+export const normalizeAmountExpression = (text: string): string => {
   let out = '';
   let point = false;
-  for (const raw of text.replace(/,/g, '.')) {
+  for (const raw of toLatinDigits(text).replace(/,/g, '.')) {
     const op = ALIASES[raw];
     if (op) {
       if (out === '') {
@@ -80,8 +81,7 @@ export const normalizeAmountExpression = (text: string, _maxDecimals: number): s
 };
 
 /** Appends an operator key's sign (the calculator row), following normalizeAmountExpression's rules. */
-export const appendAmountOperator = (text: string, op: AmountOperator, maxDecimals: number): string =>
-  normalizeAmountExpression(text + op, maxDecimals);
+export const appendAmountOperator = (text: string, op: AmountOperator): string => normalizeAmountExpression(text + op);
 
 /** True when the text is a sum rather than a single amount. */
 export const isAmountSum = (text: string): boolean => [...text].some(isOperator);
@@ -113,11 +113,11 @@ const roundTo = (value: number, decimals: number): number => {
 /**
  * The value of a calculator field's text, rounded to the currency's
  * `decimals`. A trailing operator is ignored ("120+" reads 120) so the live
- * result never flickers to an error mid-typing. Division by zero and a result
- * below zero are errors; anything that is not a sum of numbers is empty.
+ * result never flickers to an error mid-typing. Division by zero, a result
+ * below zero and a figure with more decimals than the currency has are errors; anything that is not a sum of numbers is empty.
  */
 export const evaluateAmountExpression = (text: string, decimals: number): AmountExpressionResult => {
-  const clean = normalizeAmountExpression(text, Math.max(decimals, 0));
+  const clean = normalizeAmountExpression(text);
   const body = clean.replace(/[+−×÷]$/, '');
   if (body === '') {
     return {kind: 'empty'};
@@ -140,6 +140,11 @@ export const evaluateAmountExpression = (text: string, decimals: number): Amount
   }
   if (numbers.some(n => !Number.isFinite(n))) {
     return {kind: 'error', reason: 'tooLarge'}; // a number longer than a double holds
+  }
+  // A figure the currency cannot hold ("1.234" in rupees, often a keyed "1,234") is refused, as it
+  // is with the calculator off (F82): rounded into a sum it would save 6.23 for "1,234+5" (W7).
+  if (body.split(/[+−×÷]/).some(figure => figure.includes('.') && figure.length - figure.indexOf('.') - 1 > decimals)) {
+    return {kind: 'error', reason: 'decimals'};
   }
 
   // × and ÷ first, left to right, into a list of terms joined by + and −.

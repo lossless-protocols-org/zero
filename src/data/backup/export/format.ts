@@ -28,6 +28,11 @@ import type {ExportData} from './validate';
  *                 one). Additions only, so 2.8's validator accepts a v6 file and
  *                 then refuses it as too new: the only path to its "update the
  *                 app" message (__tests__/contract/v6RefusedBy28.test.ts).
+ *                 CLOSED with 3.0.0 (launch item A-02): 3.0.0's own reader is
+ *                 frozen in __tests__/contract/frozen/v3.0.0 and
+ *                 v6FormatFrozen.test.ts fails if a v6 field is added, removed,
+ *                 renamed or retyped. Search and tags, and anything else new,
+ *                 are v7.
  *
  * RULES:
  *   - Bump when the ExportData shape or data semantics change.

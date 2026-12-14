@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- initialLayout: shown for the moment between placing the widget and its first update. -->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layoutDirection="ltr"
     android:id="@android:id/background"
     style="@style/ZeroWidget.Root"
     android:gravity="center"

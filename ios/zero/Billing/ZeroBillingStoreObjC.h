@@ -24,7 +24,6 @@ NS_ASSUME_NONNULL_BEGIN
 + (void)getEntitlements:(void (^)(NSString *json))completion;
 + (void)restore:(void (^)(NSString *json))completion;
 + (void)openManageSubscriptions:(void (^)(NSString *_Nullable failure))completion;
-+ (void)getOriginalInstall:(void (^)(NSString *json))completion;
 @end
 
 NS_ASSUME_NONNULL_END

@@ -28,22 +28,27 @@ struct SpendingCard: View {
   let s: WidgetSnapshot
   var body: some View {
     VStack(alignment: .leading, spacing: 4) {
-      Text(s.monthLabel).font(.subheadline).foregroundStyle(.secondary)
+      // The month and figures are spoken once, as the summary: with amounts hidden it says so,
+      // never the mask (ruling C7).
+      Text(s.monthLabel).font(.subheadline).foregroundStyle(.secondary).accessibilityHidden(true)
       Text(s.spentMonth)
         .font(.system(size: 34, weight: .semibold, design: .rounded))
         .monospacedDigit()
         .lineLimit(1)
         .minimumScaleFactor(0.5)
+        .accessibilityLabel(s.spokenSummary)
       HStack(spacing: 4) {
         Text(s.labels.today).foregroundStyle(.secondary)
         Text(s.spentToday).fontWeight(.medium)
       }
       .font(.subheadline)
+      .accessibilityHidden(true)
       if let budget = s.budget {
         Text(budget.text).font(.footnote).foregroundStyle(budget.over ? ZeroColors.warning : Color.secondary)
       }
       if let income = s.incomeLine {
-        Text(income).font(.footnote).foregroundStyle(.secondary)
+        // Amounts hidden: VoiceOver says "Money in hidden", never the mask (N-56).
+        Text(income).font(.footnote).foregroundStyle(.secondary).accessibilityLabel(s.spokenIncome ?? income)
       }
     }
     .frame(maxWidth: .infinity, alignment: .leading)
@@ -108,6 +113,8 @@ struct UndoBar: View {
 
 // MARK: - The "add again" snippet (iOS 26+: buttons work inside Siri and Spotlight)
 
+// An App Shortcut and its snippet: the app only (ZeroIntents.swift, D-03).
+#if !ZERO_WIDGET
 /// "Add again in zero": this month's figures with the "add again" entries as
 /// buttons and Undo for the last one, all working in place.
 @available(iOS 26.0, *)
@@ -132,6 +139,8 @@ struct AgainMenuIntent: AppIntent {
     return .result(snippetIntent: AgainSnippetIntent())
   }
 }
+
+#endif
 
 @available(iOS 17.0, *)
 struct AgainSnippetView: View {

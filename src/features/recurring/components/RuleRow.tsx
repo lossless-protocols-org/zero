@@ -19,6 +19,9 @@ interface RuleRowProps {
   onPress: () => void;
 }
 
+/** This year, as the 'YYYY-MM-DD' day keys write it. */
+const thisYear = (): string => String(new Date().getFullYear());
+
 /**
  * One rule under "Everything that repeats" (board a-comingup), as the app's
  * card Row (owner walk 2026-12-12, Coming up r2): its category's icon, its
@@ -34,10 +37,13 @@ export const RuleRow: React.FC<RuleRowProps> = ({rule, category, toAccount, pays
   const formatAmount = useFormatAmount();
   const statusKey = STATUS_LABEL[rule.status];
   const how = statusKey === undefined ? cadenceWord(rule.cadence, rule.interval, t) : t(statusKey);
-  // C32 (manual-2026-12 F134): the line says the next date in full.
+  // C32 (manual-2026-12 F134): the line says the next date in full. With its year when that is not
+  // this year (launch fix run): "every 8 years · next 1 Dec" did not say which December.
   const next =
     statusKey === undefined && rule.nextRun
-      ? t('recurring.nextOn', {date: formatDisplayDate(rule.nextRun, 'dayMonth')})
+      ? t('recurring.nextOn', {
+          date: formatDisplayDate(rule.nextRun, rule.nextRun.startsWith(`${thisYear()}-`) ? 'dayMonth' : 'date'),
+        })
       : '';
   // C30 (F121): a rule with no name (money in may have none) is called by its category.
   const title = rule.title || (category?.name ?? '');

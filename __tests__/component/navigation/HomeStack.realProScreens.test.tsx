@@ -129,7 +129,7 @@ it.each(names)('without Pro, %s is not in the navigator and cannot be opened', a
 });
 
 it.each(names)('with Pro, %s exists and opens', async name => {
-  await act(async () => setEntitlement({state: 'lifetime'}));
+  await act(async () => setEntitlement({state: 'subscribed'}));
   await mount();
   expect(routeNames()).toContain(name);
   await act(async () => navigation.navigate(name));

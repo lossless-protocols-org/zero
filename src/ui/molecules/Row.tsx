@@ -3,6 +3,7 @@ import {
   StyleSheet,
   TouchableOpacity,
   View,
+  useWindowDimensions,
   type AccessibilityActionEvent,
   type AccessibilityActionInfo,
   type AccessibilityRole,
@@ -38,6 +39,8 @@ export interface RowProps {
    * in a list is one height, 52; owner walk 2026-12-12), two in a grouped row. From 1.3× all of it (F110, F27).
    */
   subtitle?: string;
+  /** The line is an instruction that must be read to the end (B-32): it wraps in full at every size. */
+  subtitleWraps?: boolean;
   /** A money figure at the end, in the app's amount style. */
   amount?: string;
   amountColor?: string;
@@ -90,6 +93,13 @@ export interface RowProps {
 
 const TILE_TINT_ALPHA = 0.12;
 
+/**
+ * E-11: from 2× (Android's largest, iOS's AX3 and up) the tile and the end of the row (chevron,
+ * control) take a line of their own above the words, so the title has the full width and a word
+ * is not broken inside itself ("Restore purchase|s" beside a tile and a chevron at AX5).
+ */
+export const STACK_FROM = 2;
+
 /** The gap under a card row; a swiped card row's wrapper takes it (see `gapBelow`). 6, was 8 (owner walk 2026-12-12). */
 const ROW_CARD_GAP = 6;
 
@@ -136,6 +146,7 @@ const RowView: React.FC<RowProps> = ({
   titleColor,
   titleAccessory,
   subtitle,
+  subtitleWraps = false,
   amount,
   amountColor,
   amountNote,
@@ -163,6 +174,9 @@ const RowView: React.FC<RowProps> = ({
   const colors = useThemeColors();
   // P4-C4 and the M1/H1 rule: from 1.3× the subtitle takes two lines and the amount goes under the title.
   const largeText = useLargeText();
+  // Only with large text on (one switch with useLargeText, which some screens' tests set by hand).
+  const {fontScale} = useWindowDimensions();
+  const stacked = largeText && fontScale >= STACK_FROM;
   const pressable = Boolean(onPress || onLongPress);
   const isCard = container === 'card';
   // Owner walk 2026-12-12 (device feedback): every card is one height at the default size, so its
@@ -201,46 +215,74 @@ const RowView: React.FC<RowProps> = ({
 
   // A card's rows are inset; a form's are flush with its fields (owner walk 2026-12-12).
   const inset = useContext(RowInsetContext) || isCard;
-  const body = (
-    <View
-      testID={testID ? `${testID}-body` : 'row-body'}
-      style={[
-        styles.body,
-        inset ? styles.inset : null,
-        density === 'compact' ? styles.compact : styles.regular,
-        (dimmed || disabled) && gs.dimmed,
-      ]}>
-      <RowTile icon={icon} dynamicIcon={dynamicIcon} tint={tint} tile={tile} />
-      <View style={[gs.flex1, styles.texts]}>
-        <View style={[gs.rowCenter, styles.titleLine]}>
-          <PrimaryText
-            token="body"
-            weight="medium"
-            color={titleColor}
-            // M1 (verify 2026-12-06): at large text the title wraps instead of being cut; at the
-            // default size it takes a second line before it cuts (F155: "You lent ₹500 · from Bank A").
-            numberOfLines={textLines}
-            style={titleAccessory ? gs.flexShrink : undefined}>
-            {title}
-          </PrimaryText>
-          {titleAccessory ?? null}
-        </View>
-        {subtitle ? (
-          <PrimaryText token="meta" color={colors.secondaryText} numberOfLines={textLines}>
-            {subtitle}
-          </PrimaryText>
-        ) : null}
-        {largeText && amountBlock ? <View testID="row-amount-under">{amountBlock}</View> : null}
-        {largeText && valueText ? <View testID="row-value-under">{valueText}</View> : null}
-      </View>
-      {!largeText && amountBlock ? <View testID="row-amount-end">{amountBlock}</View> : null}
-      {!largeText && valueText ? <View testID="row-value-end">{valueText}</View> : null}
+  const tileNode = <RowTile icon={icon} dynamicIcon={dynamicIcon} tint={tint} tile={tile} />;
+  const hasTile = Boolean(tile) || Boolean(icon) || dynamicIcon !== undefined;
+  const endNode = (
+    <>
       {trailing ?? null}
       {showChevron ? (
         <View testID="row-chevron">
           <Icon name="chevron-right" size={16} color={colors.secondaryText} />
         </View>
       ) : null}
+    </>
+  );
+  const hasEnd = Boolean(trailing) || showChevron;
+  const words = (
+    <View style={[stacked ? null : gs.flex1, styles.texts]}>
+      {/* Stacked, a tag goes under the title: beside it, it squeezed "Electricity bill" to "Electr / icity" (E-11, W11). */}
+      <View testID="row-title-line" style={[stacked ? styles.titleLineStacked : gs.rowCenter, styles.titleLine]}>
+        <PrimaryText
+          token="body"
+          weight="medium"
+          color={titleColor}
+          // M1 (verify 2026-12-06): at large text the title wraps instead of being cut; at the
+          // default size it takes a second line before it cuts (F155: "You lent ₹500 · from Bank A").
+          numberOfLines={textLines}
+          style={titleAccessory && !stacked ? gs.flexShrink : undefined}>
+          {title}
+        </PrimaryText>
+        {titleAccessory ?? null}
+      </View>
+      {subtitle ? (
+        <PrimaryText token="meta" color={colors.secondaryText} numberOfLines={subtitleWraps ? undefined : textLines}>
+          {subtitle}
+        </PrimaryText>
+      ) : null}
+      {largeText && amountBlock ? <View testID="row-amount-under">{amountBlock}</View> : null}
+      {largeText && valueText ? <View testID="row-value-under">{valueText}</View> : null}
+    </View>
+  );
+  const body = (
+    <View
+      testID={testID ? `${testID}-body` : 'row-body'}
+      style={[
+        styles.body,
+        stacked ? styles.stacked : null,
+        inset ? styles.inset : null,
+        density === 'compact' ? styles.compact : styles.regular,
+        (dimmed || disabled) && gs.dimmed,
+      ]}>
+      {stacked ? (
+        <>
+          {hasTile || hasEnd ? (
+            <View testID="row-lead" style={[gs.rowCenter, styles.lead]}>
+              {tileNode}
+              <View style={gs.flex1} />
+              {endNode}
+            </View>
+          ) : null}
+          {words}
+        </>
+      ) : (
+        <>
+          {tileNode}
+          {words}
+          {!largeText && amountBlock ? <View testID="row-amount-end">{amountBlock}</View> : null}
+          {!largeText && valueText ? <View testID="row-value-end">{valueText}</View> : null}
+          {endNode}
+        </>
+      )}
     </View>
   );
 
@@ -316,8 +358,12 @@ const styles = StyleSheet.create({
   tile: {width: 36, height: 36, borderRadius: 10, alignItems: 'center', justifyContent: 'center'},
   // In a card only: in a form the row's words start on the fields' edge (RowInsetContext).
   inset: {paddingHorizontal: SPACE.lg},
+  // From 2×: the tile and the end on one line, the words under them across the full width.
+  stacked: {flexDirection: 'column', alignItems: 'stretch', gap: SPACE.xs},
+  lead: {gap: SPACE.md},
   texts: {gap: 2},
   titleLine: {gap: 6},
+  titleLineStacked: {flexDirection: 'column', alignItems: 'flex-start'},
   // The amount never shrinks (H2): the title gives way.
   amount: {flexShrink: 0},
   card: {borderRadius: RADIUS.md, overflow: 'hidden'},

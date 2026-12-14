@@ -41,7 +41,7 @@ it('says nothing when the last backup worked, when backup is off, or without Pro
   autoBackupStatusPreference.set('failed');
   await renderWithTheme(<AutoBackupBanner onPress={jest.fn()} />);
   expect(screen.queryByText('autoBackup.homeBanner')).toBeNull();
-  await act(async () => setEntitlement({state: 'lifetime'}));
+  await act(async () => setEntitlement({state: 'subscribed'}));
   expect(screen.getByText('autoBackup.homeBanner')).toBeTruthy();
   await act(async () => autoBackupStatusPreference.set('ok'));
   expect(screen.queryByText('autoBackup.homeBanner')).toBeNull();

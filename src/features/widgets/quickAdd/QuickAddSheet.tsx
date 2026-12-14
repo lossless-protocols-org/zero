@@ -1,5 +1,5 @@
-import React, {useRef} from 'react';
-import {Animated, Platform, Pressable, ScrollView, StyleSheet, TextInput, View} from 'react-native';
+import React, {useCallback, useEffect, useRef, useState} from 'react';
+import {Animated, BackHandler, Platform, Pressable, ScrollView, StyleSheet, TextInput, View} from 'react-native';
 import {useTranslation} from 'react-i18next';
 import {useSafeAreaInsets} from 'react-native-safe-area-context';
 import {PrimaryText} from '../../../ui/atoms/PrimaryText';
@@ -10,6 +10,9 @@ import {expenseDescriptionSchema} from '../../../i18n/validationSchema';
 import {Icon} from '../../../ui/atoms/Icons';
 import {CategoryContainer} from '../../../ui/molecules/CategoryContainer';
 import {useThemeColors} from '../../../ui/hooks/useThemeColors';
+import {useAskDiscard} from '../../../ui/hooks/useDiscardGuard';
+import {DialogProvider} from '../../../ui/context/DialogContext';
+import {DialogView} from '../../../ui/molecules/DialogView';
 import {gs, hitSlop} from '../../../ui/globalStyles';
 import {logRejection} from '../../../platform/errorLog';
 import {useQuickAdd, type QuickAddKind, type QuickAddPrefill} from './useQuickAdd';
@@ -36,9 +39,20 @@ const CARD_GAP = 16;
  * The quick-add sheet (2.8): a card at the bottom of a see-through window over
  * the home screen (Android) or over the app (QuickAddHost). Amount first (keyboard
  * up at once), then the category, an optional title, Save. Tapping outside,
- * Close or Back leave without saving. Motion: useSheetMotion.
+ * Close or Back leave without saving; with something typed they first ask
+ * "Discard changes?", as a screen does (N-64). Motion: useSheetMotion.
+ *
+ * The sheet has its own dialog host: Android's window (QuickAddRoot) has none,
+ * and in the app (iOS) the sheet is a modal screen, so a dialog drawn inside it
+ * is presented over it, while the card stays still.
  */
-export const QuickAddSheet: React.FC<QuickAddSheetProps> = ({kind, categoryId, ready, host, prefill}) => {
+export const QuickAddSheet: React.FC<QuickAddSheetProps> = props => (
+  <DialogProvider DialogView={DialogView}>
+    <QuickAddCard {...props} />
+  </DialogProvider>
+);
+
+const QuickAddCard: React.FC<QuickAddSheetProps> = ({kind, categoryId, ready, host, prefill}) => {
   const colors = useThemeColors();
   const {t} = useTranslation();
   const insets = useSafeAreaInsets();
@@ -48,7 +62,52 @@ export const QuickAddSheet: React.FC<QuickAddSheetProps> = ({kind, categoryId, r
   // the card over the keyboard, minus the room the keyboard covers anyway.
   const bottomPadding = Math.max(insets.bottom, CARD_GAP) + 4;
   const {cardMotion, scrimMotion, leave, onRootLayout} = useSheetMotion(bottomPadding - CARD_GAP, host);
-  const close = () => leave();
+  // N-64: `changed` is true while the form holds something typed that a leave would drop;
+  // `saving` while a save is in flight (QuickAddForm keeps both). `leaving` once the sheet is on
+  // its way out (Save, More details, Open zero, a leave asked for): no question is asked then, so
+  // no dialog ever comes up over a sheet that is going away (I-038 class).
+  const changed = useRef(false);
+  const saving = useRef(false);
+  const leaving = useRef(false);
+  const leaveOnce = useCallback(
+    (then?: () => void) => {
+      leaving.current = true;
+      leave(then);
+    },
+    [leave],
+  );
+  const askDiscard = useAskDiscard();
+  // A tap outside, Close and Back. Discard leaves once the dialog has faded, so the window or
+  // screen is not dismissed under it.
+  const close = useCallback(() => {
+    if (leaving.current || saving.current) {
+      return;
+    }
+    if (!changed.current) {
+      leaveOnce();
+      return;
+    }
+    logRejection(
+      askDiscard().then(discard => {
+        if (discard === true) {
+          leaveOnce();
+        }
+      }),
+    );
+  }, [leaveOnce, askDiscard]);
+  // Added after useSheetMotion's own Back listener, so it runs first (React Native calls the
+  // last added first). Untouched, it lets that one leave; otherwise it asks, or does nothing
+  // while a save is in flight or the sheet is already leaving.
+  useEffect(() => {
+    const back = BackHandler.addEventListener('hardwareBackPress', () => {
+      if (!changed.current && !saving.current) {
+        return false;
+      }
+      close();
+      return true;
+    });
+    return () => back.remove();
+  }, [close]);
   const placement = {paddingBottom: bottomPadding};
 
   return (
@@ -82,9 +141,11 @@ export const QuickAddSheet: React.FC<QuickAddSheetProps> = ({kind, categoryId, r
             categoryId={categoryId}
             amountRef={amountRef}
             textRef={textRef}
-            leave={leave}
+            leave={leaveOnce}
             openFull={host.openFull}
             prefill={prefill}
+            changed={changed}
+            saving={saving}
           />
         ) : (
           <View>
@@ -94,7 +155,7 @@ export const QuickAddSheet: React.FC<QuickAddSheetProps> = ({kind, categoryId, r
             <PrimaryButton
               colors={colors}
               buttonTitle={t('quickAdd.openZero')}
-              onPress={() => leave(() => host.openFull('expense'))}
+              onPress={() => leaveOnce(() => host.openFull('expense'))}
             />
           </View>
         )}
@@ -111,6 +172,10 @@ interface QuickAddFormProps {
   leave: (then?: () => void) => void;
   openFull: QuickAddHost['openFull'];
   prefill?: QuickAddPrefill;
+  /** Set to whether the amount or the title differ from how the sheet opened. */
+  changed: React.RefObject<boolean>;
+  /** Set to whether a save is in flight. */
+  saving: React.RefObject<boolean>;
 }
 
 const QuickAddForm: React.FC<QuickAddFormProps> = ({
@@ -121,10 +186,21 @@ const QuickAddForm: React.FC<QuickAddFormProps> = ({
   leave,
   openFull,
   prefill,
+  changed,
+  saving,
 }) => {
   const colors = useThemeColors();
   const {t} = useTranslation();
   const form = useQuickAdd(kind, categoryId, leave, openFull, prefill);
+  // What was typed, against how the sheet opened (an "add again" opens filled in). The category is
+  // left out: it is chosen for the person at open and again when the list loads, and alone it saves nothing.
+  const typed = JSON.stringify([form.amount, form.text]);
+  const [opening] = useState(typed);
+  const isChanged = typed !== opening;
+  useEffect(() => {
+    changed.current = isChanged;
+    saving.current = form.saving;
+  }, [changed, isChanged, saving, form.saving]);
 
   const selected = form.categories?.filter(c => c.id === form.categoryId) ?? [];
 

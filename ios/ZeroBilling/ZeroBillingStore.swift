@@ -74,10 +74,4 @@ public final class ZeroBillingStore: NSObject {
       }
     }
   }
-
-  @objc public static func getOriginalInstall(_ completion: @escaping @Sendable (String) -> Void) {
-    Task {
-      completion(await StoreKitBilling.shared.originalInstallJSON())
-    }
-  }
 }

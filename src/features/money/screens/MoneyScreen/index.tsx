@@ -196,7 +196,12 @@ export const MoneyScreen = () => {
               testID="held-owed-bar"
               held={halfOf(t('accounts.sideHeld'), sides.held, () => navigate('NetWorthScreen'))}
               owed={halfOf(
-                owedToYou ? t('accounts.owedToYouNet') : t('accounts.youOweNet'),
+                // N-04: at exactly zero no direction is said.
+                sides.owed === 0
+                  ? t('accounts.nothingOwedNet')
+                  : owedToYou
+                    ? t('accounts.owedToYouNet')
+                    : t('accounts.youOweNet'),
                 sides.owed,
                 () => navigate('TabStack', {screen: 'DebtsScreen'}),
                 Math.abs(sides.owed),

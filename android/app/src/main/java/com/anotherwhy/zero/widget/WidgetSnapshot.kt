@@ -2,6 +2,7 @@ package com.anotherwhy.zero.widget
 
 import java.text.SimpleDateFormat
 import java.util.Calendar
+import java.util.GregorianCalendar
 import java.util.Locale
 import org.json.JSONException
 import org.json.JSONObject
@@ -57,6 +58,8 @@ internal data class WidgetSnapshot(
       val summary: String,
       /** With amounts hidden, the spoken summary with %@ for the month ("%@ spending hidden"); "" otherwise (C7). */
       val hiddenSummary: String = "",
+      /** With amounts hidden, the money-in line as spoken ("Money in hidden"); "" otherwise (N-56). */
+      val hiddenIncome: String = "",
   )
 
   data class Preview(val spentMonth: String, val spentToday: String, val budgetText: String)
@@ -97,6 +100,13 @@ internal data class WidgetSnapshot(
         if (labels.hiddenSummary.isNotEmpty()) labels.hiddenSummary.replace("%@", monthLabel)
         else "$monthLabel: $spentMonth. ${labels.today}: $spentToday."
       }
+
+  /**
+   * What a screen reader says for the money-in line, or null when there is none. Amounts
+   * hidden: says so, never the mask (N-56, as [spokenSummary]). A snapshot from before N-56
+   * has no spoken form, and its line is read as written until zero next publishes.
+   */
+  fun spokenIncome(): String? = incomeLine?.let { line -> labels.hiddenIncome.ifEmpty { line } }
 
   companion object {
     /** An "add again" entry; its account is absent in snapshots written before F34 (null: the default). */
@@ -153,6 +163,8 @@ internal data class WidgetSnapshot(
                     summary = labels.getString("summary"),
                     // Absent before F35: the figures are spoken as they are.
                     hiddenSummary = labels.optString("hiddenSummary", ""),
+                    // Absent before N-56: the money-in line is spoken as written.
+                    hiddenIncome = labels.optString("hiddenIncome", ""),
                 ),
             preview =
                 Preview(
@@ -208,7 +220,7 @@ internal data class WidgetSnapshot(
       }
       val locale = Locale.forLanguageTag(languageTag)
       val pattern = android.text.format.DateFormat.getBestDateTimePattern(locale, "dMMM")
-      val format = SimpleDateFormat(pattern, locale).apply { timeZone = now.timeZone }
+      val format = gregorianFormat(pattern, locale, now)
       return "${format.format(first.time)} – ${format.format(last.time)}"
     }
 
@@ -217,8 +229,19 @@ internal data class WidgetSnapshot(
       val locale = Locale.forLanguageTag(languageTag)
       // Format in the calendar's own zone: the formatter's default is the device zone, which names the
       // wrong month for a moment near midnight in another zone (CI runs in UTC, the tests in Asia/Kolkata).
-      val name = SimpleDateFormat("LLLL", locale).apply { timeZone = c.timeZone }.format(c.time)
+      val name = gregorianFormat("LLLL", locale, c).format(c.time)
       return name.replaceFirstChar { if (it.isLowerCase()) it.titlecase(locale) else it.toString() }
     }
+
+    /**
+     * A formatter for [pattern] on the Gregorian calendar in [c]'s zone. Month keys are Gregorian
+     * ('YYYY-MM'), so a locale whose own calendar is another one (th-TH is Buddhist on the JVM, or a
+     * `-u-ca-` tag) must not name a different month or day; the app's labels pin it too (dateFormat.ts).
+     */
+    fun gregorianFormat(pattern: String, locale: Locale, c: Calendar): SimpleDateFormat =
+        SimpleDateFormat(pattern, locale).apply {
+          calendar = GregorianCalendar(c.timeZone, locale)
+          timeZone = c.timeZone
+        }
   }
 }

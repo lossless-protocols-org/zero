@@ -210,6 +210,8 @@ internal object WidgetRenderer {
       RemoteViews(context.packageName, layout.id).apply {
         setTextViewText(R.id.month_label, s.monthLabel)
         setTextViewText(R.id.spent_month, s.spentMonth)
+        // The figures are spoken only through this (their text views are importantForAccessibility
+        // "no" in every layout): with amounts hidden it says so, never the mask (ruling C7).
         setContentDescription(R.id.figures, s.spokenSummary())
         if (layout.today) {
           setTextViewText(R.id.today_label, s.labels.today)
@@ -239,7 +241,11 @@ internal object WidgetRenderer {
           val income =
               s.incomeLine?.takeIf { layout.incomeLine == IncomeLine.ALWAYS || budget == null }
           setViewVisibility(R.id.income_line, if (income == null) View.GONE else View.VISIBLE)
-          if (income != null) setTextViewText(R.id.income_line, income)
+          if (income != null) {
+            setTextViewText(R.id.income_line, income)
+            // Amounts hidden: TalkBack says "Money in hidden", never the mask (N-56).
+            setContentDescription(R.id.income_line, s.spokenIncome())
+          }
         }
 
         if (layout.chips) {

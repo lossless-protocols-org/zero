@@ -22,6 +22,8 @@ export type HomeStackParamList = {
   DiagnosticsScreen: undefined;
   /** What leaves this device (P5-B1): a pushed page from Settings, once a dialog. */
   WhatLeavesScreen: undefined;
+  /** Licences (C-24): the bundled notices of zero, its libraries and its font; a pushed page from Settings. */
+  LicencesScreen: undefined;
   /** "What's new in 3.0": opened once by the app itself, on an install that updated from before 3.0. */
   WhatsNewScreen: undefined;
   AddTransactionsScreen: undefined;

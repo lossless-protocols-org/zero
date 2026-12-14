@@ -25,7 +25,7 @@ afterEach(() => {
 const said = dialogsSaid;
 
 it('restore that finds Pro says so', async () => {
-  nextStoreAnswer({state: 'lifetime', productId: 'zero_pro_lifetime'}, {kind: 'known', records: 1});
+  nextStoreAnswer({state: 'subscribed', productId: 'zero_pro_yearly'}, {kind: 'known', records: 1});
   const {result} = await renderHook(() => useProActions(createFakeBilling()));
   await act(() => result.current.restore());
   expect(storeAsked()).toEqual(['restore']);
@@ -64,7 +64,7 @@ it('restore whose App Store sync failed keeps saying the store could not be reac
 
 it('restore that finds a payment still clearing, or a subscription on hold, says that', async () => {
   const {result} = await renderHook(() => useProActions(createFakeBilling()));
-  nextStoreAnswer({state: 'pending', productId: 'zero_pro_lifetime'}, {kind: 'known', records: 1});
+  nextStoreAnswer({state: 'pending', productId: 'zero_pro_yearly'}, {kind: 'known', records: 1});
   await act(() => result.current.restore());
   nextStoreAnswer({state: 'onHold', productId: 'zero_pro'}, {kind: 'known', records: 1});
   await act(() => result.current.restore());
@@ -91,4 +91,42 @@ it('opens the store page for the subscription, and says when it could not', asyn
   billing.openManageSubscriptions = async () => false;
   await act(() => result.current.manageSubscription());
   expect(said()).toEqual(['error: pro.manageFailed']);
+});
+
+// G-08: from the upgrade sheet the answer cannot be a dialog over the sheet's own Modal (iOS refused to
+// present it and the app froze after Close). The sheet passes its close, and it runs, and is done,
+// before any word is said. From Settings nothing is passed and nothing changes.
+describe('said from a sheet: the sheet goes first (G-08)', () => {
+  const closesFirst = () => {
+    const order: string[] = [];
+    const leave = jest.fn(async () => {
+      order.push(`closed after ${said().length} said`);
+    });
+    return {order, leave};
+  };
+
+  it.each([
+    [{state: 'subscribed', productId: 'zero_pro_yearly'}, {kind: 'known', records: 1}, 'success: pro.restored'],
+    [{}, {kind: 'known', records: 0}, 'info: pro.nothingToRestore'],
+    [{}, {kind: 'unknown', reason: 'NETWORK_ERROR'}, 'error: pro.storeUnreachable'],
+  ] as const)('restore closes the sheet, then says %#', async (entitlement, answer, words) => {
+    nextStoreAnswer(entitlement, answer);
+    const {order, leave} = closesFirst();
+    const {result} = await renderHook(() => useProActions(createFakeBilling(), leave));
+    await act(() => result.current.restore());
+    expect(order).toEqual(['closed after 0 said']);
+    expect(said()).toEqual([words]);
+  });
+
+  it('a store page that would not open closes the sheet, then says so; one that opened closes nothing', async () => {
+    const billing = createFakeBilling();
+    const {order, leave} = closesFirst();
+    const {result} = await renderHook(() => useProActions(billing, leave));
+    await act(() => result.current.manageSubscription());
+    expect(leave).not.toHaveBeenCalled();
+    billing.openManageSubscriptions = async () => false;
+    await act(() => result.current.manageSubscription());
+    expect(order).toEqual(['closed after 0 said']);
+    expect(said()).toEqual(['error: pro.manageFailed']);
+  });
 });

@@ -8,6 +8,7 @@ import {PrimaryText} from '../atoms/PrimaryText';
 import {Icon} from '../atoms/Icons';
 import type {IconName} from '../atoms/IconRegistry';
 import {gs} from '../globalStyles';
+import {logRejection} from '../../platform/errorLog';
 
 /**
  * Edit / Delete for a list row when swipe actions are turned off (Settings),
@@ -32,9 +33,9 @@ export const RowActionsSheet: React.FC<SheetProps<'row-actions-sheet'>> = React.
 
   const run = useCallback(
     (action?: () => void) => {
-      void SheetManager.hide(props.sheetId);
-      // Let the sheet finish closing before a dialog or navigation starts.
-      setTimeout(() => action?.(), 250);
+      // N-02: the action (a dialog, a navigation) starts once the sheet's Modal is gone, not on a
+      // timer: on iOS one started while it was still going away froze the app (I-038, as BudgetSheet).
+      logRejection(SheetManager.hide(props.sheetId).then(() => action?.()));
     },
     [props.sheetId],
   );

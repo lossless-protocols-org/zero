@@ -59,7 +59,7 @@ const tick = () => new Promise(resolve => setTimeout(resolve, 0));
 let userId = '';
 beforeAll(async () => {
   ({userId} = await importAllData(backup()));
-  setEntitlement({state: 'lifetime'});
+  setEntitlement({state: 'subscribed'});
   await store.dispatch(fetchUserData());
 });
 
@@ -134,7 +134,7 @@ describe('when the day that applies changes', () => {
     expect(store.getState().expense.months).toEqual({});
     await store.dispatch(expenseSlice.fetchExpensesByMonth('2026-11'));
     expect(november()).toEqual(['Nov 3', 'Nov 6', 'Nov 7']);
-    setEntitlement({state: 'lifetime'});
+    setEntitlement({state: 'subscribed'});
     expect(getMonthStartDay()).toBe(4);
     expect(store.getState().expense.months).toEqual({});
   });

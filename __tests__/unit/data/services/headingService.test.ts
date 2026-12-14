@@ -21,8 +21,8 @@ beforeEach(async () => {
 });
 
 it('renames the accounts and the people under a heading, and no figure moves', async () => {
-  const a = await card('HDFC Swiggy');
-  const b = await card('ICICI Coral', 'Cards');
+  const a = await card('Harbor Rewards');
+  const b = await card('Harbor Platinum', 'Cards');
   const other = await card('Axis', 'Other cards');
   const yuva = await services.createDebtor('Yuva', userId, 'user', 'Friends', '#222222');
   const baba = await services.createDebtor('Baba', userId, 'user', 'Family', '#222222');
@@ -42,7 +42,7 @@ it('renames the accounts and the people under a heading, and no figure moves', a
 });
 
 it('refuses an empty or over-long word and changes nothing', async () => {
-  const a = await card('HDFC Swiggy', 'Cards');
+  const a = await card('Harbor Rewards', 'Cards');
   await expect(renameHeading(userId, {accountIds: [a], debtorIds: []}, '   ')).rejects.toBeInstanceOf(AccountRuleError);
   await expect(renameHeading(userId, {accountIds: [a], debtorIds: []}, 'x'.repeat(21))).rejects.toMatchObject({
     rule: 'kindTooLong',

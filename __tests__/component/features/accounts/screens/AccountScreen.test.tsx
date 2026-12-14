@@ -150,7 +150,7 @@ it('shows the balance, the month as the account of its change, and every entry w
 
 // F136 (A-076): as on Home, an entry a rule made asks "just this one, or the recurring entry?" first.
 it('asks just this one or the recurring entry when a rule-made row is opened', async () => {
-  await act(async () => setEntitlement({state: 'lifetime'}));
+  await act(async () => setEntitlement({state: 'subscribed'}));
   const rule = await seedRule(seed, {startDate: today}, today);
   await materialiseDue(seed.userId, today);
   const [made] = (await database.get('expenses').query().unsafeFetchRaw()) as Array<{
@@ -344,7 +344,7 @@ it('a priced account reads since the start: Opening, moves, value change, and it
 });
 
 it('a person is the same screen: their balance from the debt rows, every row a move, no count', async () => {
-  const anindita = await services.createDebtor('Anindita', seed.userId, null, 'Friends', null);
+  const anindita = await services.createDebtor('Mira', seed.userId, null, 'Friends', null);
   const lend = await createDebt(seed.userId, 2000, '', anindita, `${today}T10:00:00`, 'Lend', {
     accountId: seed.bank,
   });
@@ -432,7 +432,7 @@ it('a loan or a card has no Settle up (canvas a-card draws none; a person is a d
 });
 
 it('with Pro, a 2.8 card tally opens with the move to a real account (A2); a person under Friends does not', async () => {
-  await act(async () => setEntitlement({state: 'lifetime'}));
+  await act(async () => setEntitlement({state: 'subscribed'}));
   const tally = await services.createDebtor('HDFC card', seed.userId, null, 'Credit Card', null);
   const asha = await services.createDebtor('Asha', seed.userId, null, 'Friends', null);
   // Debts, the only way in, has read the people into the store.

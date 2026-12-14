@@ -237,4 +237,14 @@ class WidgetSnapshotTest {
     assertEquals("28 Feb – 27 Mar", WidgetSnapshot.monthLabelFor("2026-02", 28, "en-IN", now))
     assertEquals("15 Dec – 14 Jan", WidgetSnapshot.monthLabelFor("2026-12", 15, "en-IN", now))
   }
+
+  @Test
+  fun `widget date formatters stay on the Gregorian calendar whatever the locale's own calendar`() {
+    val c = at(2026, 12, 1)
+    for (tag in listOf("th-TH", "th-TH-u-ca-buddhist", "ja-JP-u-ca-japanese", "ar-SA-u-ca-islamic")) {
+      val format = WidgetSnapshot.gregorianFormat("LLLL", Locale.forLanguageTag(tag), c)
+      assertTrue(tag, format.calendar is java.util.GregorianCalendar)
+      assertEquals(tag, c.timeZone, format.timeZone)
+    }
+  }
 }

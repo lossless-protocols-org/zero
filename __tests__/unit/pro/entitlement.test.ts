@@ -22,20 +22,12 @@ const ALLOWANCE = IOS_OFFLINE_ALLOWANCE_DAYS * DAY;
 
 const PLAY_SUB = 'zero_pro';
 const APPLE_SUB = 'zero_pro_monthly';
-const LIFETIME = 'zero_pro_lifetime';
-const THANKS = 'zero_pro_lifetime_thanks';
+const YEARLY = 'zero_pro_yearly';
+/** Sold before the pricing change of 2026-12-13, never since: it counts for nothing now. */
+const RETIRED = ['zero_pro_lifetime', 'zero_pro_lifetime_thanks'];
+const SOLD = [PLAY_SUB, APPLE_SUB, YEARLY];
 
-const STATES: EntitlementState[] = [
-  'none',
-  'pending',
-  'trial',
-  'subscribed',
-  'grace',
-  'onHold',
-  'expired',
-  'revoked',
-  'lifetime',
-];
+const STATES: EntitlementState[] = ['none', 'pending', 'trial', 'subscribed', 'grace', 'onHold', 'expired', 'revoked'];
 const STATUSES: StoreStatus[] = ['active', 'trial', 'grace', 'onHold', 'pending', 'expired', 'revoked'];
 
 const record = (productId: string, status: StoreStatus, more: Partial<StoreRecord> = {}): StoreRecord => ({
@@ -51,13 +43,13 @@ const NOTHING = known();
 const was = (state: EntitlementState, more: Partial<Entitlement> = {}): Entitlement => ({
   ...NO_ENTITLEMENT,
   state,
-  productId: state === 'none' ? null : state === 'lifetime' ? LIFETIME : PLAY_SUB,
+  productId: state === 'none' ? null : PLAY_SUB,
   ...more,
 });
 
 describe('which states turn Pro on', () => {
-  it('trial, subscribed, grace and lifetime do; nothing else does', () => {
-    expect(STATES.filter(isPro)).toEqual(['trial', 'subscribed', 'grace', 'lifetime']);
+  it('trial, subscribed and grace do; nothing else does', () => {
+    expect(STATES.filter(isPro)).toEqual(['trial', 'subscribed', 'grace']);
   });
 });
 
@@ -84,30 +76,27 @@ describe('what one store record means, on a phone that never had Pro', () => {
     ['expired', 'expired'],
     ['revoked', 'revoked'],
   ])('a subscription the store calls %s is %s', (status, state) => {
-    for (const productId of [PLAY_SUB, APPLE_SUB]) {
+    for (const productId of SOLD) {
       expect(reduce(known(record(productId, status)), NO_ENTITLEMENT, NOW)).toMatchObject({state, productId});
     }
   });
 
-  it.each<[StoreStatus, EntitlementState]>([
-    ['active', 'lifetime'],
-    ['pending', 'pending'],
-    ['revoked', 'revoked'],
-    // Statuses a one-time purchase cannot have count for nothing.
-    ['trial', 'none'],
-    ['grace', 'none'],
-    ['onHold', 'none'],
-    ['expired', 'none'],
-  ])('a one-time purchase the store calls %s is %s', (status, state) => {
-    for (const productId of [LIFETIME, THANKS]) {
-      expect(reduce(known(record(productId, status)), NO_ENTITLEMENT, NOW).state).toBe(state);
+  it.each(STATUSES)('a one-time purchase zero no longer sells counts for nothing, even %s', status => {
+    for (const productId of RETIRED) {
+      expect(reduce(known(record(productId, status)), NO_ENTITLEMENT, NOW)).toBe(NO_ENTITLEMENT);
     }
+  });
+
+  it('decides nothing about a buyer from `alsoSubscribed`: the entitlement no longer has it', () => {
+    const next = reduce(known(record(PLAY_SUB, 'active'), record(YEARLY, 'active')), NO_ENTITLEMENT, NOW);
+    expect(Object.keys(next).sort()).toEqual(['endedAtMs', 'expiresAtMs', 'productId', 'state', 'willRenew']);
   });
 
   it('keeps the end date and the renewal flag of a running subscription, and of nothing else', () => {
     const facts = {expiresAtMs: NOW + 20 * DAY, willRenew: false};
     for (const status of ['active', 'trial', 'grace'] as const) {
       expect(reduce(known(record(APPLE_SUB, status, facts)), NO_ENTITLEMENT, NOW)).toMatchObject(facts);
+      expect(reduce(known(record(YEARLY, status, facts)), NO_ENTITLEMENT, NOW)).toMatchObject(facts);
     }
     for (const status of ['onHold', 'pending', 'revoked'] as const) {
       expect(reduce(known(record(APPLE_SUB, status, facts)), NO_ENTITLEMENT, NOW)).toMatchObject({
@@ -115,25 +104,21 @@ describe('what one store record means, on a phone that never had Pro', () => {
         willRenew: null,
       });
     }
-    expect(reduce(known(record(LIFETIME, 'active', facts)), NO_ENTITLEMENT, NOW)).toMatchObject({
-      expiresAtMs: null,
-      willRenew: null,
-    });
   });
 
   it('keeps Pro when all the store has is a record it could not verify: unreadable is not "no"', () => {
-    const unverified = known(record(LIFETIME, 'active', {verified: false}));
-    const owned = was('lifetime');
+    const unverified = known(record(YEARLY, 'active', {verified: false}));
+    const owned = was('subscribed', {productId: YEARLY});
     expect(reduce(unverified, owned, NOW)).toBe(owned);
     const subscribed = was('subscribed');
     expect(reduce(known(record(PLAY_SUB, 'active', {verified: false})), subscribed, NOW)).toBe(subscribed);
     // A verified refund of the product that was on still ends it.
-    const refunded = known(record(LIFETIME, 'active', {verified: false}), record(LIFETIME, 'revoked'));
+    const refunded = known(record(YEARLY, 'active', {verified: false}), record(YEARLY, 'revoked'));
     expect(reduce(refunded, owned, NOW)).toMatchObject({state: 'revoked', endedAtMs: NOW});
   });
 
   it('ignores a record the store did not verify, and a product zero does not sell', () => {
-    expect(reduce(known(record(LIFETIME, 'active', {verified: false})), NO_ENTITLEMENT, NOW)).toBe(NO_ENTITLEMENT);
+    expect(reduce(known(record(YEARLY, 'active', {verified: false})), NO_ENTITLEMENT, NOW)).toBe(NO_ENTITLEMENT);
     expect(reduce(known(record('zero_pro_gold', 'active')), NO_ENTITLEMENT, NOW)).toBe(NO_ENTITLEMENT);
     expect(reduce(known(record('toString', 'active')), NO_ENTITLEMENT, NOW)).toBe(NO_ENTITLEMENT);
   });
@@ -141,7 +126,7 @@ describe('what one store record means, on a phone that never had Pro', () => {
 
 describe('a payment that has not cleared', () => {
   it('never turns Pro on, whatever product it is for', () => {
-    for (const productId of [PLAY_SUB, APPLE_SUB, LIFETIME, THANKS]) {
+    for (const productId of SOLD) {
       const next = reduce(known(record(productId, 'pending')), NO_ENTITLEMENT, NOW);
       expect(next.state).toBe('pending');
       expect(isPro(next.state)).toBe(false);
@@ -149,8 +134,8 @@ describe('a payment that has not cleared', () => {
   });
 
   it('turns Pro on by itself when the store confirms it', () => {
-    const pending = reduce(known(record(LIFETIME, 'pending')), NO_ENTITLEMENT, NOW);
-    expect(reduce(known(record(LIFETIME, 'active')), pending, NOW + DAY).state).toBe('lifetime');
+    const pending = reduce(known(record(YEARLY, 'pending')), NO_ENTITLEMENT, NOW);
+    expect(reduce(known(record(YEARLY, 'active')), pending, NOW + DAY).state).toBe('subscribed');
   });
 
   it('goes back to nothing when it is declined, or to "ended" for someone who had Pro before', () => {
@@ -167,46 +152,74 @@ describe('a payment that has not cleared', () => {
     expect(first.state).toBe('pending');
     expect(reduce(both, first, NOW + DAY)).toEqual(first);
     // Also for someone whose earlier purchase of another product was refunded.
-    const refunded = was('revoked', {productId: LIFETIME, endedAtMs: NOW - 30 * DAY});
+    const refunded = was('revoked', {productId: YEARLY, endedAtMs: NOW - 30 * DAY});
     const again = reduce(both, refunded, NOW);
     expect(again).toMatchObject({state: 'pending', productId: PLAY_SUB, endedAtMs: NOW - 30 * DAY});
     expect(reduce(both, again, NOW + DAY)).toEqual(again);
   });
 
-  it('does not take Pro away from a subscriber who is buying lifetime', () => {
+  it('does not take Pro away from a subscriber whose payment for the other plan is clearing', () => {
     const subscribed = reduce(known(record(PLAY_SUB, 'active')), NO_ENTITLEMENT, NOW);
-    const both = known(record(PLAY_SUB, 'active'), record(LIFETIME, 'pending'));
+    const both = known(record(PLAY_SUB, 'active'), record(YEARLY, 'pending'));
     expect(reduce(both, subscribed, NOW).state).toBe('subscribed');
   });
 });
 
-describe('lifetime', () => {
-  it('beats every subscription state', () => {
-    for (const status of STATUSES) {
-      const answer = known(record(APPLE_SUB, status), record(LIFETIME, 'active'));
-      expect(reduce(answer, NO_ENTITLEMENT, NOW)).toMatchObject({state: 'lifetime', productId: LIFETIME});
+// Possible on Google Play, where the monthly and the yearly plan are separate products (pricing
+// change 2026-12-13). The one that grants most decides; among equal states the one paid further
+// ahead, else the yearly one, so the same answer always reads the same whatever its order.
+describe('two subscriptions held at once', () => {
+  const both = (...records: StoreRecord[]) => [known(...records), known(...[...records].reverse())];
+
+  it('takes the one that grants most, whatever the order', () => {
+    for (const answer of both(record(PLAY_SUB, 'onHold'), record(YEARLY, 'active'))) {
+      expect(reduce(answer, NO_ENTITLEMENT, NOW)).toMatchObject({state: 'subscribed', productId: YEARLY});
+    }
+    for (const answer of both(record(PLAY_SUB, 'grace'), record(YEARLY, 'expired'))) {
+      expect(reduce(answer, NO_ENTITLEMENT, NOW)).toMatchObject({state: 'grace', productId: PLAY_SUB});
     }
   });
 
-  it('says so when a subscription is still renewing, because only the user can cancel it', () => {
-    const renewing = (status: StoreStatus, willRenew: boolean | null) =>
-      reduce(known(record(LIFETIME, 'active'), record(PLAY_SUB, status, {willRenew})), NO_ENTITLEMENT, NOW)
-        .alsoSubscribed;
-    expect(renewing('active', true)).toBe(true);
-    expect(renewing('active', null)).toBe(true); // Google Play does not always say; assume it renews
-    expect(renewing('trial', true)).toBe(true);
-    expect(renewing('grace', true)).toBe(true);
-    expect(renewing('active', false)).toBe(false); // already cancelled
-    expect(renewing('onHold', true)).toBe(false);
-    expect(renewing('expired', null)).toBe(false);
-    expect(reduce(known(record(LIFETIME, 'active')), NO_ENTITLEMENT, NOW).alsoSubscribed).toBe(false);
+  it('takes the one paid further ahead when both are in the same state', () => {
+    const monthly = record(APPLE_SUB, 'active', {expiresAtMs: NOW + 40 * DAY, willRenew: true});
+    const yearly = record(YEARLY, 'active', {expiresAtMs: NOW + 10 * DAY, willRenew: false});
+    for (const answer of both(monthly, yearly)) {
+      expect(reduce(answer, NO_ENTITLEMENT, NOW)).toMatchObject({
+        state: 'subscribed',
+        productId: APPLE_SUB,
+        expiresAtMs: NOW + 40 * DAY,
+        willRenew: true,
+      });
+    }
   });
 
-  it('is never ended by the offline allowance or by time: only the store taking it back ends it', () => {
-    const owned = was('lifetime');
-    expect(reduce(known(record(LIFETIME, 'active')), owned, NOW + 5000 * DAY).state).toBe('lifetime');
-    expect(reduce(NOTHING, owned, NOW)).toMatchObject({state: 'revoked', productId: LIFETIME, endedAtMs: NOW});
-    expect(reduce(known(record(LIFETIME, 'revoked')), owned, NOW)).toMatchObject({state: 'revoked', endedAtMs: NOW});
+  it('takes the yearly one when the store gives no end dates (Google Play), or the same one', () => {
+    for (const [monthly, yearly] of [
+      [record(PLAY_SUB, 'active', {willRenew: true}), record(YEARLY, 'active', {willRenew: true})],
+      [record(PLAY_SUB, 'onHold'), record(YEARLY, 'onHold')],
+      [record(PLAY_SUB, 'pending'), record(YEARLY, 'pending')],
+      [record(APPLE_SUB, 'trial', {expiresAtMs: NOW + DAY}), record(YEARLY, 'trial', {expiresAtMs: NOW + DAY})],
+      // One end date only: nothing to compare.
+      [record(APPLE_SUB, 'active', {expiresAtMs: NOW + 40 * DAY}), record(YEARLY, 'active')],
+    ] as const) {
+      for (const answer of both(monthly, yearly)) {
+        expect(reduce(answer, NO_ENTITLEMENT, NOW).productId).toBe(YEARLY);
+      }
+    }
+  });
+
+  it('reads the same on every refresh, so Settings does not flip between the two', () => {
+    for (const answer of both(record(PLAY_SUB, 'active'), record(YEARLY, 'active'))) {
+      const first = reduce(answer, was('subscribed', {productId: PLAY_SUB}), NOW);
+      expect(first.productId).toBe(YEARLY);
+      expect(reduce(answer, first, NOW + DAY)).toEqual(first);
+    }
+  });
+
+  it('keeps Pro on, from the other plan, when one of the two is refunded', () => {
+    const yearly = was('subscribed', {productId: YEARLY});
+    const next = reduce(known(record(YEARLY, 'revoked'), record(PLAY_SUB, 'active')), yearly, NOW);
+    expect(next).toMatchObject({state: 'subscribed', productId: PLAY_SUB, endedAtMs: null});
   });
 });
 
@@ -220,13 +233,12 @@ describe('when the store answers and reports nothing', () => {
     ['onHold', 'expired'],
     ['expired', 'expired'],
     ['revoked', 'revoked'],
-    ['lifetime', 'revoked'],
   ])('%s becomes %s (no end date known, as on Google Play)', (before, after) => {
     expect(reduce(NOTHING, was(before), NOW).state).toBe(after);
   });
 
   it('says a lapsed subscription ended, not that it was refunded, when the store also lists an old refund', () => {
-    const oldRefund = known(record(THANKS, 'revoked'));
+    const oldRefund = known(record(YEARLY, 'revoked'));
     const next = reduce(oldRefund, was('subscribed'), NOW);
     expect(next).toMatchObject({state: 'expired', productId: PLAY_SUB, endedAtMs: NOW});
     // And it still says so on every later refresh.
@@ -234,8 +246,8 @@ describe('when the store answers and reports nothing', () => {
   });
 
   it('shows a payment that is clearing for another product once the subscription has lapsed', () => {
-    const next = reduce(known(record(LIFETIME, 'pending')), was('subscribed'), NOW);
-    expect(next).toMatchObject({state: 'pending', productId: LIFETIME, endedAtMs: NOW});
+    const next = reduce(known(record(YEARLY, 'pending')), was('subscribed'), NOW);
+    expect(next).toMatchObject({state: 'pending', productId: YEARLY, endedAtMs: NOW});
   });
 
   it('keeps naming the product that ended, so the words can say what it was', () => {
@@ -341,12 +353,12 @@ describe('the offline allowance for a renewing App Store subscription', () => {
   });
 
   it('is not ended by an old refund of some other product', () => {
-    expect(reduce(known(record(THANKS, 'revoked')), renewing, NOW)).toBe(renewing);
+    expect(reduce(known(record(YEARLY, 'revoked')), renewing, NOW)).toBe(renewing);
     expect(reduce(known(record(PLAY_SUB, 'onHold')), renewing, NOW)).toBe(renewing);
   });
 
   it('is not ended by an unrelated payment that is still clearing', () => {
-    expect(reduce(known(record(LIFETIME, 'pending')), renewing, NOW)).toBe(renewing);
+    expect(reduce(known(record(YEARLY, 'pending')), renewing, NOW)).toBe(renewing);
   });
 
   it('is as long as it is told to be', () => {
@@ -370,7 +382,7 @@ describe('for any answer and any earlier decision', () => {
     fc.resetConfigureGlobal();
   });
 
-  const productId = fc.constantFrom(PLAY_SUB, APPLE_SUB, LIFETIME, THANKS, 'something_else', '__proto__');
+  const productId = fc.constantFrom(...SOLD, ...RETIRED, 'something_else', '__proto__');
   const time = fc.integer({min: 0, max: 4_102_444_800_000});
   const nullable = <T>(arbitrary: fc.Arbitrary<T>) => fc.option(arbitrary, {nil: null});
   const storeRecord: fc.Arbitrary<StoreRecord> = fc.record({
@@ -389,13 +401,10 @@ describe('for any answer and any earlier decision', () => {
     productId: nullable(productId),
     expiresAtMs: nullable(time),
     willRenew: nullable(fc.boolean()),
-    alsoSubscribed: fc.boolean(),
     endedAtMs: nullable(time),
   });
   const grants = (r: StoreRecord): boolean =>
-    r.verified &&
-    (([PLAY_SUB, APPLE_SUB].includes(r.productId) && ['active', 'trial', 'grace'].includes(r.status)) ||
-      ([LIFETIME, THANKS].includes(r.productId) && r.status === 'active'));
+    r.verified && SOLD.includes(r.productId) && ['active', 'trial', 'grace'].includes(r.status);
 
   it('returns one well-formed entitlement and never throws', () => {
     fc.assert(
@@ -438,7 +447,7 @@ describe('for any answer and any earlier decision', () => {
   it('decides the same with the products zero does not sell removed', () => {
     fc.assert(
       fc.property(fc.array(storeRecord, {maxLength: 5}), entitlement, time, (records, last, now) => {
-        const sold = records.filter(r => [PLAY_SUB, APPLE_SUB, LIFETIME, THANKS].includes(r.productId));
+        const sold = records.filter(r => SOLD.includes(r.productId));
         expect(reduce({kind: 'known', entitlements: records}, last, now)).toEqual(
           reduce({kind: 'known', entitlements: sold}, last, now),
         );
@@ -453,7 +462,7 @@ describe('for any answer and any earlier decision', () => {
         const next = reduce({kind: 'known', entitlements: records}, last, now);
         if (!isPro(last.state)) {
           expect(isPro(next.state)).toBe(false);
-        } else if (records.some(r => [PLAY_SUB, APPLE_SUB, LIFETIME, THANKS].includes(r.productId))) {
+        } else if (records.some(r => SOLD.includes(r.productId))) {
           expect(next.state).toBe(last.state);
         }
       }),

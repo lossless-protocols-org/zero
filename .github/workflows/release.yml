@@ -1,0 +1,51 @@
+name: Release gates
+
+# On every release tag (v<x.y.z>, or v<x.y.z>-b<build> for a later build of the same version;
+# scripts/release-tag.mjs holds the rule): the checks that belong to a release and to nothing else
+# (launch items C-07, C-08, C-14, H-14). They are not part of `bun run check` or of ci.yml,
+# because the values they demand are set only for a release: the thank-you end date, the Play
+# licence key with its pending sample purchase, and the live Terms page.
+#
+# This builds nothing and uploads nothing: store builds are made and signed on the release Mac
+# by scripts/release.sh, which runs the same gates and refuses unless this tag is on origin at
+# the commit being built. A red run here means the tagged commit must not be uploaded.
+
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: read
+
+jobs:
+  gates:
+    name: Release gates on the tag (version, thank-you end date, licence key, links)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      # Every tag is fetched: whether this is the first build of the version is read from the tags.
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          fetch-tags: true
+
+      # The gate scripts can be pointed at another tree for their tests (ZERO_… variables); none may be set here.
+      - name: No test override is set
+        run: |
+          if env | grep '^ZERO_'; then echo "a ZERO_ variable is set; the gates would not read this tree"; exit 1; fi
+
+      # The scripts below are plain Node with no dependencies; the image's own Node runs them.
+      # The tag names the version and the build the files hold, so the published source is the build's source.
+      - name: The tag is the one this version and build need, and every platform file agrees
+        run: |
+          version=$(node -p "require('./package.json').version")
+          test "$GITHUB_REF_NAME" = "$(node scripts/release-tag.mjs)" || { echo "tag $GITHUB_REF_NAME does not match the tree (version $version)"; exit 1; }
+          grep -q "versionName \"$version\"" android/app/build.gradle
+          grep -q "const APP_VERSION = '$version';" src/platform/getVersion.ts
+          test "$(grep -c "MARKETING_VERSION = $version;" ios/zero.xcodeproj/project.pbxproj)" = "$(grep -c 'MARKETING_VERSION = ' ios/zero.xcodeproj/project.pbxproj)"
+
+      - name: Play licence key verifies a pending purchase (C-08, B-11)
+        run: node scripts/check-licence-key.mjs --release
+
+      - name: Links answer and the Terms hold the purchase section (H-14)
+        run: node scripts/check-links.mjs

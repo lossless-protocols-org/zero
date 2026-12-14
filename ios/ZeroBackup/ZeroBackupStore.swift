@@ -238,12 +238,17 @@ public final class ZeroBackupStore: NSObject {
       defer { folder.stopAccessingSecurityScopedResource() }
       var coordinationError: NSError?
       var writeError: Error?
+      // Never nil: `name` was made from the same day and tag just above.
+      let partialName = BackupFiles.partialName(day: day, tag: tag) ?? name + ".partial"
+      // Both names are coordinated in one block: the file is written under its partial name, read
+      // back, and only then takes the day's name (launch item A-11, review finding 2). A file the
+      // folder cut short fails the run; the day's earlier backup stays and nothing is pruned.
       NSFileCoordinator().coordinate(
+        writingItemAt: folder.appendingPathComponent(partialName), options: [],
         writingItemAt: folder.appendingPathComponent(name), options: .forReplacing, error: &coordinationError
-      ) { url in
+      ) { partial, url in
         do {
-          // .atomic writes a temporary file beside it and renames: the name never holds half a file.
-          try file.write(to: url, options: .atomic)
+          try BackupFiles.writeChecked(file, to: url, partial: partial)
         } catch {
           writeError = error
         }

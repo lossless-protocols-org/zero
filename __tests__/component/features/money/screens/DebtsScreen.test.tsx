@@ -250,7 +250,7 @@ it('D18 free: nothing yet says who goes here and offers to add a person', async 
 });
 
 describe('with Pro', () => {
-  beforeEach(() => setEntitlement({state: 'lifetime'}));
+  beforeEach(() => setEntitlement({state: 'subscribed'}));
 
   it('at a large text size You owe and Owed to you stack, side by side otherwise (M1, the SummaryFigure split)', async () => {
     const flat = () =>

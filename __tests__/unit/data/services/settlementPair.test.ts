@@ -44,7 +44,7 @@ const settle = (input: Partial<SettleInput>) =>
     date: WHEN,
     way: 'letGo',
     description: 'Settled up',
-    title: 'Anindita',
+    title: 'Mira',
     ...input,
   });
 
@@ -68,7 +68,7 @@ beforeEach(async () => {
   userId = await services.createUser('Asha', '');
   await services.createCurrency('INR', '₹', 'Indian Rupee', userId);
   gifts = await services.createCategory('Gifts', userId, 'gift', '#111111', 'expense');
-  friend = await services.createDebtor('Anindita', userId, 'user', 'Friends', '#222222');
+  friend = await services.createDebtor('Mira', userId, 'user', 'Friends', '#222222');
 });
 
 describe('they owe you 5,000 and you let 2,000 go', () => {
@@ -90,7 +90,7 @@ describe('they owe you 5,000 and you let 2,000 go', () => {
     expect(await getLinkedEntry({kind: 'debt', id: debtId})).toEqual({
       kind: 'expense',
       id: expenseId,
-      title: 'Anindita',
+      title: 'Mira',
       amount: 2000,
     });
     expect(await getLinkedEntry({kind: 'expense', id: expenseId})).toEqual({
@@ -130,7 +130,7 @@ describe('they owe you 5,000 and you let 2,000 go', () => {
   });
 
   it('an unrelated expense of the same day and amount is never touched', async () => {
-    const other = await services.createExpense(userId, 'Anindita', 2000, '', gifts, WHEN);
+    const other = await services.createExpense(userId, 'Mira', 2000, '', gifts, WHEN);
     await deleteDebtById(debtId);
     expect((await expenses()).map(e => e.id)).toEqual([other]);
   });
@@ -175,7 +175,7 @@ describe('you owe them 4,000 and they let it go', () => {
 
 it('a paid-back settlement has no pair: deleting it touches nothing else', async () => {
   await services.createDebt(userId, 5000, 'Lent', friend, '2026-11-10T10:00:00', 'Lend');
-  const lunch = await services.createExpense(userId, 'Anindita', 2000, '', gifts, WHEN);
+  const lunch = await services.createExpense(userId, 'Mira', 2000, '', gifts, WHEN);
   await settle({way: 'paidBack', accountId: null});
   const [debt] = await settlementRows();
   expect((await getDebtById(debt?.id ?? ''))?.flowId ?? null).toBeNull();
@@ -206,8 +206,10 @@ it('a backup round trip keeps the link', async () => {
   expect(await expenses()).toHaveLength(0);
 });
 
-it('restores year.json, a real v6 backup written before the link existed', async () => {
-  const file: unknown = JSON.parse(readFileSync(fromRoot('references', 'qa', 'e2e', 'fixtures', 'year.json'), 'utf8'));
+it('restores a v6 backup written before the link existed (a made-up one: 5 people, 27 debts)', async () => {
+  const file: unknown = JSON.parse(
+    readFileSync(fromRoot('__tests__', 'fixtures', 'v6-backup-before-settlement-link.json'), 'utf8'),
+  );
   const result = await importAllData(validated(file));
   expect(result.stats.debts).toBe(27);
   const linked = await database

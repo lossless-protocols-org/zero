@@ -22,8 +22,9 @@ export type ProFeature = (typeof PRO_FEATURES)[number];
 /**
  * The features that are built and in this build. The upgrade sheet lists only
  * these, so it can never sell something that does not exist yet: a phase adds
- * its feature here in the commit that ships its screens, never before. The
- * release checklist refuses to ship 3.0 while it is empty.
+ * its feature here in the commit that ships its screens, never before. No
+ * script checks that it is not empty; with none shipped the sheet simply has
+ * nothing to list.
  */
 export const SHIPPED_PRO_FEATURES: readonly ProFeature[] = [
   'accounts',

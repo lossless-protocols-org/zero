@@ -35,7 +35,7 @@ it('with Pro, a count this month that the entries do not explain is Unexplained,
   const seed = await seedAccounts();
   // The bank's entries give 5,000; it is counted at 4,850.
   await acceptCheckpoint(seed.userId, {accountId: seed.bank, date: todayIsoDay(), balance: 4850, note: ''});
-  await act(async () => setEntitlement({state: 'lifetime'}));
+  await act(async () => setEntitlement({state: 'subscribed'}));
   const period = thisMonth();
   const {result} = await renderHookInApp(() => useMonthGaps(period));
   await waitFor(() => expect(result.current).not.toBeNull());

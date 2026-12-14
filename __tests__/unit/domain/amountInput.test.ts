@@ -53,16 +53,16 @@ describe('normalizeAmountInput', () => {
 // it cannot be saved ("JPY amounts have no decimal places.") and the button stays off.
 describe('normalizeAmountInput — currency decimals', () => {
   it('never turns 10.5 into 105 in a zero-decimal currency', () => {
-    expect(normalizeAmountInput('10.5', 0)).toBe('10.5');
-    expect(Number(normalizeAmountInput('10,5', 0))).toBe(10.5);
-    expect(normalizeAmountInput('1.5', 0)).toBe('1.5');
-    expect(normalizeAmountInput('12,', 0)).toBe('12.');
+    expect(normalizeAmountInput('10.5')).toBe('10.5');
+    expect(Number(normalizeAmountInput('10,5'))).toBe(10.5);
+    expect(normalizeAmountInput('1.5')).toBe('1.5');
+    expect(normalizeAmountInput('12,')).toBe('12.');
   });
 
   it('keeps a third decimal so the decimals rule can explain it', () => {
-    expect(normalizeAmountInput('12.345', 2)).toBe('12.345');
-    expect(normalizeAmountInput('12.3456', 3)).toBe('12.3456');
-    expect(normalizeAmountInput('12.3', 2)).toBe('12.3');
+    expect(normalizeAmountInput('12.345')).toBe('12.345');
+    expect(normalizeAmountInput('12.3456')).toBe('12.3456');
+    expect(normalizeAmountInput('12.3')).toBe('12.3');
   });
 
   it('leaves input alone when no precision is given', () => {
@@ -75,32 +75,32 @@ describe('normalizeSignedAmountInput', () => {
     expect(normalizeSignedAmountInput('-1200,50')).toBe('-1200.50');
     expect(normalizeSignedAmountInput('−300')).toBe('-300');
     expect(normalizeSignedAmountInput('12-3')).toBe('123');
-    expect(normalizeSignedAmountInput('1400,505', 2)).toBe('1400.505');
-    expect(normalizeSignedAmountInput('-1500,5', 0)).toBe('-1500.5');
+    expect(normalizeSignedAmountInput('1400,505')).toBe('1400.505');
+    expect(normalizeSignedAmountInput('-1500,5')).toBe('-1500.5');
   });
 });
 
 // X11 (design audit 2026-12): AmountInput takes `allowNegative` for a balance that may be below zero.
 describe('normalizeAmountInput — allowNegative', () => {
   it('keeps one leading minus, typed as "-" or "−"', () => {
-    expect(normalizeAmountInput('-40', undefined, {allowNegative: true})).toBe('-40');
-    expect(normalizeAmountInput('−300', 2, {allowNegative: true})).toBe('-300');
-    expect(normalizeAmountInput('--5', 2, {allowNegative: true})).toBe('-5');
-    expect(normalizeAmountInput('-', 2, {allowNegative: true})).toBe('-');
+    expect(normalizeAmountInput('-40', {allowNegative: true})).toBe('-40');
+    expect(normalizeAmountInput('−300', {allowNegative: true})).toBe('-300');
+    expect(normalizeAmountInput('--5', {allowNegative: true})).toBe('-5');
+    expect(normalizeAmountInput('-', {allowNegative: true})).toBe('-');
   });
 
   it('drops a minus that is not leading', () => {
-    expect(normalizeAmountInput('12-3', 2, {allowNegative: true})).toBe('123');
+    expect(normalizeAmountInput('12-3', {allowNegative: true})).toBe('123');
   });
 
   it('refuses the minus without the option', () => {
-    expect(normalizeAmountInput('-40', 2)).toBe('40');
-    expect(normalizeAmountInput('-40', 2, {allowNegative: false})).toBe('40');
+    expect(normalizeAmountInput('-40')).toBe('40');
+    expect(normalizeAmountInput('-40', {allowNegative: false})).toBe('40');
   });
 
   it('still reads a comma as the decimal point', () => {
-    expect(normalizeAmountInput('-1200,50', 2, {allowNegative: true})).toBe('-1200.50');
-    expect(normalizeAmountInput('20,000', 2, {allowNegative: true})).toBe('20.000'); // C23: a third decimal is kept
+    expect(normalizeAmountInput('-1200,50', {allowNegative: true})).toBe('-1200.50');
+    expect(normalizeAmountInput('20,000', {allowNegative: true})).toBe('20.000'); // C23: a third decimal is kept
   });
 });
 

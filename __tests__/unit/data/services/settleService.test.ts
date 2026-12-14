@@ -37,7 +37,7 @@ const settle = (input: Partial<SettleInput>) =>
     date: WHEN,
     way: 'paidBack',
     description: 'Settled up',
-    title: 'Anindita',
+    title: 'Mira',
     ...input,
   });
 
@@ -46,7 +46,7 @@ beforeEach(async () => {
   userId = await services.createUser('Asha', '');
   await services.createCurrency('INR', '₹', 'Indian Rupee', userId);
   food = await services.createCategory('Gifts', userId, 'gift', '#111111', 'expense');
-  friend = await services.createDebtor('Anindita', userId, 'user', 'Friends', '#222222');
+  friend = await services.createDebtor('Mira', userId, 'user', 'Friends', '#222222');
   bank = await createAccount(userId, {
     name: 'SBI',
     type: 'bank',

@@ -20,7 +20,7 @@ import {setEntitlement} from '../../harness/mocks/entitlement';
 
 jest.mock('../../../src/pro/entitlementStore', () => require('../../harness/mocks/entitlement').entitlementStoreMock());
 
-const pro = () => setEntitlement({state: 'lifetime'});
+const pro = () => setEntitlement({state: 'subscribed'});
 const free = () => setEntitlement({state: 'expired'});
 
 describe('pure', () => {

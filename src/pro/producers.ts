@@ -38,6 +38,24 @@ const userIdNow = async (): Promise<string | null> => (await getAllUsers())[0]?.
 
 let started = false;
 
+/** Rows the rules made for each user since `takeRowsMadeByRules` last asked for that user. */
+const madeByRules = new Map<string, number>();
+
+/**
+ * How many rows the rules have made for `userId` since this was last called for them, and back
+ * to 0. For a screen that must say what a run of the producers added: a restore runs the restored
+ * rules at once, and the entries they come due for must not appear unannounced (W7, iOS pass).
+ * Counted across passes, since `reconcile` may fold a call into a pass already running, and kept
+ * per user, since a pass already running when the import committed may make the restored user's
+ * rows before the restore asks (A-05, W8 Android). A restore mints a new user, so another user's
+ * rows (the data it replaced) are never told for it.
+ */
+export const takeRowsMadeByRules = (userId: string): number => {
+  const made = madeByRules.get(userId) ?? 0;
+  madeByRules.delete(userId);
+  return made;
+};
+
 /** Registers the two producers, once per JS runtime. `text` words a reminder (the app has the language). */
 export const startRecurringProducers = (text: ReminderText): void => {
   if (started) {
@@ -52,7 +70,10 @@ export const startRecurringProducers = (text: ReminderText): void => {
         setRecurringState({behind: [], asks: []});
         return;
       }
-      const {behind, asks} = await materialiseDue(userId, todayIsoDay());
+      const {behind, asks, written} = await materialiseDue(userId, todayIsoDay());
+      if (written > 0) {
+        madeByRules.set(userId, (madeByRules.get(userId) ?? 0) + written);
+      }
       setRecurringState({behind, asks});
     },
   });

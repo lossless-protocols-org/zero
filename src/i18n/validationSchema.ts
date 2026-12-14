@@ -76,7 +76,7 @@ export const nameSchema = trimmed(
 
 export const expenseSchema = rules<string>(
   () => i18n.t('validation.fieldTitle'),
-  [value => value.length >= 1, () => i18n.t('validation.expenseMinLength')],
+  [value => value.length >= 1, () => i18n.t('validation.descriptionRequired')],
   [value => value.length <= TITLE_MAX, upTo(TITLE_MAX)],
 );
 

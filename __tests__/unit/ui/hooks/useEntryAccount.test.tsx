@@ -34,7 +34,7 @@ it('without Pro: never shown, never chosen, and the accounts are not even read',
 });
 
 it('with Pro: shown, prefilled with the default, and nothing chosen until the user picks', async () => {
-  await act(async () => setEntitlement({state: 'lifetime'}));
+  await act(async () => setEntitlement({state: 'subscribed'}));
   const {result} = await renderHookInApp(() => useEntryAccount());
   await waitFor(() => expect(result.current.shown).toBe(true));
   expect(result.current.selected?.id).toBe(seed.cash);
@@ -43,7 +43,7 @@ it('with Pro: shown, prefilled with the default, and nothing chosen until the us
 
 it('an edit shows its own account, archived or not, and offers only active ones to move to', async () => {
   await setAccountArchived(seed.fund, true);
-  await act(async () => setEntitlement({state: 'lifetime'}));
+  await act(async () => setEntitlement({state: 'subscribed'}));
   const offered: string[][] = [];
   const grouped: string[][] = [];
   jest.spyOn(SheetManager, 'show').mockImplementation(async (_id, options) => {
@@ -72,7 +72,7 @@ it('an edit shows its own account, archived or not, and offers only active ones 
 });
 
 it('a pick made with Pro is not sent once Pro is off', async () => {
-  await act(async () => setEntitlement({state: 'lifetime'}));
+  await act(async () => setEntitlement({state: 'subscribed'}));
   jest.spyOn(SheetManager, 'show').mockImplementation(async (_id, options) => {
     (options as {payload: {onSelect: (id: string) => void}}).payload.onSelect(seed.bank); // the picker's own payload
     return undefined;

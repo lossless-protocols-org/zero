@@ -120,7 +120,7 @@ it('a new attempt after a failed restore clears the failed one, even when the ne
 
 describe('a backup whose months start on the 25th', () => {
   beforeEach(() => {
-    setEntitlement({state: 'lifetime'}); // a month start day applies with Pro
+    setEntitlement({state: 'subscribed'}); // a month start day applies with Pro
     jest.useFakeTimers({now: new Date(2026, 11, 8, 10), advanceTimers: true});
     const backup = seedBackup(25) as {data: {users: Array<Record<string, unknown>>}}; // the seed's envelope
     for (const user of backup.data.users) {

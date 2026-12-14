@@ -16,6 +16,7 @@ import {setProScreenOpen} from '../../../src/pro/proGate';
 import {resetEntitlement, setEntitlement} from '../../harness/mocks/entitlement';
 import {answerNextDialog, dialogsSaid, resetDialogs} from '../../harness/mocks/dialogs';
 import {setRecurringState} from '../../../src/pro/recurringState';
+import {markSheetShown} from '../../../src/ui/hooks/useSheetShown';
 
 jest.mock('../../../src/pro/entitlementStore', () => require('../../harness/mocks/entitlement').entitlementStoreMock());
 jest.mock('../../../src/ui/context/DialogContext', () => require('../../harness/mocks/dialogs').dialogContextMock());
@@ -58,7 +59,9 @@ describe("what's new in 3.0", () => {
     const first = await render(<ProAnnouncements />);
     await act(async () => {});
     expect(navigate.mock.calls).toEqual([['WhatsNewScreen']]);
-    expect(whatsNewSeenPreference.get()).toBe(true);
+    // E-16: opening it records nothing; leaving the screen does (HomeStack.whatsNewSeen.test.tsx).
+    expect(whatsNewSeenPreference.get()).toBe(false);
+    whatsNewSeenPreference.set(true);
     // The next launch, and every one after it.
     await first.unmount();
     await render(<ProAnnouncements />);
@@ -107,7 +110,7 @@ describe('zero Pro has ended', () => {
 
   it('is not shown to someone who never had Pro, or who has it', async () => {
     await render(<ProAnnouncements />);
-    await act(async () => setEntitlement({state: 'lifetime'}));
+    await act(async () => setEntitlement({state: 'subscribed'}));
     await act(async () => setEntitlement({state: 'pending'}));
     expect(show).not.toHaveBeenCalled();
   });
@@ -149,12 +152,27 @@ describe('zero Pro has ended', () => {
     await act(async () => setProScreenOpen(false));
     expect(show.mock.calls).toEqual([['pro-ended-sheet']]);
   });
+
+  // G-08, the other way (iOS sim 2026-12-14): Pro ended while the missed-recurring dialog was up; the
+  // sheet's Modal was refused over the dialog's, and Home took no taps until a relaunch. The ending
+  // had already been recorded, so the notice was lost for good. It waits, and is recorded only when shown.
+  it('waits while a dialog or a sheet is up, and is recorded only when it is shown', async () => {
+    await act(async () => setEntitlement({state: 'subscribed'}));
+    await render(<ProAnnouncements />);
+    await act(async () => markSheetShown('app-dialog', true));
+    await act(async () => setEntitlement(ended(1000)));
+    expect(show).not.toHaveBeenCalled();
+    expect(proEndedNoticePreference.get()).not.toBe(1000);
+    await act(async () => markSheetShown('app-dialog', false));
+    expect(show.mock.calls).toEqual([['pro-ended-sheet']]);
+    expect(proEndedNoticePreference.get()).toBe(1000);
+  });
 });
 
 describe('missed recurring entries (P9)', () => {
   it('with Pro, says so once and offers to show them; adding or skipping is not done here', async () => {
     resetDialogs();
-    await act(async () => setEntitlement({state: 'lifetime'}));
+    await act(async () => setEntitlement({state: 'subscribed'}));
     answerNextDialog(true);
     await act(async () => setRecurringState({behind: [{ruleId: 'r', title: 'Rent', missed: 3}], asks: []}));
     const view = await render(<ProAnnouncements />);
@@ -170,10 +188,30 @@ describe('missed recurring entries (P9)', () => {
     await act(async () => resetEntitlement());
   });
 
+  // G-08: Pro turns on while the upgrade sheet is still up (a purchase or a restore from it). On iOS the
+  // app's dialog cannot be presented over the sheet's own Modal: it was refused, and the app froze after
+  // Close. The question waits until no sheet is up.
+  it('waits while a sheet is up, and asks once it has gone', async () => {
+    resetDialogs();
+    navigate.mockClear();
+    answerNextDialog('cancel');
+    await act(async () => markSheetShown('upgrade-sheet', true));
+    await act(async () => setEntitlement({state: 'subscribed'}));
+    await act(async () => setRecurringState({behind: [{ruleId: 'r3', title: 'Rent', missed: 2}], asks: []}));
+    const view = await render(<ProAnnouncements />);
+    await act(() => Promise.resolve());
+    expect(dialogsSaid()).toEqual([]);
+    await act(async () => markSheetShown('upgrade-sheet', false));
+    expect(dialogsSaid()).toEqual(['info: recurring.missedPrompt']);
+    await view.unmount();
+    await act(async () => setRecurringState({behind: [], asks: []}));
+    await act(async () => resetEntitlement());
+  });
+
   it('a dismiss is not "See them": nothing opens (X1)', async () => {
     resetDialogs();
     navigate.mockClear();
-    await act(async () => setEntitlement({state: 'lifetime'}));
+    await act(async () => setEntitlement({state: 'subscribed'}));
     answerNextDialog('dismissed');
     await act(async () => setRecurringState({behind: [{ruleId: 'r2', title: 'Gym', missed: 1}], asks: []}));
     const view = await render(<ProAnnouncements />);

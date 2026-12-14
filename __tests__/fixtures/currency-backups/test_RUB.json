@@ -1,0 +1,109 @@
+{
+  "key": "zeroRf8hN4wKs6jY1pXd",
+  "version": 3,
+  "data": {
+    "users": [
+      {
+        "username": "TestUser",
+        "email": "test@zero.app"
+      }
+    ],
+    "categories": [
+      {"name": "Food", "icon": "utensils-crossed", "color": "#6E8E55"},
+      {"name": "Shopping", "icon": "shopping-bag", "color": "#A870A8"},
+      {"name": "Travel", "icon": "plane", "color": "#D06850"},
+      {"name": "Utilities", "icon": "wifi", "color": "#BF6B30"},
+      {"name": "Entertainment", "icon": "gamepad-2", "color": "#4588BB"}
+    ],
+    "expenses": [
+      {
+        "title": "Кофе",
+        "amount": 250,
+        "description": "Small - should be 250",
+        "category": {"name": "Food"},
+        "date": "2026-06-01T09:00:00"
+      },
+      {
+        "title": "Обед",
+        "amount": 1500,
+        "description": "Thousands - should be 1 500 or 1,500",
+        "category": {"name": "Food"},
+        "date": "2026-06-01T12:30:00"
+      },
+      {
+        "title": "Продукты",
+        "amount": 8750.5,
+        "description": "Thousands - should be 8 750,50 or 8,750.50",
+        "category": {"name": "Shopping"},
+        "date": "2026-06-02T10:00:00"
+      },
+      {
+        "title": "Электроника",
+        "amount": 45990,
+        "description": "Ten-thousands - should be 45 990 or 45,990",
+        "category": {"name": "Shopping"},
+        "date": "2026-06-03T14:00:00"
+      },
+      {
+        "title": "Аренда",
+        "amount": 85000,
+        "description": "BUG TEST - should be 85,000 NOT 85,000",
+        "category": {"name": "Utilities"},
+        "date": "2026-06-01T00:00:00"
+      },
+      {
+        "title": "Авиабилеты",
+        "amount": 124000,
+        "description": "BUG TEST - should be 124,000 NOT 1,24,000",
+        "category": {"name": "Travel"},
+        "date": "2026-06-05T08:00:00"
+      },
+      {
+        "title": "Отпуск",
+        "amount": 350000,
+        "description": "Hundred-thousands - should be 350,000 NOT 3,50,000",
+        "category": {"name": "Travel"},
+        "date": "2026-06-06T10:00:00"
+      },
+      {
+        "title": "Автомобиль",
+        "amount": 1150000,
+        "description": "BUG TEST - should be 1,150,000 NOT 11,50,000",
+        "category": {"name": "Shopping"},
+        "date": "2026-06-07T11:00:00"
+      },
+      {
+        "title": "Квартира аванс",
+        "amount": 5000000,
+        "description": "Millions - should be 5,000,000 NOT 50,00,000",
+        "category": {"name": "Utilities"},
+        "date": "2026-06-08T09:00:00"
+      },
+      {
+        "title": "Подписка",
+        "amount": 199,
+        "description": "Small",
+        "category": {"name": "Entertainment"},
+        "date": "2026-06-09T08:00:00"
+      }
+    ],
+    "currencies": [{"code": "RUB", "symbol": "₽", "name": "Russian Ruble"}],
+    "debtors": [{"title": "Dmitri", "icon": "user", "type": "Person", "color": "#3A85B5"}],
+    "debts": [
+      {
+        "amount": 50000,
+        "description": "Loan",
+        "debtor": {"title": "Dmitri"},
+        "date": "2026-06-01T15:00:00",
+        "type": "Lend"
+      },
+      {
+        "amount": 1500000,
+        "description": "Business loan",
+        "debtor": {"title": "Dmitri"},
+        "date": "2026-06-02T10:00:00",
+        "type": "Borrow"
+      }
+    ]
+  }
+}

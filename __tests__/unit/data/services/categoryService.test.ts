@@ -24,6 +24,7 @@ import {createRule, type RuleFields} from '../../../../src/data/services/recurri
 import type {IsoDay} from '../../../../src/domain/types';
 import {seedAccounts, type AccountsSeed} from '../../../harness/accountsSeed';
 import * as services from '../../../harness/services';
+import {seedCategory} from '../../../harness/seedCategory';
 
 let seed: AccountsSeed;
 beforeEach(async () => {
@@ -182,7 +183,10 @@ describe('archive and bring back (M14b)', () => {
 
   it('refuses to bring one back while an active category of its kind has its name, and changes nothing', async () => {
     await softDeleteCategoryById(seed.snacks);
-    const twin = await services.createCategory(' snacks', seed.userId, null, null, 'expense');
+    // An active twin, as older data and a restored old backup can hold. Written straight to the
+    // table: since A-05 the service refuses to make one (categoryService.archivedName.test.ts).
+    const twin = 'twin';
+    await seedCategory(database, twin, {userId: seed.userId, name: ' snacks'});
     expect(await ruleError(unarchiveCategory(seed.snacks))).toBe('duplicateName');
     expect((await getCategoryById(seed.snacks))?.categoryStatus).toBe(false);
     expect((await getCategoryById(twin))?.categoryStatus).toBe(true);

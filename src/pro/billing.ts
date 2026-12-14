@@ -1,12 +1,9 @@
 import NativeBilling, {type Spec} from '../native/specs/NativeBilling';
 import {appendErrorLog} from '../platform/errorLog';
 import {
-  UNSIGNED_INSTALL,
-  parseOriginalInstall,
   parsePurchaseOutcome,
   parseStoreAnswer,
   parseStoreProducts,
-  type OriginalInstall,
   type PurchaseOutcome,
   type StoreAnswer,
   type StoreProduct,
@@ -30,10 +27,12 @@ export interface Billing {
   restore: () => Promise<StoreAnswer>;
   /** Resolves to whether the store's page was opened. */
   openManageSubscriptions: () => Promise<boolean>;
-  getOriginalInstall: () => Promise<OriginalInstall>;
   /** `listener` runs when the store reports a change; returns how to stop listening. */
   onChange: (listener: () => void) => () => void;
 }
+
+/** Whether this build has a store to buy Pro from (not the foss flavour, not jest). */
+export const storeInBuild: boolean = NativeBilling != null;
 
 /** A build with no store module (the foss flavour, jest): not "nothing owned", but "nobody to ask". */
 const NO_STORE: StoreAnswer = {kind: 'unknown', reason: 'noStore'};
@@ -108,14 +107,6 @@ export const createBilling = (
       } catch (error) {
         failed('openManageSubscriptions', error);
         return false;
-      }
-    },
-    getOriginalInstall: async () => {
-      try {
-        return native ? parseOriginalInstall(await native.getOriginalInstall()) : UNSIGNED_INSTALL;
-      } catch (error) {
-        failed('getOriginalInstall', error);
-        return UNSIGNED_INSTALL;
       }
     },
     onChange: listener => {

@@ -9,8 +9,8 @@ import {usePreference} from './usePreference';
 
 /**
  * The automatic backup in one line, for its Settings row (3.0, plan P10):
- * off, waiting for the first backup, needing attention, or when the last one
- * was made. The row is Pro's (`<ProSlot feature="cloudBackup">`).
+ * "Off", "On. No backup yet" (on, nothing made so far), "Needs attention", or
+ * "Last backup <date>". The row is Pro's (`<ProSlot feature="cloudBackup">`).
  */
 export const useAutoBackupSummary = (): {text: string; problem: boolean} => {
   const {t} = useTranslation();

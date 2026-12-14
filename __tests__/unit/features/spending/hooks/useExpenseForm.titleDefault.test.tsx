@@ -101,7 +101,7 @@ it('a 40-character category name is cut to the 25 a title may have', async () =>
 });
 
 it('a repeating entry with no title names its rule after the category', async () => {
-  await act(async () => setEntitlement({state: 'lifetime'}));
+  await act(async () => setEntitlement({state: 'subscribed'}));
   const form = (await renderHookInApp(() => useExpenseForm())).result;
   await act(() => form.current.setExpenseAmount('499'));
   await pick(form, 'Tiffin');

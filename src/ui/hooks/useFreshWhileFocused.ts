@@ -4,6 +4,7 @@ import {useFocusEffect} from '@react-navigation/native';
 import {observeTables, type WatchedTable} from '../../data/services/tableChanges';
 import {parseDate, shiftIsoDay, todayIsoDay} from '../../domain/dates';
 import type {IsoDay} from '../../domain/types';
+import {forgetDisplayDateFormatters} from '../../platform/dateFormat';
 
 /**
  * The day clock (B10, F109b): whoever listens hears when the local day may
@@ -22,7 +23,38 @@ const AFTER_MIDNIGHT_MS = 50;
 /** Until the next local midnight; the day's boundary comes from domain/dates. */
 const msToNextDay = (): number => parseDate(shiftIsoDay(todayIsoDay(), 1)).valueOf() - Date.now() + AFTER_MIDNIGHT_MS;
 
+const DAY_MS = 24 * 60 * 60 * 1000;
+/** Past Hermes's kDSTDeltaMs (19 days): each probe lands beyond every interval the cache holds. */
+const ZONE_PROBE_STEP_MS = 20 * DAY_MS;
+/**
+ * Far enough ahead that no date zero shows is cached there. The furthest probe is 400 + 39 × 20
+ * days (about 3.2 years) ahead, so it stays before 2038-01-19 (int32 seconds, the armeabi-v7a
+ * build) until late 2034; 40 distinct probes are far more than the cache's few intervals need.
+ */
+const ZONE_PROBE_FROM_MS = 400 * DAY_MS;
+const ZONE_PROBES = 40;
+let zoneProbe = 0;
+
+/**
+ * Lets the JS engine notice a time zone that moved while zero was in the background (A-22; the
+ * cause as read from Hermes's source, not yet proven on a device: one discarded Date read, kept
+ * as a cheap guard while the device pass decides; see reports/REVIEW-delta.md M1). Hermes caches the local-time offset (LocalTimeOffsetCache) and answers a read near a cached
+ * time, such as now, from the cache without asking the OS; React Native 0.88 never calls the
+ * runtime's resetTimezoneCache(). Only a cache miss asks the OS, which then marks the cache stale,
+ * and the read after it starts afresh. So one local-time read of a time no one has read (a step
+ * further out each call) comes before the day is read. Back from a 13-hour move, Home otherwise
+ * kept the old day as Today and the old month as current (device pass 2026-12-13).
+ */
+const noticeZoneMove = (): void => {
+  const at = Date.now() + ZONE_PROBE_FROM_MS + (zoneProbe % ZONE_PROBES) * ZONE_PROBE_STEP_MS;
+  zoneProbe += 1;
+  new Date(at).getTimezoneOffset();
+};
+
 const tellDay = (): void => {
+  noticeZoneMove();
+  // The display formatters fixed their zone when made: the next label makes them in the zone of now (W8 Android).
+  forgetDisplayDateFormatters();
   armMidnight();
   // A copy: a listener's re-render can unsubscribe and subscribe again, and a Set's forEach visits
   // entries added during it, so telling the live set could run without end.

@@ -21,7 +21,10 @@ a build is sound are the automated gate below and this manual pass.
 ## 1. Automated gate (must be green before building)
 
 ```bash
-bun run check          # everything below in one command; CI runs the same on every push and PR
+bun run check          # everything below in one command. CI runs the same on a push or a pull
+                       #   request to `main` or `zero-pro` (.github/workflows/ci.yml); any other branch
+                       #   has no CI run. The new workflow lines were not yet proven by a run on
+                       #   2026-12-12, so run it here too.
 bun run typecheck      # tsc --strict (+ noUncheckedIndexedAccess)
 bun run lint           # eslint, --max-warnings 0: a new warning fails the gate
 bun run format:check   # prettier
@@ -38,23 +41,129 @@ bun run test:ios       # the Swift shared by app and widget (snapshot reader, mo
                        #   queue, Siri matching) and the App Store code against Xcode's local
                        #   test store, on a simulator; CI runs it on macOS
 cd android && ./gradlew assemblePlayDebug
-bun run test:e2e       # Maestro, on an emulator or the QA build only: it clears the app's data
-                       #   (__tests__/e2e/README.md); CI runs it weekly
+bun run test:e2e       # Maestro against the QA build (it passes APP_ID=com.anotherwhy.zero.qa; every flow
+                       #   refuses the store id): it clears that app's data
+                       #   (__tests__/e2e/README.md). .github/workflows/e2e.yml is scheduled weekly
+                       #   (Mondays 03:00 UTC, on `main`) and has not had a passing run yet (launch
+                       #   item C-03): until it has, this line is proven only by a run on your machine
 ```
+
+### Dependency freeze (launch item C-05, launch decision 13)
+
+From the release candidate to the production release, no runtime dependency moves and `patches/` does not change, except by a decision written in `handbook/blueprint/ZERO_3.0_DECISIONS.md` §5 before the build. The release candidate is the tagged build sent to the last beta or review round; write its tag here when it is chosen. React Native stays on 0.88.1 for 3.0 and WatermelonDB stays on 0.28.0, because a move can silently drop the WatermelonDB patch (`patches/@nozbe%2Fwatermelondb@0.28.0.patch`, the database driver on both platforms) and means repeating every device walk.
+
+- [ ] `bun install --frozen-lockfile` succeeds on a clean checkout of the production tag.
+- [ ] `git diff --stat <release candidate tag> <production tag> -- bun.lock package.json patches` shows only the `version` line of `package.json`, or each other change names its recorded decision.
+- [ ] `bun audit`: every advisory in a runtime dependency's tree has a line saying why it cannot be reached (3.0: `references/qa/launch-3.0/C-05/triage.md`); a new one is triaged before the build.
+
+`scripts/release.sh` does not check this itself: the release tags (`v<version>`, `v<version>-b<build>`) do not mark which build is the release candidate, so the script has no baseline to compare with.
 
 ## 2. Build the real artifact
 
-- [ ] `bun run version:set <x.y.z>` on a clean tree — versionName and versionCode both bumped
-      once (it refuses a dirty tree or a version that is not higher; `--dry-run` to preview)
-- [ ] `bun run android:release` (AAB for Play) and `bun run android:release:apk` (sideload APK,
-      phone ABIs only)
-- [ ] `bun run size:android` — record bundle / APK / AAB bytes and the APK's ABIs in the release notes
-- [ ] iOS: `bundle exec pod install` then Archive from Xcode (the bundle phase writes the Hermes
-      source map and drops `NSAllowsLocalNetworking` from Release)
-- [ ] `scripts/archive-symbols.sh <x.y.z> <versionCode> <path/to/zero.xcarchive>` — AAB, APK,
-      both Hermes maps, the R8 `mapping.txt` (2.8+), the dSYM and SHA256SUMS into
-      `references/play-vitals/symbols/`; upload `mapping.txt` to Play Console with the AAB
-      (App bundle explorer → the version → Downloads → ReTrace mapping file)
+Checked 2026-12-12 (after launch fix run Wave 1) by reading `scripts/release.sh`,
+`scripts/archive-symbols.sh`, `scripts/check-toolchain.mjs`,
+`scripts/check-licence-key.mjs`, `scripts/check-links.mjs`, `scripts/bump-version.js` and
+`.github/workflows/`. None of this has been run end to end on a real tag yet: the first 3.0 release
+is its first run.
+
+Do the steps in this order. Each store build is made from a tagged commit, and **the tag is on the
+public repository before anything is built**: zero is GPL-3.0, so the source of the exact build
+must be available when the build is, and a build without a tag cannot be rebuilt when a user
+reports a fault in it. `scripts/release.sh` enforces this; it has no flag that skips a step.
+
+- [ ] **Tools.** The release script refuses unless the tools are the ones the repository names
+      (`node scripts/check-toolchain.mjs android` or `ios` shows them without building): bun from
+      `package.json` `packageManager` (1.4.4), node from `.nvmrc` (22.13.0), Java major and Xcode
+      from `scripts/toolchain-pins.json` (17 and 27.2), the NDK from `android/build.gradle`.
+      On 2026-12-12 the release Mac had bun 1.4.5 and node 22.22.2, so **a release is refused there
+      until the pinned versions are installed, or the pins are changed on purpose** in a commit of
+      their own. The pinned NDK is a pre-release (`28.0.12916984-beta3`); the gate prints a
+      WARNING for it and goes on
+- [ ] **Owner's values are set**, or the gates below refuse: the
+      Play licence key with its pending sample purchase
+      (`android/app/src/testPlay/resources/play-licence-sample.json`, `purchaseState` 4); the live
+      Terms page holds "If you buy zero Pro" (the site's Pro switch is on)
+- [ ] **Bump.** `bun run version:set <x.y.z>` on a clean tree: versionName and versionCode both
+      bumped once (it refuses a dirty tree or a version that is not higher; `--dry-run` to preview).
+      For another build of the same version (each store upload needs a new build number):
+      `bun run version:set --build`. Commit the bump. That commit is the release commit
+- [ ] **Tag.** Every store build has its own tag, and a pushed tag never moves.
+      `node scripts/release-tag.mjs` prints the one tag the release commit needs; the script and
+      the workflow accept no other. The first build of a version: `git tag v<x.y.z>` (the newest
+      tag today is `v2.8.0`). A later build of the same version (after `version:set --build`,
+      for example build 41 of 3.0.0 after a store rejected build 40): `git tag v<x.y.z>-b<build>`
+      (`v3.0.0-b41`) on the new commit; `v<x.y.z>` stays on the first build's commit. The build
+      number of a later build must be above the first build's, or no tag is accepted
+- [ ] **Push the tag, before any build.** `git push origin <branch> <tag>`, then
+      `git ls-remote --tags origin | grep <tag>` prints it. The repository is public
+      (`github.com/lossless-protocols-org/zero`), so the source is now published. The push also
+      starts `.github/workflows/release.yml` ("Release gates"): the tag is the one `scripts/release-tag.mjs` names for the version and build
+      in the files, the version is the same in all four version files, the licence key, the links. It builds nothing.
+      A red run means the tagged commit must not be uploaded
+- [ ] **What every build below does.** `scripts/release.sh` refuses when any `ZERO_…` variable is
+      in the environment (they point the gates at another tree, for their tests; `unset` them),
+      and unless the tree is clean and
+      HEAD carries the tag `scripts/release-tag.mjs` names (`v<version>`, or `v<version>-b<build>`
+      for a later build of that version). Then, in order, it refuses unless: the
+      tag is on origin at this commit; the entitlement check in `src` is the original line and
+      nothing in `src` forces Pro; the tools match (above; the versions, tag and commit are written
+      to `release-tool-versions-<build>.txt`, one file per build); (Play only) the licence key
+      is set and verifies the pending sample; every link in `src/constants/links.ts` answers 200
+      and the Terms hold the purchase section (this one needs the network); `bun run check`
+      passes. After the build it reads the built bundle's source map for the original entitlement
+      line, checks an APK is signed and holds only what its flavour may
+      (`check-no-read --flavour … --apk`), and fails if the build changed the tree. It prints
+      `release <platform>: v<x.y.z> at <commit>, tree clean`: keep that line
+- [ ] **Play APK, first** (size check, symbols, and the check the bundle cannot have; not
+      uploaded): `bun run android:release:apk` (`scripts/release.sh android --apk`, phone ABIs
+      only), then `bun run size:android`: record bundle / APK / AAB bytes and the APK's ABIs in
+      the release notes
+- [ ] **Play bundle, after the Play APK.** `bun run android:release` (`scripts/release.sh android`):
+      `bundlePlayRelease`. A bundle cannot be opened and checked the way an APK can (signed,
+      permissions, code), so the script refuses to build it until the Play APK of the same commit
+      has passed that check (it reads the record the `--apk` run wrote). The bundle itself is
+      still only checked through its source map
+- [ ] **GitHub APK.** `bun run android:release:foss` (`scripts/release.sh android --foss`): the
+      `foss` flavour, phone ABIs, no store code, the free app only; every gate but the licence key.
+      It writes `SHA256SUMS` beside the APK in `android/app/build/outputs/apk/foss/release/`.
+      Same package id and upload key as the sideloaded APK of 2.8 (built on recommendation, not
+      yet approved by the owner: launch decision 4). Whether it installs over the 2.8 GitHub APK
+      has not been walked on a phone (C-12, held), so do not promise it in the release notes yet.
+      Never build this APK with bare Gradle for publishing: that skips every gate
+- [ ] **iOS archive.** `cd ios && bundle exec pod install`, then `bun run ios:release`
+      (`scripts/release.sh ios`): the same refusals and gates, then `xcodebuild archive` into
+      `ios/build/release/zero-<x.y.z>.xcarchive` (the bundle phase writes the Hermes source map and
+      drops `NSAllowsLocalNetworking` from Release), then the same source-map check. Upload the
+      archive from Xcode's Organizer, not before the steps below
+- [ ] **Verify from inside.** Before any upload: `scripts/release.sh check-bundle <source map>`
+      passes on each map (it ran in the build; run it again if an artifact was moved), and the
+      release APK installed on a phone shows the new version in Settings and a Free state on a
+      clean install (a build that shows Pro with no purchase must not be uploaded)
+- [ ] **Archive symbols, twice.**
+      `SYMBOLS_COPY_DIR=<folder on another drive> scripts/archive-symbols.sh <x.y.z> <versionCode> ios/build/release/zero-<x.y.z>.xcarchive`.
+      It needs all three Android builds above. It collects the AAB, the Play APK, the GitHub APK
+      (`foss/`), the Hermes map and R8 `mapping.txt` of each, the iOS map, every dSYM in the
+      archive (the app's and the widget extension's), the tool-versions files and SHA256SUMS into
+      `references/play-vitals/symbols/v<x.y.z>-vc<code>/`. The second copy in `SYMBOLS_COPY_DIR`
+      is written and checked against SHA256SUMS first; if that fails nothing is archived and the
+      run can be repeated. The script refuses the first copy's own folder as the second place and
+      prints a WARNING when both places are on one volume (it does not refuse: one disk with two
+      partitions looks like two volumes, so the drive is still yours to see). The tools, tag and
+      commit of each build are kept, one file per build (Play bundle, Play APK, GitHub APK, iOS)
+- [ ] **Upload.** Only now: the AAB to Play Console, with `mapping.txt`
+      (App bundle explorer → the version → Downloads → ReTrace mapping file); the archive to
+      App Store Connect from the Organizer
+- [ ] **GitHub release.** On the tag that was built (`v<x.y.z>`, or `v<x.y.z>-b<build>`): attach the GitHub APK and the `SHA256SUMS` the
+      script wrote beside it, and link the source of that exact tag (GitHub adds the source
+      archives of the tag itself). The notes say the APK is the `foss` build (the free app, no
+      store billing) and that the Play and GitHub builds are signed with different keys. Check:
+      the release page lists the APK, `SHA256SUMS` and the source archive, and
+      `git rev-parse v<x.y.z>^{commit}` equals the commit the release script printed
+
+Test builds are not made here: `scripts/build-variant.sh` builds a test copy under its own id from
+a copy of the tree (`references/qa/e2e/README.md`), and the release script refuses to build from
+that copy.
+
 - [ ] Install the release build on device (not Metro, not debug)
 - [ ] iOS privacy manifests: the app (`ios/zero/PrivacyInfo.xcprivacy`) and the widget extension
       (`ios/ZeroWidget/PrivacyInfo.xcprivacy`) each declare every required-reason API their own binary
@@ -219,8 +328,10 @@ Before the first 3.0 build goes to a store:
 
 - [ ] `SHIPPED_PRO_FEATURES` (`src/pro/features.ts`) lists every Pro feature in the build, and nothing else: the
       upgrade sheet lists exactly these. **3.0 does not ship while it is empty.**
-- [ ] `THANKS_ENDS_ON_MS` (`src/pro/eligibility.ts`) is set to the fixed end date, 90 days after launch, and the
-      test that pins it unset is updated with it
+- [ ] The launch price end, `LAUNCH_PRICE_ENDS_ON_MS` (`src/pro/launchPrice.ts`, 2027-02-01T12:00:00Z, last
+      day 31 January 2027), is the instant both stores' yearly launch offers end; the sheet shows its
+      note only before it. Both stores sell only `zero_pro`/`zero_pro_monthly` (monthly) and
+      `zero_pro_yearly` (yearly), each with the 14-day free trial
 - [ ] The words on the sheet, the what's-new screen and the ended notice are true of this build (no feature
       named that is not in it)
 
@@ -313,17 +424,18 @@ Trends and PDF reports (P12), each release, both platforms:
 - [ ] Diagnostics → Accounts: "Trends, 12 months" is 50 ms or less on the low-end Android device with the 10k seed
 - [ ] Share as PDF (month, range, trends): the share sheet opens with the file; opened elsewhere it shows the same
       figures as the screen, text can be selected, a long list continues on the next page with its header, and
-      every page has its foot and number. In a right-to-left language the page is mirrored
+      every page has its foot and number. (Right-to-left is off for 3.0, launch item E-08, so there
+      is no mirrored page to check in this release; the renderers' own tests still pin one)
 - [ ] The PDF is light in dark mode too; nothing is sent anywhere until the user picks an app in the share sheet
 
-### The store on iOS (from 3.0; until the Pro screens exist, read the result in Settings → Diagnostics → "zero Pro and the store")
+### The store on iOS (from 3.0; the result shows in Settings → zero Pro, and in full in Settings → Diagnostics → "zero Pro and the store")
 
 Local test store, no Apple account (Xcode: Product → Scheme → Edit Scheme → Run → Options → StoreKit
 Configuration → `zero.storekit`; purchases are made from Debug → StoreKit → Manage Transactions):
 
 - [ ] A fresh run reads `pro: none` and `store: did not say (noTransactions)`: a store that holds no
       transaction of zero's cannot say, by design (docs/NATIVE.md)
-- [ ] Buy the lifetime product in the transaction manager → on the next foreground `pro: lifetime`
+- [ ] Buy the yearly product in the transaction manager → on the next foreground `pro: trial`
 - [ ] Refund it there → `pro: revoked`, with an `ended` time
 - [ ] Buy the monthly product → `pro: trial`, `renews: yes`; turn renewal off → `renews: no`; let it
       expire (Editor → Subscription Renewal Rate) → `pro: expired` after the next foreground

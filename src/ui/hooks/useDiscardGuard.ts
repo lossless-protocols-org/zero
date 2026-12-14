@@ -1,9 +1,9 @@
-import {useRef, useState} from 'react';
+import {useCallback, useMemo, useRef, useState} from 'react';
 import {usePreventRemove} from '@react-navigation/native';
 import {useTranslation} from 'react-i18next';
 import {dispatchNavigation, goBack} from '../../platform/navigationUtils';
 import {appendErrorLog} from '../../platform/errorLog';
-import {useDialog} from '../context/DialogContext';
+import {DISMISS_DELAY_MS, useDialog} from '../context/DialogContext';
 
 /**
  * True only while leaveSaved's own goBack runs. The leave is dispatched and
@@ -11,6 +11,22 @@ import {useDialog} from '../context/DialogContext';
  * later Back on this or another form.
  */
 let leavingSaved = false;
+
+/** The screens' "Discard changes?" question, asked the same way by forms and sheets. */
+const useDiscardDialog = () => {
+  const {t} = useTranslation();
+  return useMemo(
+    () => ({
+      // Safe: `as const` only narrows the literals to the dialog type and tone showDialog takes.
+      type: 'warning' as const,
+      tone: 'danger' as const,
+      message: t('dialog.discardChanges'),
+      okLabel: t('dialog.discard'),
+      cancelLabel: t('dialog.keepEditing'),
+    }),
+    [t],
+  );
+};
 
 /**
  * Leaves a form after its save or delete went through: no "Discard changes?".
@@ -45,7 +61,7 @@ export const leaveSaved = (): boolean => {
  * all asked the same way.
  */
 export const useDiscardGuard = <V extends object>(values: V, ready = true, carriedOpening?: Partial<V>): void => {
-  const {t} = useTranslation();
+  const discardDialog = useDiscardDialog();
   const {showDialog} = useDialog();
   const current = JSON.stringify(values);
   // Object.assign keeps the keys in `values`' order, so the two strings compare field by field.
@@ -66,13 +82,7 @@ export const useDiscardGuard = <V extends object>(values: V, ready = true, carri
       return;
     }
     asking.current = true;
-    showDialog({
-      type: 'warning',
-      tone: 'danger',
-      message: t('dialog.discardChanges'),
-      okLabel: t('dialog.discard'),
-      cancelLabel: t('dialog.keepEditing'),
-    })
+    showDialog(discardDialog)
       .then(discard => {
         if (discard) {
           dispatchNavigation(data.action);
@@ -83,4 +93,34 @@ export const useDiscardGuard = <V extends object>(values: V, ready = true, carri
         asking.current = false;
       });
   });
+};
+
+/**
+ * N-64 (Wave 12): the same question for a sheet, which a navigation guard cannot hold. The
+ * sheet calls it when a leave would drop unsaved changes, and acts on the answer: true is
+ * Discard, false is Keep editing, null is "already asking" (a second tap while the dialog is up).
+ *
+ * It resolves only once the dialog's Modal has faded, so the caller may then dismiss its own
+ * window or show a sheet again: on iOS a view presented or dismissed while a Modal is still
+ * going away is dropped and the app froze (I-038 class). For the same reason a sheet built on
+ * react-native-actions-sheet asks only after its own Modal is gone (its onClose), never while
+ * it is animating closed.
+ */
+export const useAskDiscard = (): (() => Promise<boolean | null>) => {
+  const discardDialog = useDiscardDialog();
+  const {showDialog} = useDialog();
+  const asking = useRef(false);
+  return useCallback(async () => {
+    if (asking.current) {
+      return null;
+    }
+    asking.current = true;
+    try {
+      const discard = await showDialog(discardDialog);
+      await new Promise<void>(resolve => setTimeout(resolve, DISMISS_DELAY_MS));
+      return discard;
+    } finally {
+      asking.current = false;
+    }
+  }, [showDialog, discardDialog]);
 };

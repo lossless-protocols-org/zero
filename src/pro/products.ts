@@ -1,24 +1,31 @@
 /**
- * What zero sells (handbook/blueprint/ZERO_3.0_PLAN.md §4). The identifiers
- * are permanent: a store never lets one be reused or renamed once created.
- * A subscription and a one-time purchase are told apart here and nowhere
- * else; a product the stores report that is not listed counts for nothing.
+ * What zero sells (handbook/blueprint/ZERO_3.0_DECISIONS.md §2): a monthly and
+ * a yearly subscription on each store, and nothing else (pricing change
+ * 2026-12-13: no one-time purchase). The identifiers are permanent: a store
+ * never lets one be reused or renamed once created. A product the stores
+ * report that is not listed counts for nothing.
  */
-export type ProductKind = 'subscription' | 'lifetime';
+export type ProductKind = 'subscription';
 
-const KIND_BY_PRODUCT: Readonly<Record<string, ProductKind>> = {
-  // Google Play: one subscription (base plan `monthly`, offer `trial14`).
-  zero_pro: 'subscription',
+/** How often a subscription renews. */
+export type ProductPeriod = 'month' | 'year';
+
+const PERIOD_BY_PRODUCT: Readonly<Record<string, ProductPeriod>> = {
+  // Google Play: the monthly subscription (base plan `monthly`, offer `trial14`).
+  zero_pro: 'month',
   // App Store: the monthly subscription of the group "zero Pro".
-  zero_pro_monthly: 'subscription',
-  // Both stores: the one-time purchase, and its half-price twin for people here before 3.0.
-  zero_pro_lifetime: 'lifetime',
-  zero_pro_lifetime_thanks: 'lifetime',
+  zero_pro_monthly: 'month',
+  // Both stores: the yearly subscription (Play base plan `yearly`, offer `trial14`; same App Store group).
+  zero_pro_yearly: 'year',
+};
+
+/** How often a product zero sells renews, or null for one zero does not sell. */
+export const productPeriod = (productId: string): ProductPeriod | null => {
+  // An own key only: 'toString' and '__proto__' are not products.
+  const period = Object.hasOwn(PERIOD_BY_PRODUCT, productId) ? PERIOD_BY_PRODUCT[productId] : undefined;
+  return period ?? null;
 };
 
 /** What a store product is, or null for one zero does not sell. */
-export const productKind = (productId: string): ProductKind | null => {
-  // An own key only: 'toString' and '__proto__' are not products.
-  const kind = Object.hasOwn(KIND_BY_PRODUCT, productId) ? KIND_BY_PRODUCT[productId] : undefined;
-  return kind ?? null;
-};
+export const productKind = (productId: string): ProductKind | null =>
+  productPeriod(productId) === null ? null : 'subscription';

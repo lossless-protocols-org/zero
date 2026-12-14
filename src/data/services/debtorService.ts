@@ -41,6 +41,8 @@ export const createDebtor = async (
  * backups name a person by title, so two active "Ravi"s would merge on
  * restore). The form checks first; this is the backstop.
  */
+const sameTitle = (a: string, b: string): boolean => a.trim().toLowerCase() === b.trim().toLowerCase();
+
 export class DebtorNameTakenError extends Error {
   constructor() {
     super('Debtor rule broken: nameTaken');
@@ -117,7 +119,8 @@ export const deleteDebtorById = async (debtorId: string): Promise<void> => {
 };
 
 /**
- * Updates a debtor by ID
+ * Updates a debtor by ID. A new name that another active person holds, ignoring case and outer
+ * spaces, is refused and nothing is written (DebtorNameTakenError).
  */
 export const updateDebtorById = async (
   debtorId: string,
@@ -128,6 +131,17 @@ export const updateDebtorById = async (
 ): Promise<void> => {
   await database.write(async () => {
     const debtor = await database.get<Debtor>('debtors').find(debtorId);
+    // The same rule as createPerson (launch item A-10): backups name a person by title, so two
+    // active people of one name would merge on restore. Keeping one's own name is never refused.
+    if (newTitle !== undefined && !sameTitle(newTitle, debtor.title)) {
+      const active = await database
+        .get<Debtor>('debtors')
+        .query(Q.where('user_id', debtor.userId), Q.where('debtor_status', true))
+        .fetch();
+      if (active.some(other => other.id !== debtorId && sameTitle(other.title, newTitle))) {
+        throw new DebtorNameTakenError();
+      }
+    }
     await debtor.update(d => {
       if (newTitle !== undefined) {
         d.title = newTitle;

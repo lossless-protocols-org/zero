@@ -17,6 +17,13 @@ public enum BackupFormatError: Error, Equatable {
   }
 }
 
+/// Why a file just written is not the backup that was written (launch item A-11).
+public enum BackupReadBackError: Error, Equatable {
+  /// The file holds `inFile` bytes; `written` were handed to the write.
+  case sizeDiffers(inFile: Int, written: Int)
+  case headerDiffers
+}
+
 /// The encrypted backup file (3.0, plan P10), exactly as docs/BACKUP_FORMAT.md
 /// describes it: compressed JSON sealed with AES-256-GCM (CryptoKit) under a
 /// key derived with PBKDF2-HMAC-SHA256 (CommonCrypto), the 50-byte header
@@ -180,6 +187,46 @@ public enum BackupFiles {
     tag.count == 4 && tag.allSatisfy { ("0"..."9").contains($0) || ("a"..."f").contains($0) }
   }
 
+  /// Writes `file` as the backup at `url`, by way of `partial` beside it (launch item A-11, review
+  /// finding 2; Android's BackupFolder.write): the bytes go to `partial`, are read back, and only a
+  /// file with as many bytes and the same header takes the day's name. A folder provider or a full
+  /// disk can cut a file short while the write call returns; the run must fail then, not at the
+  /// restore that needs the file, and the day's earlier backup must still be there under its name.
+  /// On any failure only `partial` is removed. A partial a killed run left is overwritten here, and
+  /// is never a backup to the listing (`isBackup`) and always in `toDelete`.
+  /// `write` is the write itself, replaced in tests by one that cuts the file short.
+  public static func writeChecked(
+    _ file: Data, to url: URL, partial: URL,
+    write: (Data, URL) throws -> Void = { try $0.write(to: $1) }
+  ) throws {
+    let files = FileManager.default
+    do {
+      try write(file, partial)
+      try checkWritten(file, at: partial)
+      if files.fileExists(atPath: url.path) {
+        // Same folder, so the same volume, which replaceItemAt needs; the earlier file is not lost
+        // if it fails. The new file's own dates are kept: it is a new backup, not an edit.
+        _ = try files.replaceItemAt(url, withItemAt: partial, options: .usingNewMetadataOnly)
+      } else {
+        try files.moveItem(at: partial, to: url)
+      }
+    } catch {
+      try? files.removeItem(at: partial)
+      throw error
+    }
+  }
+
+  /// Throws unless the file at `url` has as many bytes as `expected` and the same header.
+  static func checkWritten(_ expected: Data, at url: URL) throws {
+    let handle = try FileHandle(forReadingFrom: url)
+    defer { try? handle.close() }
+    let headBytes = min(BackupFormat.headerBytes, expected.count)
+    let head = try handle.read(upToCount: headBytes) ?? Data()
+    let size = Int(try handle.seekToEnd())
+    guard size == expected.count else { throw BackupReadBackError.sizeDiffers(inFile: size, written: expected.count) }
+    guard head == expected.prefix(headBytes) else { throw BackupReadBackError.headerDiffers }
+  }
+
   /// A new install tag: four lowercase hex characters.
   public static func newTag() -> String { String(format: "%04x", UInt16.random(in: .min ... .max)) }
 
@@ -226,6 +273,11 @@ public enum BackupFiles {
 
   public static func fileName(day: String, tag: String) -> String? {
     isDay(day) && isTag(tag) ? "\(prefix)\(day)-\(tag).zbak" : nil
+  }
+
+  /// The name a day's backup is written under before it has been read back (Android's partialName).
+  public static func partialName(day: String, tag: String) -> String? {
+    isDay(day) && isTag(tag) ? "\(prefix)\(day)-\(tag).partial" : nil
   }
 
   /// Any zero backup in the folder, whoever wrote it: tagged, or untagged from before the tag.

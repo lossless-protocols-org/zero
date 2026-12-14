@@ -92,7 +92,7 @@ it('without Pro: no tabs, no share, no custom range', async () => {
 // PD1, RP7 (design audit 2026-12): share is the bar's 48 IconButton, and Trends is a second body of
 // this screen, switched in place where it navigated to a screen of its own.
 it('with Pro: share is in the bar, Trends is a tab whose body shows here, and a custom range is offered', async () => {
-  setEntitlement({state: 'lifetime'});
+  setEntitlement({state: 'subscribed'});
   await show();
   const share = within(screen.getByTestId('app-bar')).getByLabelText('reports.sharePdf');
   expect(StyleSheet.flatten(share.props['style'])).toMatchObject({width: 48, height: 48});
@@ -117,7 +117,7 @@ it('with Pro the money-in card carries the month’s whole sum; without Pro it s
   expect(screen.queryByTestId('money-in-gaps')).toBeNull();
 
   // The same screen, once Pro is on: it reads the month's whole sum then.
-  await act(async () => setEntitlement({state: 'lifetime'}));
+  await act(async () => setEntitlement({state: 'subscribed'}));
   await waitFor(() => expect(screen.getByTestId('money-in-gaps')).toBeTruthy());
   expect(screen.getByText('reports.unexplained')).toBeTruthy();
   // Unexplained −300, and with nothing else this month net worth changed by the same −300.
@@ -186,7 +186,7 @@ it('NEW-10: the headline, its rate a day and the money-in card say one Spent, ev
     moveTotal: 0,
     holds: true,
   });
-  setEntitlement({state: 'lifetime'});
+  setEntitlement({state: 'subscribed'});
   try {
     await show();
     const summary = screen.getByTestId('reports-summary');
@@ -206,7 +206,7 @@ it('NEW-10: the headline, its rate a day and the money-in card say one Spent, ev
 // its share button says so and looks it; one entry makes it live.
 it('N164: share is disabled on an empty month and live once the month has an entry', async () => {
   const seed = await seedAccounts();
-  setEntitlement({state: 'lifetime'});
+  setEntitlement({state: 'subscribed'});
   await show();
   const shareButton = () => within(screen.getByTestId('app-bar')).getByLabelText('reports.sharePdf');
   expect(shareButton().props['accessibilityState']).toEqual(expect.objectContaining({disabled: true}));
@@ -298,7 +298,7 @@ it('says a month whose refunds exceed its spending as money back, without a hyph
 // Owner walk 2026-12-12 (Reports ask 3): Trends' first card butted against the tab row. Both tabs'
 // content starts the one gap under the tabs (TABS_GAP).
 it('Month and Trends start their content the same gap under the tab row', async () => {
-  setEntitlement({state: 'lifetime'});
+  setEntitlement({state: 'subscribed'});
   await show();
   const topOf = (testID: string): unknown =>
     StyleSheet.flatten(screen.getByTestId(testID).props['contentContainerStyle']).paddingTop;

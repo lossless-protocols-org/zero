@@ -68,6 +68,9 @@ describe('the rules themselves', () => {
     'src/data/tierAware.ts': "import type {E} from '../pro/entitlement';\nexport type T = E;",
     'src/features/accounts/screens/A.tsx': 'export const A = 1;',
     'src/navigation/Home.tsx': "import {A} from '../features/accounts/screens/A';\nexport const H = A;",
+    // E-03: the Money tab is Pro's though its feature is not: one screen folder under the same rule.
+    'src/features/money/screens/MoneyScreen/index.tsx': 'export const M = 1;',
+    'src/navigation/Tabs.tsx': "import {M} from '../features/money/screens/MoneyScreen';\nexport const T = M;",
     'src/navigation/ProStack.tsx': "import {A} from '../features/accounts/screens/A';\nexport const P = A;",
     'src/domain/freeTier.ts': 'export const FREE = 1;',
     'src/data/limits.ts': "import {FREE} from '../domain/freeTier';\nexport const limit = FREE;",
@@ -112,6 +115,7 @@ describe('the rules themselves', () => {
         'platform-no-react: src/platform/p.ts → i18next',
         'pro-decides-only: src/pro/entitlement.ts → react',
         'pro-features-behind-pro-stack: src/navigation/Home.tsx → src/features/accounts/screens/A.tsx',
+        'pro-features-behind-pro-stack: src/navigation/Tabs.tsx → src/features/money/screens/MoneyScreen/index.tsx',
         'pro-stack-single-mount: src/navigation/Other.tsx → src/navigation/ProStack.tsx',
         'tier-blind-data: src/data/reexported.ts → src/store/s.ts',
         'tier-blind-data: src/data/tierAware.ts → src/pro/entitlement.ts',

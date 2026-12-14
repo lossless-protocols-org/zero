@@ -4,6 +4,7 @@
      preview's made-up figures. A custom ProgressBar style is ignored inside
      RemoteViews, so the horizontal style is named on each bar. -->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layoutDirection="ltr"
     android:id="@+id/budget_group"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"

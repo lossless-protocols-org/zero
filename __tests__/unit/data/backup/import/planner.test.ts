@@ -231,6 +231,7 @@ describe('buildImportPlan — empty payload', () => {
       rejectedTransfers: 0,
       recurringRules: 0,
       rejectedRules: 0,
+      rejectedBudgets: 0,
     });
   });
 });

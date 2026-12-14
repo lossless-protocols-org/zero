@@ -92,7 +92,7 @@ it('without Pro there is no account row, and the expense lands on the default ac
 });
 
 it('with Pro the row is there, filled in, and adding takes the same taps', async () => {
-  await act(async () => setEntitlement({state: 'lifetime'}));
+  await act(async () => setEntitlement({state: 'subscribed'}));
   await renderInApp(<ExpenseEntry />);
   await settle();
   expect(screen.getByText('transaction.accountLabel')).toBeTruthy();
@@ -102,7 +102,7 @@ it('with Pro the row is there, filled in, and adding takes the same taps', async
 });
 
 it('with Pro, picking another account is a deliberate tap and the expense goes there', async () => {
-  await act(async () => setEntitlement({state: 'lifetime'}));
+  await act(async () => setEntitlement({state: 'subscribed'}));
   jest.spyOn(SheetManager, 'show').mockImplementation(async (_id, options) => {
     (options as {payload: {onSelect: (id: string) => void}}).payload.onSelect(hdfc); // the picker's own payload
     return undefined;
@@ -123,7 +123,7 @@ it('with Pro and one active account there is no row: nothing to choose', async (
   await services.createCategory('Snacks', userId, 'utensils', '#111111', 'expense');
   await store.dispatch(fetchUserData());
   await store.dispatch(fetchCategories());
-  await act(async () => setEntitlement({state: 'lifetime'}));
+  await act(async () => setEntitlement({state: 'subscribed'}));
   await renderInApp(<ExpenseEntry />);
   await settle();
   expect(screen.queryByText('transaction.accountLabel')).toBeNull();
@@ -143,7 +143,7 @@ it('a free edit keeps the account it cannot see (L6)', async () => {
 });
 
 it('reconcile’s draft fills in the day and the account, and the expense goes there', async () => {
-  await act(async () => setEntitlement({state: 'lifetime'}));
+  await act(async () => setEntitlement({state: 'subscribed'}));
   await renderInApp(
     <ExpenseEntry draft={{title: '', amount: '350', categoryId: '', date: '2026-11-04T12:00:00', accountId: hdfc}} />,
   );

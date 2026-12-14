@@ -1,0 +1,109 @@
+{
+  "key": "zeroAb3kP9mQx7nW2vTc",
+  "version": 3,
+  "data": {
+    "users": [
+      {
+        "username": "TestUser",
+        "email": "test@zero.app"
+      }
+    ],
+    "categories": [
+      {"name": "Food", "icon": "utensils-crossed", "color": "#6E8E55"},
+      {"name": "Shopping", "icon": "shopping-bag", "color": "#A870A8"},
+      {"name": "Travel", "icon": "plane", "color": "#D06850"},
+      {"name": "Utilities", "icon": "wifi", "color": "#BF6B30"},
+      {"name": "Entertainment", "icon": "gamepad-2", "color": "#4588BB"}
+    ],
+    "expenses": [
+      {
+        "title": "Coffee",
+        "amount": 4.5,
+        "description": "Small decimal",
+        "category": {"name": "Food"},
+        "date": "2026-06-01T09:00:00"
+      },
+      {
+        "title": "Lunch",
+        "amount": 18.75,
+        "description": "Two decimals",
+        "category": {"name": "Food"},
+        "date": "2026-06-01T12:30:00"
+      },
+      {
+        "title": "Groceries",
+        "amount": 156.99,
+        "description": "Hundreds",
+        "category": {"name": "Shopping"},
+        "date": "2026-06-02T10:00:00"
+      },
+      {
+        "title": "Electronics",
+        "amount": 1249.0,
+        "description": "Thousands - should be 1,249.00",
+        "category": {"name": "Shopping"},
+        "date": "2026-06-03T14:00:00"
+      },
+      {
+        "title": "Rent",
+        "amount": 2500.0,
+        "description": "Thousands - should be 2,500.00",
+        "category": {"name": "Utilities"},
+        "date": "2026-06-01T00:00:00"
+      },
+      {
+        "title": "Flight tickets",
+        "amount": 12450.5,
+        "description": "Ten-thousands - should be 12,450.50",
+        "category": {"name": "Travel"},
+        "date": "2026-06-05T08:00:00"
+      },
+      {
+        "title": "Vacation package",
+        "amount": 124000.0,
+        "description": "Hundred-thousands - should be 124,000.00",
+        "category": {"name": "Travel"},
+        "date": "2026-06-06T10:00:00"
+      },
+      {
+        "title": "Car down payment",
+        "amount": 1150000.0,
+        "description": "Millions - should be 1,150,000.00",
+        "category": {"name": "Shopping"},
+        "date": "2026-06-07T11:00:00"
+      },
+      {
+        "title": "Investment",
+        "amount": 10000000.0,
+        "description": "Ten millions - should be 10,000,000.00",
+        "category": {"name": "Utilities"},
+        "date": "2026-06-08T09:00:00"
+      },
+      {
+        "title": "Streaming sub",
+        "amount": 0.99,
+        "description": "Sub-dollar",
+        "category": {"name": "Entertainment"},
+        "date": "2026-06-09T08:00:00"
+      }
+    ],
+    "currencies": [{"code": "USD", "symbol": "$", "name": "US Dollar"}],
+    "debtors": [{"title": "Alice", "icon": "user", "type": "Person", "color": "#3A85B5"}],
+    "debts": [
+      {
+        "amount": 5000.0,
+        "description": "Concert tickets",
+        "debtor": {"title": "Alice"},
+        "date": "2026-06-01T15:00:00",
+        "type": "Lend"
+      },
+      {
+        "amount": 250000.0,
+        "description": "House deposit share",
+        "debtor": {"title": "Alice"},
+        "date": "2026-06-02T10:00:00",
+        "type": "Borrow"
+      }
+    ]
+  }
+}

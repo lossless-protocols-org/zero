@@ -81,7 +81,7 @@ const ExpenseEntryComponent: React.FC<ExpenseEntryProps> = ({editing, draft, car
     handleAmountBlur,
     isValid,
     save,
-  } = useExpenseForm(editing, draft, carried?.now);
+  } = useExpenseForm(editing, draft, carried?.now, carried?.kept?.spentCategoryId);
   // F143 (A4): Back asks before dropping a change; ready once an edit's or a draft's category has arrived.
   const openingCategoryId = editing?.category?.id ?? draft?.categoryId;
   // The fields the add screen's switch carries across (owner walk 2026-12-12).
@@ -145,7 +145,16 @@ const ExpenseEntryComponent: React.FC<ExpenseEntryProps> = ({editing, draft, car
           <PrimaryButton onPress={add} colors={colors} buttonTitle={buttonTitle} disabled={!isValid} />
         }>
         {onSwitchKind ? (
-          <EntryKindSwitch value="spent" onChange={() => onSwitchKind({now: shared, opened: openedShared})} />
+          <EntryKindSwitch
+            value="spent"
+            onChange={() =>
+              onSwitchKind({
+                now: shared,
+                opened: openedShared,
+                kept: {...carried?.kept, spentCategoryId: selectedCategories[0]?.id},
+              })
+            }
+          />
         ) : null}
         {/* D-G (owner, 2026-12-04): the amount first, focused when adding; then the title
           (optional: an empty one is saved as the category's name), the date and the category.

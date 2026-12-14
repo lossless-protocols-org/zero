@@ -1,9 +1,10 @@
-import {StyleSheet, TouchableOpacity, View} from 'react-native';
+import {StyleSheet, TouchableOpacity, View, useWindowDimensions} from 'react-native';
 import React, {useCallback, memo} from 'react';
 import {useTranslation} from 'react-i18next';
 import {PrimaryView} from '../../../ui/atoms/PrimaryView';
 import {FormScroll} from '../../../ui/atoms/FormScroll';
 import {AppBar} from '../../../ui/molecules/AppBar';
+import {STACK_FROM} from '../../../ui/molecules/Row';
 import {HintDisclosure} from '../../../ui/molecules/HintDisclosure';
 import {CustomInput} from '../../../ui/atoms/CustomInput';
 import {PrimaryText} from '../../../ui/atoms/PrimaryText';
@@ -29,6 +30,7 @@ interface CategoryEntryProps {
 const CategoryEntryComponent: React.FC<CategoryEntryProps> = ({editing, kind = 'expense'}) => {
   const {t} = useTranslation();
   const colors = useThemeColors();
+  const stackTiles = useWindowDimensions().fontScale >= STACK_FROM;
   const {
     categoryName,
     setCategoryName,
@@ -84,7 +86,7 @@ const CategoryEntryComponent: React.FC<CategoryEntryProps> = ({editing, kind = '
           activeOpacity={0.7}
           // F77 (A-035): 36 drawn in a 48 box, the box the target (a slop is not measured). The 6 above
           // and below replace the chip's 8 bottom margin.
-          style={[gs.mr8, styles.chipBox]}
+          style={[gs.mr8, gs.maxWFull, styles.chipBox]}
           accessibilityRole="button"
           accessibilityState={{selected: isSelected}}
           accessibilityLabel={displayCategoryName(category.name, t)}>
@@ -104,7 +106,8 @@ const CategoryEntryComponent: React.FC<CategoryEntryProps> = ({editing, kind = '
               token="meta"
               weight={isSelected ? 'semibold' : 'regular'}
               // F78: no one-line cap; at the largest text 'Insurance' read 'Insura'. The chip grows instead.
-              style={gs.maxW220}
+              // E-11: bounded by the row, not by 220 pt, which split a long name inside a word.
+              style={gs.flexShrink}
               color={isSelected ? colors.onInk : colors.primaryText}>
               {displayCategoryName(category.name, t)}
             </PrimaryText>
@@ -154,7 +157,8 @@ const CategoryEntryComponent: React.FC<CategoryEntryProps> = ({editing, kind = '
           <PrimaryText token="meta" color={colors.secondaryText} style={styles.label}>
             {t('category.appearanceLabel')}
           </PrimaryText>
-          <View style={[gs.row, gs.gap8]}>
+          {/* From 2× the tiles stack, as rows do: side by side "Icon" broke as "Ico|n" (E-11, W11 iOS). */}
+          <View testID="appearance-tiles" style={[stackTiles ? styles.tilesStacked : gs.row, gs.gap8]}>
             <TouchableOpacity
               onPress={handleOpenIconPicker}
               accessibilityRole="button"
@@ -165,7 +169,8 @@ const CategoryEntryComponent: React.FC<CategoryEntryProps> = ({editing, kind = '
                 gs.rounded12,
                 gs.rowCenter,
                 gs.gap10,
-                gs.flex1,
+                // Stacked, each tile is as tall as its words: flex 1 in a column could squeeze it.
+                stackTiles ? null : gs.flex1,
                 {backgroundColor: colors.secondaryAccent},
               ]}>
               <View style={[gs.size32, gs.roundedFull, gs.center, {backgroundColor: colors.containerColor}]}>
@@ -192,7 +197,8 @@ const CategoryEntryComponent: React.FC<CategoryEntryProps> = ({editing, kind = '
                 gs.rounded12,
                 gs.rowCenter,
                 gs.gap10,
-                gs.flex1,
+                // Stacked, each tile is as tall as its words: flex 1 in a column could squeeze it.
+                stackTiles ? null : gs.flex1,
                 {backgroundColor: colors.secondaryAccent},
               ]}>
               <View
@@ -235,6 +241,7 @@ export const CategoryEntry = memo(CategoryEntryComponent);
 
 // As drawn (canvas a-cat-add).
 const styles = StyleSheet.create({
+  tilesStacked: {flexDirection: 'column'},
   label: {marginTop: 4, marginBottom: 6},
   defaultsLine: {marginTop: 18, marginBottom: 12, lineHeight: 15},
   // Drawn 36 tall at normal sizes; a minimum, so the chip grows with the text (F78).

@@ -52,8 +52,8 @@ beforeEach(async () => {
 const madeRows = async () => database.get('expenses').query().fetchCount();
 
 it('with Pro: makes what is due once, however often it runs, and sets the reminders', async () => {
-  await reconcile(entitlement('lifetime'));
-  await reconcile(entitlement('lifetime'));
+  await reconcile(entitlement('subscribed'));
+  await reconcile(entitlement('subscribed'));
   expect(await madeRows()).toBe(1);
   const scheduled = JSON.parse(mockReplaceAll.mock.calls.at(-1)?.[0] ?? '[]') as Array<{title: string}>;
   expect(scheduled.length).toBeGreaterThan(0);
@@ -78,7 +78,7 @@ it('before onboarding (no user yet) nothing runs and nothing is pending', async 
   const {deleteAllData} =
     require('../../../src/data/services/deleteService') as typeof import('../../../src/data/services/deleteService');
   await deleteAllData();
-  await reconcile(entitlement('lifetime'));
+  await reconcile(entitlement('subscribed'));
   expect(mockReplaceAll).toHaveBeenLastCalledWith('[]');
   expect(getRecurringState()).toEqual({behind: [], asks: []});
 });

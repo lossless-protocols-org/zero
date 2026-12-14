@@ -5,6 +5,7 @@
 // 64) and replaces the whole set on every open and every change of a rule.
 #import <ZeroSpecs/ZeroSpecs.h>
 #import <UserNotifications/UserNotifications.h>
+#import "ZeroReminderTriggerObjC.h"
 
 /** Every reminder zero schedules has this prefix, so replacing them never touches anything else. */
 static NSString *const kPrefix = @"zero.reminder.";
@@ -78,9 +79,6 @@ static NSString *StateOf(UNAuthorizationStatus status)
     // Resolved only once every add has finished, so a replace that follows at once sees them all
     // and cannot leave one of these behind.
     dispatch_group_t added = dispatch_group_create();
-    NSCalendar *calendar = [NSCalendar currentCalendar];
-    NSCalendarUnit units = NSCalendarUnitYear | NSCalendarUnitMonth | NSCalendarUnitDay | NSCalendarUnitHour |
-        NSCalendarUnitMinute;
     for (id item in items) {
       if (![item isKindOfClass:[NSDictionary class]]) {
         continue;
@@ -101,10 +99,12 @@ static NSString *StateOf(UNAuthorizationStatus status)
       content.title = title;
       content.body = body;
       content.sound = [UNNotificationSound defaultSound];
-      // A calendar trigger: the wall-clock time stays 09:00 if the phone changes time zone.
-      UNCalendarNotificationTrigger *trigger =
-          [UNCalendarNotificationTrigger triggerWithDateMatchingComponents:[calendar components:units fromDate:fireAt]
-                                                                   repeats:NO];
+      // A calendar trigger on the day and time as the phone reads them now, with no time zone: it
+      // stays 09:00 on that day if the phone changes time zone (E-06; the rule and its test are with
+      // ZeroReminderTrigger in ios/ZeroShared).
+      UNCalendarNotificationTrigger *trigger = [UNCalendarNotificationTrigger
+          triggerWithDateMatchingComponents:[ZeroReminderTrigger componentsForFireAtMs:fireAtMs.doubleValue]
+                                    repeats:NO];
       UNNotificationRequest *request =
           [UNNotificationRequest requestWithIdentifier:[kPrefix stringByAppendingString:identifier]
                                                content:content

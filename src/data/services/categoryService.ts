@@ -50,22 +50,37 @@ const sameName = (a: string, b: string): boolean => a.trim().toLowerCase() === b
  * Throws `duplicateName` when another ACTIVE category of the user and kind
  * already has this name. Backups and the Reports donut key categories by name,
  * so two active "Fuel"s would merge there (B2); the form refuses it first,
- * this makes it a rule (audit 2026-11-08 §4.3). Archived ones are not in the
- * way: the user cannot see them. Must run inside a writer.
+ * this makes it a rule (audit 2026-11-08 §4.3). Must run inside a writer.
+ *
+ * With `archivedToo` (a new category, or a change of name), also throws
+ * `nameArchived` when an ARCHIVED one has the name, carrying its id (launch
+ * item A-05): a backup names a category by name alone, so on restore the
+ * archived one's entries, budgets and rules would move to the new one, with
+ * every category figure changed and no word. The screen offers to bring the
+ * archived one back instead. An active clash is reported first.
  */
-const assertNameFree = async (userId: string, kind: CategoryKind, name: string, exceptId?: string): Promise<void> => {
-  const active = await database
-    .get<Category>('categories')
-    .query(Q.where('user_id', userId), Q.where('kind', kind), Q.where('category_status', true))
-    .fetch();
-  if (active.some(c => c.id !== exceptId && sameName(c.name, name))) {
+const assertNameFree = async (
+  userId: string,
+  kind: CategoryKind,
+  name: string,
+  {exceptId, archivedToo}: {exceptId?: string; archivedToo: boolean},
+): Promise<void> => {
+  const others = (
+    await database.get<Category>('categories').query(Q.where('user_id', userId), Q.where('kind', kind)).fetch()
+  ).filter(c => c.id !== exceptId && sameName(c.name, name));
+  if (others.some(c => c.categoryStatus)) {
     throw new CategoryRuleError('duplicateName');
+  }
+  const [archived] = others;
+  if (archivedToo && archived) {
+    throw new CategoryRuleError('nameArchived', archived.id);
   }
 };
 
 /**
- * Creates a new category. Refuses a name an active category of the same kind
- * already has (CategoryRuleError). Tier-blind (3.0, law L1): how many income
+ * Creates a new category. Refuses a name another category of the same kind
+ * already has (CategoryRuleError): 'duplicateName' for an active one,
+ * 'nameArchived' (with its id) for an archived one. Tier-blind (3.0, law L1): how many income
  * categories a tier may add is the Categories screen's to decide, not the data's.
  */
 export const createCategory = async (
@@ -78,7 +93,7 @@ export const createCategory = async (
   assertUserId(userId, 'category');
   const id = nanoid(24);
   await database.write(async () => {
-    await assertNameFree(userId, kind, name);
+    await assertNameFree(userId, kind, name, {archivedToo: true});
     const sortOrder = await nextSortOrder(userId, kind);
     await database.get<Category>('categories').create(cat => {
       cat._raw.id = id;
@@ -96,14 +111,17 @@ export const createCategory = async (
 };
 
 /** The rule a category write broke. */
-type CategoryRule = 'lastIncomeCategory' | 'duplicateName' | 'notMergeable' | 'inUse';
+type CategoryRule = 'lastIncomeCategory' | 'duplicateName' | 'nameArchived' | 'notMergeable' | 'inUse';
 
 export class CategoryRuleError extends Error {
   readonly rule: CategoryRule;
-  constructor(rule: CategoryRule) {
+  /** With 'nameArchived': the archived category that holds the name, for `unarchiveCategory`. */
+  readonly archivedCategoryId?: string;
+  constructor(rule: CategoryRule, archivedCategoryId?: string) {
     super(`Category rule broken: ${rule}`);
     this.name = 'CategoryRuleError';
     this.rule = rule;
+    this.archivedCategoryId = archivedCategoryId;
   }
 }
 
@@ -136,7 +154,8 @@ export const softDeleteCategoryById = async (categoryId: string): Promise<void> 
  * with every entry and plan that still names it. Refuses while an active
  * category of its kind has its name (CategoryRuleError 'duplicateName'): two
  * active ones of one name would merge in Reports and backups (B2). An active
- * category is left as it is.
+ * category is left as it is. Another ARCHIVED category of the name (data from
+ * before A-05) is not in the way: bringing one back makes that clash no worse.
  */
 export const unarchiveCategory = async (categoryId: string): Promise<void> => {
   await database.write(async () => {
@@ -144,7 +163,10 @@ export const unarchiveCategory = async (categoryId: string): Promise<void> => {
     if (category.categoryStatus) {
       return;
     }
-    await assertNameFree(category.userId, toCategoryKind(category.kind), category.name, category.id);
+    await assertNameFree(category.userId, toCategoryKind(category.kind), category.name, {
+      exceptId: category.id,
+      archivedToo: false,
+    });
     await category.update(cat => {
       cat.categoryStatus = true;
     });
@@ -247,7 +269,10 @@ export const mergeCategories = async (fromId: string, intoId: string): Promise<v
     }
     if (!into.categoryStatus) {
       // Made active again: it must not become a second active category of that name.
-      await assertNameFree(into.userId, toCategoryKind(into.kind), into.name, into.id);
+      await assertNameFree(into.userId, toCategoryKind(into.kind), into.name, {
+        exceptId: into.id,
+        archivedToo: false,
+      });
     }
     const naming = Q.where('category_id', from.id);
     const [expenses, incomes, rules, budgets, intoBudgets] = await Promise.all([
@@ -369,7 +394,13 @@ export const reorderCategories = async (
 };
 
 /**
- * Updates a category by ID
+ * Updates a category by ID. A change of name is refused when another category
+ * of the kind has the new one (CategoryRuleError): 'duplicateName' for an
+ * active one, 'nameArchived' for an archived one (A-05), whether the renamed
+ * category is itself active or archived. A category keeping its own name (an
+ * icon or colour edit, a change of case) is held only to the active-name rule,
+ * and only while it is active, as before: data from before A-05 may already
+ * hold an active and an archived category of one name, and both stay editable.
  */
 export const updateCategoryById = async (
   categoryId: string,
@@ -379,8 +410,14 @@ export const updateCategoryById = async (
 ): Promise<void> => {
   await database.write(async () => {
     const category = await database.get<Category>('categories').find(categoryId);
-    if (newName !== undefined && category.categoryStatus !== false) {
-      await assertNameFree(category.userId, toCategoryKind(category.kind), newName, category.id);
+    if (newName !== undefined) {
+      const renamed = !sameName(category.name, newName);
+      if (renamed || category.categoryStatus !== false) {
+        await assertNameFree(category.userId, toCategoryKind(category.kind), newName, {
+          exceptId: category.id,
+          archivedToo: renamed,
+        });
+      }
     }
     await category.update(cat => {
       if (newName !== undefined) {

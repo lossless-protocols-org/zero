@@ -1,0 +1,109 @@
+{
+  "key": "zeroIq9xJ1sNd7gK5tRi",
+  "version": 3,
+  "data": {
+    "users": [
+      {
+        "username": "TestUser",
+        "email": "test@zero.app"
+      }
+    ],
+    "categories": [
+      {"name": "Food", "icon": "utensils-crossed", "color": "#6E8E55"},
+      {"name": "Shopping", "icon": "shopping-bag", "color": "#A870A8"},
+      {"name": "Travel", "icon": "plane", "color": "#D06850"},
+      {"name": "Utilities", "icon": "wifi", "color": "#BF6B30"},
+      {"name": "Entertainment", "icon": "gamepad-2", "color": "#4588BB"}
+    ],
+    "expenses": [
+      {
+        "title": "Chai",
+        "amount": 30,
+        "description": "Small",
+        "category": {"name": "Food"},
+        "date": "2026-06-01T09:00:00"
+      },
+      {
+        "title": "Lunch",
+        "amount": 250,
+        "description": "Hundreds",
+        "category": {"name": "Food"},
+        "date": "2026-06-01T12:30:00"
+      },
+      {
+        "title": "Groceries",
+        "amount": 2500,
+        "description": "Thousands - en-IN: 2,500",
+        "category": {"name": "Shopping"},
+        "date": "2026-06-02T10:00:00"
+      },
+      {
+        "title": "Phone",
+        "amount": 15999,
+        "description": "en-IN: 15,999",
+        "category": {"name": "Shopping"},
+        "date": "2026-06-03T14:00:00"
+      },
+      {
+        "title": "Rent",
+        "amount": 25000,
+        "description": "en-IN: 25,000",
+        "category": {"name": "Utilities"},
+        "date": "2026-06-01T00:00:00"
+      },
+      {
+        "title": "Flight",
+        "amount": 124000,
+        "description": "en-IN: 1,24,000 (lakh system for Indian locale ONLY)",
+        "category": {"name": "Travel"},
+        "date": "2026-06-05T08:00:00"
+      },
+      {
+        "title": "Vacation",
+        "amount": 350000,
+        "description": "en-IN: 3,50,000 (lakh system for Indian locale ONLY)",
+        "category": {"name": "Travel"},
+        "date": "2026-06-06T10:00:00"
+      },
+      {
+        "title": "Car",
+        "amount": 1150000,
+        "description": "en-IN: 11,50,000 (lakh system for Indian locale ONLY)",
+        "category": {"name": "Shopping"},
+        "date": "2026-06-07T11:00:00"
+      },
+      {
+        "title": "Flat deposit",
+        "amount": 5000000,
+        "description": "en-IN: 50,00,000 (lakh system for Indian locale ONLY)",
+        "category": {"name": "Utilities"},
+        "date": "2026-06-08T09:00:00"
+      },
+      {
+        "title": "Netflix",
+        "amount": 499,
+        "description": "Hundreds",
+        "category": {"name": "Entertainment"},
+        "date": "2026-06-09T08:00:00"
+      }
+    ],
+    "currencies": [{"code": "INR", "symbol": "₹", "name": "Indian Rupee"}],
+    "debtors": [{"title": "Rohit", "icon": "user", "type": "Person", "color": "#3A85B5"}],
+    "debts": [
+      {
+        "amount": 50000,
+        "description": "Loan",
+        "debtor": {"title": "Rohit"},
+        "date": "2026-06-01T15:00:00",
+        "type": "Lend"
+      },
+      {
+        "amount": 1500000,
+        "description": "Business advance",
+        "debtor": {"title": "Rohit"},
+        "date": "2026-06-02T10:00:00",
+        "type": "Borrow"
+      }
+    ]
+  }
+}

@@ -26,6 +26,8 @@ import {LANGUAGES} from '../../languages';
 
 /** Coming up: what repeats, with "Add recurring entry" (B7). */
 const openComingUp = () => navigate('RecurringScreen');
+/** C-24: the bundled licence notices, a pushed page like "What leaves this device". */
+const openLicences = () => navigate('LicencesScreen');
 
 export const SettingsScreen = () => {
   const {t} = useTranslation();
@@ -186,6 +188,7 @@ export const SettingsScreen = () => {
           />
           <SettingsRow icon="shield" label={t('settings.privacyPolicy')} onPress={links.privacyPolicy} />
           <SettingsRow icon="file-text" label={t('settings.termsAndConditions')} onPress={links.terms} />
+          <SettingsRow icon="book-open" label={t('settings.licences')} onPress={openLicences} />
           <SettingsRow icon="info" label={t('settings.version')} value={`v${appVersion}`} />
         </SettingsSection>
 

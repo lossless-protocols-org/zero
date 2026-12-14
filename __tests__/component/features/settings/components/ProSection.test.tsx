@@ -5,6 +5,7 @@
  */
 import React from 'react';
 import {act, fireEvent, screen, waitFor} from '@testing-library/react-native';
+import {Platform} from 'react-native';
 import {SheetManager} from 'react-native-actions-sheet';
 import * as proData from '../../../../../src/data/services/proDataService';
 import {ProSection} from '../../../../../src/features/settings/components/ProSection';
@@ -78,7 +79,6 @@ it.each([
   ['none', 'pro.rowSubtitle'],
   ['trial', 'pro.statusTrial'],
   ['subscribed', 'pro.statusSubscribed'],
-  ['lifetime', 'pro.statusLifetime'],
   ['grace', 'pro.statusGrace'],
   ['pending', 'pro.statusPending'],
   ['onHold', 'pro.statusOnHold'],
@@ -89,6 +89,53 @@ it.each([
   expect(proRow(subtitle)).toBeTruthy();
 });
 
+it.each([
+  ['zero_pro', 'pro.statusSubscribed'],
+  ['zero_pro_monthly', 'pro.statusSubscribed'],
+  ['zero_pro_yearly', 'pro.statusSubscribedYearly'],
+] as const)('a paid subscription to %s names its plan: %s', async (productId, subtitle) => {
+  await open({state: 'subscribed', productId});
+  expect(proRow(subtitle)).toBeTruthy();
+});
+
+// B-02: Google Play shows a refund only as the purchase no longer being returned, and the same
+// absence comes from a restored phone, cleared Play Store data or another Google account. Only the
+// App Store reports a refund itself. The entitlement is the same (`revoked`); the words are not.
+describe('a purchase the store took back or no longer returns (B-02)', () => {
+  it('on Google Play it reads "not found on this Google account", never "Refunded", with Restore beside it', async () => {
+    jest.replaceProperty(Platform, 'OS', 'android');
+    await open({state: 'revoked', productId: 'zero_pro_yearly', endedAtMs: 1});
+    expect(proRow('pro.statusNotFound')).toBeTruthy();
+    expect(screen.queryByRole('button', {name: /pro\.statusRevoked/})).toBeNull();
+    expect(screen.queryByText(/Refunded/i)).toBeNull();
+    expect(has('pro.restore')).toBe(true);
+  });
+
+  it('on the App Store, which reports a refund itself, it still reads "Refunded"', async () => {
+    expect(Platform.OS).toBe('ios');
+    await open({state: 'revoked', productId: 'zero_pro_yearly', endedAtMs: 1});
+    expect(proRow('pro.statusRevoked')).toBeTruthy();
+    expect(screen.queryByRole('button', {name: /pro\.statusNotFound/})).toBeNull();
+    expect(has('pro.restore')).toBe(true);
+  });
+
+  it('every other state reads the same on Google Play as on the App Store', async () => {
+    jest.replaceProperty(Platform, 'OS', 'android');
+    for (const [state, subtitle] of [
+      ['none', 'pro.rowSubtitle'],
+      ['trial', 'pro.statusTrial'],
+      ['subscribed', 'pro.statusSubscribed'],
+      ['pending', 'pro.statusPending'],
+      // onHold differs on purpose (B-06): Play's suspension is also a pause; tested above.
+      ['expired', 'pro.statusExpired'],
+    ] as const) {
+      await open({state});
+      expect(proRow(subtitle)).toBeTruthy();
+      await screen.unmount();
+    }
+  });
+});
+
 it('a cancelled subscription says when Pro ends, where the store reports the date', async () => {
   await open({state: 'subscribed', willRenew: false, expiresAtMs: new Date(2026, 11, 12, 10).getTime()});
   const row = screen.getByRole('button', {name: /^pro\.title, Pro ends on /});
@@ -96,14 +143,39 @@ it('a cancelled subscription says when Pro ends, where the store reports the dat
   expect(row.props['accessibilityLabel']).toMatch(/Dec/);
 });
 
-it('with no date from the store (Google Play), a cancelled subscription just reads as subscribed', async () => {
+/**
+ * B-06: Google Play gives no end date, so a cancelled subscription used to read "Active · Monthly"
+ * until Pro went off. It now says it will not renew, without a date it cannot know.
+ */
+it('with no date from the store (Google Play), a cancelled subscription says it will not renew', async () => {
   await open({state: 'subscribed', willRenew: false, expiresAtMs: null});
-  expect(proRow('pro.statusSubscribed')).toBeTruthy();
+  expect(proRow('pro.statusWillNotRenew')).toBeTruthy();
 });
 
-it('a lifetime owner with a live subscription is told to cancel it, and given the way there', async () => {
-  await open({state: 'lifetime', alsoSubscribed: true});
-  expect(proRow('pro.alsoSubscribed')).toBeTruthy();
+it('a cancelled free trial with no date says it will not renew either', async () => {
+  await open({state: 'trial', willRenew: false, expiresAtMs: null});
+  expect(proRow('pro.statusWillNotRenew')).toBeTruthy();
+});
+
+/**
+ * B-06: on Google Play a suspended subscription is either paused or past a failed payment, and
+ * zero cannot tell which: the words are true for both and say where to fix it. The App Store has
+ * no pause, so there it is the failed payment.
+ */
+it('on Android an on-hold subscription names both causes and Google Play', async () => {
+  jest.replaceProperty(Platform, 'OS', 'android');
+  await open({state: 'onHold'});
+  expect(proRow('pro.statusOnHoldPlay')).toBeTruthy();
+});
+
+it('on iOS an on-hold subscription keeps the payment words', async () => {
+  expect(Platform.OS).toBe('ios');
+  await open({state: 'onHold'});
+  expect(proRow('pro.statusOnHold')).toBeTruthy();
+});
+
+it('"Manage subscription" opens the store’s page', async () => {
+  await open({state: 'subscribed', productId: 'zero_pro_yearly'});
   await fireEvent.press(screen.getByRole('button', {name: /^pro\.manage, /}));
   expect(billing.calls).toEqual(['openManageSubscriptions']);
 });
@@ -114,7 +186,7 @@ it('"Manage subscription" shows exactly when a store subscription exists', async
     expect({state, manage: has('pro.manage')}).toEqual({state, manage: true});
     await screen.unmount();
   }
-  for (const state of ['none', 'pending', 'expired', 'revoked', 'lifetime'] as const) {
+  for (const state of ['none', 'pending', 'expired', 'revoked'] as const) {
     await open({state});
     expect({state, manage: has('pro.manage')}).toEqual({state, manage: false});
     await screen.unmount();
@@ -122,13 +194,13 @@ it('"Manage subscription" shows exactly when a store subscription exists', async
 });
 
 it('"Restore purchases" is always there, Pro on or not (canvas a-settings), and says how it went', async () => {
-  for (const state of ['none', 'trial', 'subscribed', 'grace', 'lifetime', 'expired'] as const) {
+  for (const state of ['none', 'trial', 'subscribed', 'grace', 'expired'] as const) {
     await open({state});
     expect({state, restore: has('pro.restore')}).toEqual({state, restore: true});
     await screen.unmount();
   }
   await open({state: 'expired'});
-  nextStoreAnswer({state: 'lifetime'}, {kind: 'known', records: 1});
+  nextStoreAnswer({state: 'subscribed'}, {kind: 'known', records: 1});
   await fireEvent.press(screen.getByRole('button', {name: 'pro.restore'}));
   await waitFor(() => expect(dialogsSaid()).toEqual(['success: pro.restored']));
 });
@@ -142,7 +214,7 @@ describe('data only Pro shows (L9)', () => {
 
   it('is not mentioned while Pro is on: nothing is hidden then', async () => {
     kept = 4;
-    await open({state: 'lifetime'});
+    await open({state: 'subscribed'});
     expect(has('pro.keptTitle')).toBe(false);
   });
 

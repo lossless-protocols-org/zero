@@ -1,5 +1,5 @@
 import type {Billing} from '../../src/pro/billing';
-import type {OriginalInstall, PurchaseOutcome, StoreAnswer, StoreProduct, StoreRecord} from '../../src/pro/schema';
+import type {PurchaseOutcome, StoreAnswer, StoreProduct, StoreRecord} from '../../src/pro/schema';
 
 /**
  * A store for tests, with the surface of src/pro/billing.ts (docs/NATIVE.md:
@@ -19,7 +19,6 @@ export interface FakeBilling extends Billing {
   /** Every answer is held back until the returned function is called (a slow store). */
   hold: () => () => void;
   products: StoreProduct[];
-  originalInstall: OriginalInstall;
   /** The calls made so far, in order. */
   calls: string[];
 }
@@ -67,7 +66,6 @@ export const createFakeBilling = (): FakeBilling => {
       calls.push('openManageSubscriptions');
       return true;
     },
-    getOriginalInstall: async () => fake.originalInstall,
     onChange: listener => {
       listeners.add(listener);
       return () => {
@@ -94,7 +92,6 @@ export const createFakeBilling = (): FakeBilling => {
       return release;
     },
     products: [],
-    originalInstall: {signed: false, build: null},
     calls,
   };
   return fake;

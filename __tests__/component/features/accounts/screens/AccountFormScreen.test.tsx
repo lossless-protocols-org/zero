@@ -57,7 +57,7 @@ let seed: AccountsSeed;
 const today = formatDate(undefined);
 beforeEach(async () => {
   seed = await seedAccounts(); // Cash (default), HDFC bank, Amex card, Index fund investment
-  await services.createDebtor('Anindita', seed.userId, null, 'Friends', null);
+  await services.createDebtor('Mira', seed.userId, null, 'Friends', null);
   resetDialogs();
   jest.mocked(goBack).mockClear();
   setMockTranslations(ACCOUNTS_ENGLISH);
@@ -123,7 +123,7 @@ it('from Debts: Owed chosen, no priced switch, the owed headings offered and not
   for (const heading of ['Cards', 'Loans']) {
     expect(screen.getByRole('radio', {name: heading})).toBeTruthy();
   }
-  // Anindita's Friends is a people's heading: a card is not offered it until a heading holds both.
+  // Mira's Friends is a people's heading: a card is not offered it until a heading holds both.
   expect(screen.queryByRole('radio', {name: 'Friends'})).toBeNull();
   await fireEvent.press(screen.getByTestId('is-person'));
   expect(screen.getByRole('radio', {name: 'Friends'})).toBeTruthy();

@@ -7,9 +7,8 @@ import {PrimaryText} from '../atoms/PrimaryText';
 import {useThemeColors} from '../hooks/useThemeColors';
 import {hexToRgba} from '../colorUtils';
 import {SPACE} from '../globalStyles';
+import {shownPeriodName} from '../periodTitleText';
 
-/** The longest month name shown alone; a longer one (a long locale) takes the short form. */
-const NAME_MAX = 10;
 /** The forward chevron with no next month: IconButton's own disabled dim, which it cannot take (see below). */
 const UNAVAILABLE_ALPHA = 0.38;
 
@@ -57,7 +56,7 @@ const PeriodTitleView: React.FC<PeriodTitleProps> = ({
   const {t} = useTranslation();
   const colors = useThemeColors();
   const token = size === 'screen' ? 'screenTitle' : 'barTitle';
-  const shown = period.isCurrentYear && period.name.length <= NAME_MAX ? period.name : period.shortLabel;
+  const shown = shownPeriodName(period);
   const spoken = suffix ? [period.label, suffix].join(', ') : period.label;
 
   const words = (

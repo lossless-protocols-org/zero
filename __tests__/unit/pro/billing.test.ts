@@ -5,7 +5,6 @@
  */
 import type {Spec} from '../../../src/native/specs/NativeBilling';
 import {createBilling, nativeBilling} from '../../../src/pro/billing';
-import {UNSIGNED_INSTALL} from '../../../src/pro/schema';
 
 const KNOWN = {
   kind: 'known',
@@ -23,7 +22,6 @@ const nativeModule = (answers: Partial<Spec>): Spec => {
     getEntitlements: refuse('getEntitlements'),
     restore: refuse('restore'),
     openManageSubscriptions: refuse('openManageSubscriptions'),
-    getOriginalInstall: refuse('getOriginalInstall'),
     onEntitlementsChanged: () => {
       throw new Error('onEntitlementsChanged was not expected');
     },
@@ -45,7 +43,6 @@ describe('a build with no store module', () => {
     expect(await billing.getProducts(['zero_pro'])).toEqual([]);
     expect(await billing.purchase('zero_pro')).toBe('unavailable');
     expect(await billing.openManageSubscriptions()).toBe(false);
-    expect(await billing.getOriginalInstall()).toEqual(UNSIGNED_INSTALL);
     expect(() => billing.onChange(() => {})()).not.toThrow();
   });
 
@@ -61,7 +58,15 @@ describe('a build with no store module', () => {
 describe('a store that answers', () => {
   it('passes on what it owns, offers and decided', async () => {
     const products = [
-      {id: 'zero_pro', displayPrice: '₱99.00', currencyCode: 'PHP', period: 'month', trialDays: 14, offerToken: 't1'},
+      {
+        id: 'zero_pro',
+        displayPrice: '₱99.00',
+        currencyCode: 'PHP',
+        priceMicros: 99_000_000,
+        period: 'month',
+        trialDays: 14,
+        offerToken: 't1',
+      },
     ];
     const purchase = jest.fn(async () => 'pending');
     const getProducts = jest.fn(async () => JSON.stringify(products));
@@ -73,7 +78,6 @@ describe('a store that answers', () => {
         getEntitlements: async () => JSON.stringify(KNOWN),
         restore: async () => JSON.stringify({kind: 'known', entitlements: []}),
         openManageSubscriptions: async () => undefined,
-        getOriginalInstall: async () => '{"signed":true,"build":24}',
       }),
       () => {},
     );
@@ -83,14 +87,18 @@ describe('a store that answers', () => {
     expect(await billing.purchase('zero_pro', 't1')).toBe('pending');
     expect(purchase).toHaveBeenLastCalledWith('zero_pro', 't1');
     // No offer token is sent as '': the bridge has no null for a string.
-    await billing.purchase('zero_pro_lifetime');
-    expect(purchase).toHaveBeenLastCalledWith('zero_pro_lifetime', '');
-    await billing.purchase('zero_pro_lifetime', null);
-    expect(purchase).toHaveBeenLastCalledWith('zero_pro_lifetime', '');
+    await billing.purchase('zero_pro_yearly');
+    expect(purchase).toHaveBeenLastCalledWith('zero_pro_yearly', '');
+    await billing.purchase('zero_pro_yearly', null);
+    expect(purchase).toHaveBeenLastCalledWith('zero_pro_yearly', '');
     expect(await billing.getEntitlements()).toEqual(KNOWN);
     expect(await billing.restore()).toEqual({kind: 'known', entitlements: []});
     expect(await billing.openManageSubscriptions()).toBe(true);
-    expect(await billing.getOriginalInstall()).toEqual({signed: true, build: 24});
+  });
+
+  it('never asks for the first build this account downloaded: no price depends on it any more', () => {
+    // The thank-you price for installs from before 3.0 is gone (pricing change 2026-12-13).
+    expect(Object.keys(createBilling(nativeModule({}), () => {}))).not.toContain('getOriginalInstall');
   });
 
   it('tells a listener when the store reports a change, until it stops listening', () => {
@@ -142,7 +150,6 @@ describe('a store that fails', () => {
     expect(await billing.getEntitlements()).toEqual({kind: 'unknown', reason: 'error'});
     expect(await billing.restore()).toEqual({kind: 'unknown', reason: 'error'});
     expect(await billing.openManageSubscriptions()).toBe(false);
-    expect(await billing.getOriginalInstall()).toEqual(UNSIGNED_INSTALL);
     expect(() => billing.onChange(() => {})()).not.toThrow();
     expect(reports).toEqual([
       'billing.isAvailable: isAvailable was not expected',
@@ -151,7 +158,6 @@ describe('a store that fails', () => {
       'billing.getEntitlements: getEntitlements was not expected',
       'billing.restore: restore was not expected',
       'billing.openManageSubscriptions: openManageSubscriptions was not expected',
-      'billing.getOriginalInstall: getOriginalInstall was not expected',
       'billing.onChange: onEntitlementsChanged was not expected',
     ]);
   });
@@ -181,13 +187,11 @@ describe('a store that fails', () => {
         getEntitlements: async () => '{"kind":"known"}',
         getProducts: async () => 'null',
         purchase: async () => 'ok',
-        getOriginalInstall: async () => '',
       }),
       () => {},
     );
     expect(await billing.getEntitlements()).toEqual({kind: 'unknown', reason: 'malformed'});
     expect(await billing.getProducts([])).toEqual([]);
     expect(await billing.purchase('zero_pro')).toBe('failed');
-    expect(await billing.getOriginalInstall()).toEqual(UNSIGNED_INSTALL);
   });
 });

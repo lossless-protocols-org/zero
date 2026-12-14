@@ -66,7 +66,7 @@ it('without Pro lists the one category and puts new money in on it', async () =>
 });
 
 it('with Pro lists every active income category', async () => {
-  await act(async () => setEntitlement({state: 'lifetime'}));
+  await act(async () => setEntitlement({state: 'subscribed'}));
   const {result} = await renderHookInApp(() => useIncomeForm(undefined, '2026-11'));
   await waitFor(() => expect(result.current.categoryId).toBe(primary));
   expect(ids(result.current.categories)).toEqual([primary, 'freelance']);
@@ -112,7 +112,7 @@ describe('two quick taps on Save', () => {
   });
 
   it('with Repeat on, make one rule and one entry', async () => {
-    await act(async () => setEntitlement({state: 'lifetime'}));
+    await act(async () => setEntitlement({state: 'subscribed'}));
     const {result} = await renderHookInApp(() => useIncomeForm());
     await waitFor(() => expect(result.current.categoryId).toBe(primary));
     await act(() => result.current.setAmount('500'));
@@ -133,7 +133,7 @@ describe('two quick taps on Save', () => {
  */
 describe('with months starting on the 20th', () => {
   beforeEach(async () => {
-    await act(async () => setEntitlement({state: 'lifetime'}));
+    await act(async () => setEntitlement({state: 'subscribed'}));
     setStoredMonthStartDay(20);
     jest.spyOn(dates, 'getISODateTime').mockReturnValue('2026-11-05T10:00:00');
   });

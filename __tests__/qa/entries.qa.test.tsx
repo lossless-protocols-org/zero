@@ -72,7 +72,7 @@ describe('expenses: create and edit every field', () => {
   });
 
   it('the edit form saves title, amount, note, date, category and account (Pro)', async () => {
-    await act(async () => setEntitlement({state: 'lifetime'}));
+    await act(async () => setEntitlement({state: 'subscribed'}));
     const bills = await services.createCategory('Bills', seed.userId, 'receipt', '#222222', 'expense');
     await store.dispatch(fetchCategories());
     const id = await addLunch();
@@ -216,7 +216,7 @@ describe('refunds: every bound', () => {
 
 describe('money in: create and edit, categories free vs Pro', () => {
   it('the edit form saves amount, date, note and account (Pro)', async () => {
-    await act(async () => setEntitlement({state: 'lifetime'}));
+    await act(async () => setEntitlement({state: 'subscribed'}));
     const salary = await services.createCategory('Salary', seed.userId, 'wallet', '#00aa00', 'income');
     await store.dispatch(fetchCategories());
     const id = await createIncome(seed.userId, {categoryId: salary, amount: 50000, date: '2026-11-01', note: 'Pay'});
@@ -249,7 +249,7 @@ describe('money in: create and edit, categories free vs Pro', () => {
     await store.dispatch(fetchCategories());
     const free = await renderHookInApp(() => useIncomeCategories());
     const freeCount = free.result.current.listed.length;
-    await act(async () => setEntitlement({state: 'lifetime'}));
+    await act(async () => setEntitlement({state: 'subscribed'}));
     const pro = await renderHookInApp(() => useIncomeCategories());
     expect(freeCount).toBe(1);
     expect(pro.result.current.listed.length).toBeGreaterThanOrEqual(2);

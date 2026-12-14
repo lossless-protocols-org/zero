@@ -54,10 +54,10 @@ it('a balance from the start, edited elsewhere, keeps no day', async () => {
   const {result} = await renderHookInApp(() => useAccountForm(seed.bank));
   await waitFor(() => expect(result.current.ready).toBe(true));
   expect(result.current.hasBalance).toBe(true);
-  await act(async () => result.current.setName('HDFC savings'));
+  await act(async () => result.current.setName('Harbor savings'));
   await act(async () => result.current.save());
   expect(await getAccountById(seed.bank)).toMatchObject({
-    name: 'HDFC savings',
+    name: 'Harbor savings',
     openingBalance: 5000,
     openingDate: null,
   });

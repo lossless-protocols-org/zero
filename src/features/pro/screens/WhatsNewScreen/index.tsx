@@ -32,6 +32,8 @@ export const WhatsNewScreen = () => {
           {t('pro.whatsNewTitle')}
         </PrimaryText>
         <PrimaryText token="body">{t('pro.whatsNewFree')}</PrimaryText>
+        {/* E-04: a 2.8 user finds the fourth tab renamed and the income list gone from it; say where they went. */}
+        <PrimaryText token="body">{t('pro.whatsNewMoved')}</PrimaryText>
         <PrimaryText token="body">{t('pro.whatsNewPro')}</PrimaryText>
         <PrimaryText token="meta" color={colors.secondaryText}>
           {t('pro.whatsNewWhere')}

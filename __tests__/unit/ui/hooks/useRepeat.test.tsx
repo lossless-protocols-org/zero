@@ -32,7 +32,7 @@ it('does not exist without Pro', async () => {
 });
 
 it('says Never until a choice, then the schedule and the next day after the entry’s own', async () => {
-  await act(async () => setEntitlement({state: 'lifetime'}));
+  await act(async () => setEntitlement({state: 'subscribed'}));
   const {result} = await renderHookInApp(() => useRepeat('2026-11-22'));
   expect(result.current.shown).toBe(true);
   expect(result.current.summary).toBe('transaction.repeatNever');
@@ -105,7 +105,7 @@ describe('pickEnd', () => {
   afterEach(() => jest.restoreAllMocks());
 
   it('sets an end from the picker, then the picker offers to clear it', async () => {
-    await act(async () => setEntitlement({state: 'lifetime'}));
+    await act(async () => setEntitlement({state: 'subscribed'}));
     const show = jest.spyOn(SheetManager, 'show').mockResolvedValue(undefined);
     const {result} = await renderHookInApp(() => useRepeat('2026-11-22'));
     await act(async () => result.current.setChoice('monthly'));

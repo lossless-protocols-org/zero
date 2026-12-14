@@ -26,7 +26,7 @@ it('is empty without Pro', async () => {
 
 it('names every account with Pro, the default Cash translated', async () => {
   const seed = await seedAccounts();
-  await act(async () => setEntitlement({state: 'lifetime'}));
+  await act(async () => setEntitlement({state: 'subscribed'}));
   const {result} = await renderHookInApp(() => useAccountNames());
   await waitFor(() => expect(result.current.get(seed.bank)).toBe('HDFC'));
   expect(result.current.get(seed.cash)).toBe('accounts.cash');
