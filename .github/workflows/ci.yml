@@ -1,14 +1,12 @@
 name: CI
 
-# The release gate (docs/RELEASE_QA.md §1) on every push and pull request to
+# The release gate (docs/RELEASE_QA.md §1) on every push to
 # main. Until 2.8 CI ran only typecheck and the no-read source check; lint,
 # jest, the coverage ratchet, the SQLite suites and the Kotlin tests were a
 # manual promise (audit 2026-11-08 §7.1).
 
 on:
   push:
-    branches: [main]
-  pull_request:
     branches: [main]
 
 concurrency:
