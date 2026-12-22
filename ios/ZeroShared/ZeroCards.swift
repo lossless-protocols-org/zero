@@ -88,9 +88,13 @@ struct AgainButton: View {
       .frame(maxWidth: .infinity)
       .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(ZeroColors.accent.opacity(0.12)))
       .contentShape(Rectangle())
+      // One element, named here and not on the Button (D-03): where Siri, Spotlight and Shortcuts host the
+      // card, a button whose label holds several elements is reported at its place inside the card, not on
+      // the screen, so VoiceOver's focus sat above the drawn chip. __tests__/arch/againButtonAccessibility.
+      .accessibilityElement(children: .ignore)
+      .accessibilityLabel("\(String(localized: "intents_again")): \(again.title), \(again.amountText)")
     }
     .buttonStyle(.plain)
-    .accessibilityLabel("\(String(localized: "intents_again")): \(again.title), \(again.amountText)")
   }
 }
 

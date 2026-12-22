@@ -74,7 +74,7 @@ reports a fault in it. `scripts/release.sh` enforces this; it has no flag that s
 - [ ] **Tools.** The release script refuses unless the tools are the ones the repository names
       (`node scripts/check-toolchain.mjs android` or `ios` shows them without building): bun from
       `package.json` `packageManager` (1.4.4), node from `.nvmrc` (22.13.0), Java major and Xcode
-      from `scripts/toolchain-pins.json` (17 and 27.2), the NDK from `android/build.gradle`.
+      from `scripts/toolchain-pins.json` (17 and 27.3), the NDK from `android/build.gradle`.
       On 2026-12-12 the release Mac had bun 1.4.5 and node 22.22.2, so **a release is refused there
       until the pinned versions are installed, or the pins are changed on purpose** in a commit of
       their own. The pinned NDK is a pre-release (`28.0.12916984-beta3`); the gate prints a

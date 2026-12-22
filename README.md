@@ -169,9 +169,9 @@ contracts/             # Fixtures the JS, Kotlin and Swift sides all read
 ### Prerequisites
 
 - Node.js 22.13 (`.nvmrc`)
-- Bun 1.4.4 (`packageManager` in `package.json`)
+- Bun 1.4.5 (`packageManager` in `package.json`)
 - Android: JDK 17 and the Android SDK; Gradle installs the NDK that `android/build.gradle` names
-- iOS: Xcode 27.2 (`scripts/toolchain-pins.json`); the Swift code uses iOS 26 APIs, so older Xcodes cannot build it
+- iOS: Xcode 27.3 (`scripts/toolchain-pins.json`); the Swift code uses iOS 26 APIs, so older Xcodes cannot build it
 
 There are two Android builds of one app (`android/app/build.gradle`): `play`, the store build, which links Google Play Billing, and `foss`, the same app with no store code, which is the GitHub release. Neither holds the INTERNET permission. A build without the upload keystore is left unsigned.
 
