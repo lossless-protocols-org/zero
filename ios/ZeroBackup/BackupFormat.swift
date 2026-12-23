@@ -182,6 +182,14 @@ public enum BackupFiles {
       && parts.allSatisfy { $0.allSatisfy { $0.isASCII && $0.isNumber } }
   }
 
+  /// What Settings calls the backup folder. The top level of iCloud Drive and of "On My iPhone"
+  /// carry Apple's own names on disk ("com~apple~CloudDocs"), which say nothing to a person: they
+  /// are empty here, and the screen then shows only the place (AutoBackupScreen).
+  public static func folderName(_ folder: URL) -> String {
+    let name = folder.lastPathComponent
+    return ["com~apple~CloudDocs", "File Provider Storage"].contains(name) ? "" : name
+  }
+
   /// Four lowercase hex characters.
   public static func isTag(_ tag: String) -> Bool {
     tag.count == 4 && tag.allSatisfy { ("0"..."9").contains($0) || ("a"..."f").contains($0) }

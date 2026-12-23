@@ -134,10 +134,10 @@ public final class ZeroBackupStore: NSObject {
     defer { if started { folder.stopAccessingSecurityScopedResource() } }
     let volume = (try? folder.resourceValues(forKeys: [.isUbiquitousItemKey]).isUbiquitousItem) == true ? "icloud" : "device"
     guard started, let list = names(in: folder) else {
-      return json(["state": "lost", "volume": volume, "path": folder.lastPathComponent])
+      return json(["state": "lost", "volume": volume, "path": BackupFiles.folderName(folder)])
     }
     return json([
-      "state": "ok", "volume": volume, "path": folder.lastPathComponent,
+      "state": "ok", "volume": volume, "path": BackupFiles.folderName(folder),
       "files": list.filter(BackupFiles.isBackup).count,
     ])
   }

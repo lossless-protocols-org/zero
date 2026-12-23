@@ -86,6 +86,13 @@ describe('turning it on', () => {
     expect(screen.queryByText('autoBackup.factKeeps')).toBeNull();
   });
 
+  it('says only the place when the top level of iCloud Drive was picked', async () => {
+    native.folder.mockResolvedValue('{"state":"ok","volume":"icloud","path":"","files":0}');
+    await show();
+    expect(screen.getByText('autoBackup.volumeIcloud')).toBeTruthy();
+    expect(screen.getByText('autoBackup.changeFolder')).toBeTruthy();
+  });
+
   it('needs a folder and a passphrase typed twice, then makes the first backup at once', async () => {
     await show();
     expect(screen.getByText('autoBackup.intro')).toBeTruthy();
