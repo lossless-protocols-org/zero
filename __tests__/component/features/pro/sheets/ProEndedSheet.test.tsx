@@ -1,9 +1,10 @@
 /** Said once when Pro ends: what stopped, that nothing was lost, and two ways out. */
 import React from 'react';
-import {fireEvent, screen} from '@testing-library/react-native';
+import {act, fireEvent, screen} from '@testing-library/react-native';
 import {StyleSheet} from 'react-native';
 import {SheetManager} from 'react-native-actions-sheet';
 import {ProEndedSheet} from '../../../../../src/features/pro/sheets/ProEndedSheet';
+import {resetEntitlement, setEntitlement} from '../../../../harness/mocks/entitlement';
 import {renderInApp} from '../../../../harness/render';
 import {setStoredMonthStartDay} from '../../../../../src/pro/monthStart';
 import {autoBackupLastAtPreference, autoBackupOnPreference} from '../../../../../src/platform/backupPreferences';
@@ -11,11 +12,18 @@ import {autoBackupLastAtPreference, autoBackupOnPreference} from '../../../../..
 jest.mock('react-i18next', () => require('../../../../harness/mocks/reactI18next'));
 jest.mock('../../../../../src/ui/molecules/CustomBottomSheet', () => require('../../../../harness/mocks/bottomSheet'));
 
+jest.mock('../../../../../src/pro/entitlementStore', () =>
+  require('../../../../harness/mocks/entitlement').entitlementStoreMock(),
+);
+
 beforeEach(() => {
   jest.spyOn(SheetManager, 'hide').mockResolvedValue(undefined);
   jest.spyOn(SheetManager, 'show').mockResolvedValue(undefined);
 });
-afterEach(() => jest.restoreAllMocks());
+afterEach(async () => {
+  await act(async () => resetEntitlement());
+  jest.restoreAllMocks();
+});
 
 it('says Pro has ended and that the data is kept', async () => {
   autoBackupOnPreference.set(false);
@@ -85,4 +93,21 @@ it('scrolls its lines so Resume and OK stay reachable at a large text size', asy
   }
   expect(StyleSheet.flatten(screen.getByTestId('pro-ended-sheet').props['style'])).toMatchObject({flexShrink: 1});
   autoBackupOnPreference.set(false);
+});
+
+// Moto walk 2026-12-22: the notice said "has ended" while Google Play still called the plan active
+// with a declined payment. Pro is off, and it can still come back by itself.
+it('on hold: says it is on hold and why, not that it has ended', async () => {
+  await act(async () => setEntitlement({state: 'onHold', productId: 'zero_pro_monthly'}));
+  await renderInApp(<ProEndedSheet sheetId="pro-ended-sheet" />);
+  expect(screen.getByRole('header', {name: 'pro.onHoldTitle'})).toBeTruthy();
+  expect(screen.queryByText('pro.endedTitle')).toBeNull();
+  expect(screen.getByText('pro.statusOnHold')).toBeTruthy();
+  expect(screen.getByText('pro.endedBody')).toBeTruthy();
+});
+
+it('ended: gives no hold reason', async () => {
+  await act(async () => setEntitlement({state: 'expired', productId: 'zero_pro_monthly'}));
+  await renderInApp(<ProEndedSheet sheetId="pro-ended-sheet" />);
+  expect(screen.queryByText(/^pro\.status/)).toBeNull();
 });

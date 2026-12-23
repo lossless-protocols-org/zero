@@ -7,6 +7,8 @@ import {CustomBottomSheet} from '../../../ui/molecules/CustomBottomSheet';
 import {PrimaryButton} from '../../../ui/atoms/PrimaryButton';
 import {PrimaryText} from '../../../ui/atoms/PrimaryText';
 import {gs} from '../../../ui/globalStyles';
+import {useEntitlement} from '../../../ui/hooks/useEntitlement';
+import {useProStatus} from '../../../ui/hooks/useProStatus';
 import {useThemeColors} from '../../../ui/hooks/useThemeColors';
 import {usePreference} from '../../../ui/hooks/usePreference';
 import {autoBackupLastAtPreference, autoBackupOnPreference} from '../../../platform/backupPreferences';
@@ -27,6 +29,11 @@ import {useProEndedFacts} from '../hooks/useProEndedFacts';
 export const ProEndedSheet: React.FC<SheetProps<'pro-ended-sheet'>> = ({sheetId}) => {
   const {t} = useTranslation();
   const colors = useThemeColors();
+  // Pro is off and can come back by itself once the store has its payment: not "ended" yet. Resume
+  // opens the upgrade sheet, which leads to the store's page for a plan on hold.
+  const entitlement = useEntitlement();
+  const onHold = entitlement.state === 'onHold';
+  const status = useProStatus(entitlement);
   // P10: someone who relied on automatic backup must hear that it stopped too.
   const autoBackupWasOn = usePreference(autoBackupOnPreference);
   const lastBackupAt = usePreference(autoBackupLastAtPreference);
@@ -44,7 +51,11 @@ export const ProEndedSheet: React.FC<SheetProps<'pro-ended-sheet'>> = ({sheetId}
   return (
     <CustomBottomSheet
       sheetId={sheetId}
-      header={{title: t('pro.endedTitle'), showCloseButton: true, onClosePress: () => logRejection(close())}}
+      header={{
+        title: t(onHold ? 'pro.onHoldTitle' : 'pro.endedTitle'),
+        showCloseButton: true,
+        onClosePress: () => logRejection(close()),
+      }}
       gestureEnabled>
       <View testID="pro-ended-sheet" style={[gs.flexShrink, gs.pb10]}>
         {/* Fix run 2026-12-13 (as F106): with every line shown at a large text size the buttons fell
@@ -52,6 +63,7 @@ export const ProEndedSheet: React.FC<SheetProps<'pro-ended-sheet'>> = ({sheetId}
             sit under them, outside the scroll, so they stay in reach above the inset the sheet pads. */}
         <ScrollView testID="pro-ended-body" style={gs.flexShrink} showsVerticalScrollIndicator={false}>
           <View style={[gs.px20, gs.pt5, gs.gap12]}>
+            {onHold ? <PrimaryText token="body">{status}</PrimaryText> : null}
             <PrimaryText token="body">{t('pro.endedBody')}</PrimaryText>
             {facts.recurring > 0 ? (
               <PrimaryText token="body">{t('pro.endedRecurring', {count: facts.recurring})}</PrimaryText>

@@ -341,7 +341,7 @@ Each release, on both platforms:
       sheet opens and closes; Restore says how it went
 - [ ] Without Pro: no Pro screen can be reached, by tap or by link; nothing about Pro appears outside Settings
 - [ ] With a trial offered: the sheet prints the date of the first charge, and it is fourteen days from today
-- [ ] Pro ending shows "zero Pro has ended" once, and not again on the next launch
+- [ ] Pro ending shows "zero Pro has ended" once ("zero Pro is on hold" when a payment failed or the plan is paused), and not again on the next launch
 - [ ] VoiceOver and TalkBack: every control on the sheet, the notice and the what's-new screen is read with
       its name and role; the price and its terms are read before the button
 

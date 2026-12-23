@@ -4,6 +4,7 @@
  * as "nothing found".
  */
 import {act, renderHook} from '@testing-library/react-native';
+import {Platform} from 'react-native';
 import {useProActions} from '../../../../src/ui/hooks/useProActions';
 import {createFakeBilling} from '../../../harness/fakeBilling';
 import {dialogsSaid, resetDialogs} from '../../../harness/mocks/dialogs';
@@ -69,6 +70,18 @@ it('restore that finds a payment still clearing, or a subscription on hold, says
   nextStoreAnswer({state: 'onHold', productId: 'zero_pro'}, {kind: 'known', records: 1});
   await act(() => result.current.restore());
   expect(said()).toEqual(['info: pro.pending', 'info: pro.statusOnHold']);
+});
+
+it('restore on Google Play that finds a plan on hold uses the Play words: it may be paused, not unpaid (B-06)', async () => {
+  const os = jest.replaceProperty(Platform, 'OS', 'android');
+  try {
+    nextStoreAnswer({state: 'onHold', productId: 'zero_pro'}, {kind: 'known', records: 1});
+    const {result} = await renderHook(() => useProActions(createFakeBilling()));
+    await act(() => result.current.restore());
+    expect(said()).toEqual(['info: pro.statusOnHoldPlay']);
+  } finally {
+    os.restore();
+  }
 });
 
 it('a second tap while restoring asks the store once', async () => {

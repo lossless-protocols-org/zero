@@ -1,4 +1,5 @@
 import {useCallback, useRef, useState} from 'react';
+import {Platform} from 'react-native';
 import {useTranslation} from 'react-i18next';
 import {nativeBilling, type Billing} from '../../pro/billing';
 import {isPro} from '../../pro/entitlement';
@@ -45,7 +46,9 @@ export const useProActions = (billing: Billing = nativeBilling, closeSheet?: () 
         // A purchase was found, and it has not cleared: not "nothing".
         await showAlert({type: 'info', message: t('pro.pending')});
       } else if (entitlement.state === 'onHold') {
-        await showAlert({type: 'info', message: t('pro.statusOnHold')});
+        // Play reports a paused plan and a failed payment alike, so its words cover both (B-06).
+        const onHoldWords = Platform.OS === 'android' ? 'pro.statusOnHoldPlay' : 'pro.statusOnHold';
+        await showAlert({type: 'info', message: t(onHoldWords)});
       } else if (answered) {
         await showAlert({type: 'info', message: t('pro.nothingToRestore')});
       } else {

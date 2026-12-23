@@ -78,6 +78,9 @@ export const UpgradeSheet: React.FC<SheetProps<'upgrade-sheet'>> = ({sheetId}) =
   const busy = buying !== null || restoring;
   // U1: a subscriber reads what they have first, not the sales lead, and is sold no second plan.
   const owned = SUBSCRIBED.includes(entitlement.state);
+  // A paused plan, or one whose payment failed: Pro is off, and the way back is the store's own page.
+  // Selling here would sell a second plan beside the one they hold (Moto walk 2026-12-22).
+  const onHold = entitlement.state === 'onHold';
   // A payment is clearing: nothing more is sold until the store says how it ended.
   const clearing = entitlement.state === 'pending';
   const status = useProStatus(entitlement);
@@ -141,7 +144,7 @@ export const UpgradeSheet: React.FC<SheetProps<'upgrade-sheet'>> = ({sheetId}) =
     offer.yearly !== null && isLaunchPriceOn(Date.now()) && usedZeroBeforePro(getFirstSeenVersion());
 
   // What is on sale now, and the plan the button buys: the chosen one, or the only one the store returned.
-  const offer = state.phase === 'ready' && !clearing && !owned ? state.offer : null;
+  const offer = state.phase === 'ready' && !clearing && !owned && !onHold ? state.offer : null;
   const pick = offer
     ? chosen === 'monthly' && offer.monthly
       ? {product: offer.monthly, yearly: false}
@@ -234,10 +237,10 @@ export const UpgradeSheet: React.FC<SheetProps<'upgrade-sheet'>> = ({sheetId}) =
         style={gs.flexShrink}
         contentContainerStyle={[gs.px16, gs.pt10, gs.pb10]}
         showsVerticalScrollIndicator={false}>
-        {owned ? (
+        {owned || onHold ? (
           <View style={[gs.rounded12, gs.p14, gs.gap8, {backgroundColor: colors.containerColor}]}>
             <PrimaryText token="barTitle" weight="semibold" accessibilityRole="header">
-              {t('pro.youHave')}
+              {t(onHold ? 'pro.onHoldTitle' : 'pro.youHave')}
             </PrimaryText>
             <PrimaryText token="meta" color={colors.secondaryText}>
               {status}

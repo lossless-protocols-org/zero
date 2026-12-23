@@ -473,3 +473,35 @@ describe('U1: an owner is told what they have before anything is sold', () => {
     expect(screen.queryByText('pro.youHave')).toBeNull();
   });
 });
+
+// Moto walk 2026-12-22 (B-32): a buyer whose card failed was shown the plain sales sheet, with
+// Subscribe for a plan they already have. The way back is the store's own page, not a second plan.
+describe('a subscription on hold', () => {
+  const onHold = async () => {
+    await act(async () => setEntitlement({state: 'onHold', productId: 'zero_pro_monthly'}));
+    await open();
+  };
+
+  it('says it is on hold and why, and opens the store’s page to fix it', async () => {
+    await onHold();
+    expect(headers()).toContain('pro.onHoldTitle');
+    expect(screen.getByText('pro.statusOnHold')).toBeTruthy();
+    expect(screen.queryByText('pro.youHave')).toBeNull();
+    await fireEvent.press(screen.getByRole('button', {name: 'pro.manageInAppStore'}));
+    expect(billing.calls).toContain('openManageSubscriptions');
+  });
+
+  it('sells no second plan, and Restore stays', async () => {
+    await onHold();
+    expect(screen.queryAllByRole('radio')).toHaveLength(0);
+    expect(screen.queryByRole('button', {name: /^pro\.(subscribe|startTrial)/})).toBeNull();
+    expect(screen.queryByText('pro.leadShort')).toBeNull();
+    expect(screen.getByRole('button', {name: 'pro.restore'})).toBeTruthy();
+  });
+
+  it('is still told what Pro adds, not what they have: it is off', async () => {
+    await onHold();
+    expect(screen.getByText('pro.adds')).toBeTruthy();
+    expect(screen.queryByText('pro.whatYouHave')).toBeNull();
+  });
+});

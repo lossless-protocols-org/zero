@@ -132,3 +132,11 @@ describe('strings the site page and the tester script quote (change them only wi
     expect(text(key)).not.toBe('');
   });
 });
+
+// Moto walk 2026-12-22: Google Play answers a declined card with the same code as a plan it cannot
+// sell, so the words must be true of both and still tell the buyer what to look at.
+describe('a purchase the store did not complete', () => {
+  it('names the payment method without claiming the card was declined', () => {
+    expect(text('pro.purchaseUnavailable')).toMatch(/if your payment was declined, check your payment method/i);
+  });
+});
