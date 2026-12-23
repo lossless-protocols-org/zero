@@ -1,0 +1,85 @@
+diff --git a/dist/src/index.js b/dist/src/index.js
+index b70157b..6d4c6bf 100644
+--- a/dist/src/index.js
++++ b/dist/src/index.js
+@@ -32,7 +32,7 @@ var __spreadArray = (this && this.__spreadArray) || function (to, from, pack) {
+ import React, { forwardRef, Fragment, useCallback, useEffect, useImperativeHandle, useRef, useState, } from 'react';
+ import { BackHandler, Dimensions, Keyboard, Modal, PanResponder, Platform, Pressable, StyleSheet, } from 'react-native';
+ import { Gesture, GestureDetector, GestureHandlerRootView, } from 'react-native-gesture-handler';
+-import Animated, { Easing, Extrapolation, interpolate, measure, runOnJS, useAnimatedReaction, useAnimatedStyle, useDerivedValue, useSharedValue, withSpring, withTiming, } from 'react-native-reanimated';
++import Animated, { Easing, Extrapolation, interpolate, makeMutable, measure, runOnJS, useAnimatedReaction, useAnimatedStyle, useDerivedValue, useSharedValue, withSpring, withTiming, } from 'react-native-reanimated';
+ import { useSafeAreaInsets } from 'react-native-safe-area-context';
+ import { DraggableNodesContext, PanGestureRefContext, SheetPositionContext, WorkletScrollContext, } from './context';
+ import EventManager, { actionSheetEventManager } from './eventmanager';
+@@ -1157,7 +1157,9 @@ export default forwardRef(function ActionSheet(_a, ref) {
+         // / dragBaseTranslationY), so a frame that briefly hands back to the
+         // scrollable (at the offset==0 boundary) freezes the sheet in place and the
+         // next frame resumes seamlessly instead of snapping back to fully-open.
+-        var ctx = {
++        // zero patch: a shared value, not a plain object. Each worklet gets its own copy of a captured
++        // object, so what onBegin wrote never reached onChange and every drag moved the sheet.
++        var ctxSV = makeMutable({
+             activeKind: 0,
+             activeIndex: -1,
+             hasRefresh: false,
+@@ -1169,7 +1171,7 @@ export default forwardRef(function ActionSheet(_a, ref) {
+             // that is mid-drag must not be failed by an extra finger landing in a
+             // blocking region.
+             activated: false,
+-        };
++        });
+         /**
+          * Whether the point falls inside a gesture-blocking region
+          * (`SheetGestureBlocker` / `useSheetGestureRegion`). Regions are measured
+@@ -1204,6 +1206,7 @@ export default forwardRef(function ActionSheet(_a, ref) {
+             // gesture to the child — the sheet cannot move, and the child works.
+             .onTouchesDown(function (event, state) {
+             'worklet';
++            var ctx = ctxSV.value;
+             if (!gestureEnabled || ctx.activated)
+                 return;
+             var touches = event.changedTouches;
+@@ -1217,14 +1220,17 @@ export default forwardRef(function ActionSheet(_a, ref) {
+         })
+             .onStart(function () {
+             'worklet';
++            var ctx = ctxSV.value;
+             ctx.activated = true;
+         })
+             .onFinalize(function () {
+             'worklet';
++            var ctx = ctxSV.value;
+             ctx.activated = false;
+         })
+             .onBegin(function (event) {
+             'worklet';
++            var ctx = ctxSV.value;
+             var _a;
+             ctx.activeKind = 0;
+             ctx.activeIndex = -1;
+@@ -1269,6 +1275,7 @@ export default forwardRef(function ActionSheet(_a, ref) {
+         })
+             .onChange(function (event) {
+             'worklet';
++            var ctx = ctxSV.value;
+             var _a, _b, _c;
+             if (!gestureEnabled)
+                 return;
+@@ -1346,6 +1353,7 @@ export default forwardRef(function ActionSheet(_a, ref) {
+         })
+             .onEnd(function (event) {
+             'worklet';
++            var ctx = ctxSV.value;
+             if (!gestureEnabled)
+                 return;
+             ctx.dragging = false;
+diff --git a/dist/src/views/ScrollView.js b/dist/src/views/ScrollView.js
+index ed90df2..f161718 100644
+--- a/dist/src/views/ScrollView.js
++++ b/dist/src/views/ScrollView.js
+@@ -1,4 +1,4 @@
+-import { ScrollView as RNGHScrollView } from 'react-native-gesture-handler';
++import { LegacyScrollView as RNGHScrollView } from 'react-native-gesture-handler';
+ import { createSheetScrollable } from './create-sheet-scrollable';
+ /**
+  * A ScrollView that cooperates with the ActionSheet's drag gesture. Use it in
