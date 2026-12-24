@@ -8,11 +8,24 @@ import {AppBar} from '../../../../ui/molecules/AppBar';
 import {useThemeColors} from '../../../../ui/hooks/useThemeColors';
 import {goBack} from '../../../../platform/navigationUtils';
 import {gs} from '../../../../ui/globalStyles';
+import {flowLicenceText} from '../../licenceText';
 import notices from '../../../../constants/notices.json';
 
 type Notice = (typeof notices.entries)[number];
 
 const keyOf = (notice: Notice) => notice.name;
+
+/** Each notice's text flowed for the screen (M-002), worked out when its card is first drawn. */
+const flowed = new Map<string, string>();
+const textOf = (notice: Notice): string => {
+  const kept = flowed.get(notice.name);
+  if (kept !== undefined) {
+    return kept;
+  }
+  const text = flowLicenceText(notice.text);
+  flowed.set(notice.name, text);
+  return text;
+};
 
 /**
  * Licences (launch item C-24): zero's own GPL-3.0 notice with its source link,
@@ -32,7 +45,7 @@ export const LicencesScreen = () => {
         {item.licence}
       </PrimaryText>
       <PrimaryText token="meta" selectable>
-        {item.text}
+        {textOf(item)}
       </PrimaryText>
     </View>
   );

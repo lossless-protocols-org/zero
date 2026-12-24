@@ -92,3 +92,30 @@ it('keeps what was typed when the text size grows past large while the form is o
   expect(field().props['multiline']).toBe(true);
   expect(field().props['value']).toBe('Lent for trip');
 });
+
+// S-003 (run 2026-12-25, iPhone): the text size was raised with a form open, and the name field
+// came back as a text view with no name and a "return" key. On iOS a field that turns multiline
+// after its first draw is swapped for a new native view, and React Native gives that view its
+// accessibility label and return key only when those props change, so both were lost. A field
+// whose wrapping changes is therefore mounted anew, and gets every prop again.
+it('mounts the native field anew when the text size starts or stops wrapping it', async () => {
+  await textSize(1);
+  const colors = await themeColors();
+  const mounted: unknown[] = [];
+  const ref = (node: unknown) => {
+    if (node !== null) {
+      mounted.push(node);
+    }
+  };
+  await renderWithTheme(<CustomInput ref={ref} colors={colors} input="Asha" setInput={jest.fn()} label="Note" />);
+  expect(mounted).toHaveLength(1);
+  await textSize(2);
+  expect(mounted).toHaveLength(2);
+  expect(mounted[1]).not.toBe(mounted[0]);
+  expect(field().props['multiline']).toBe(true);
+  expect(field().props['accessibilityLabel']).toBe('Note');
+  expect(field().props['value']).toBe('Asha');
+  // A change of size that leaves it wrapping keeps the same field.
+  await textSize(2.5);
+  expect(mounted).toHaveLength(2);
+});

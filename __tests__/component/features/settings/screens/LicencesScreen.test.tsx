@@ -9,6 +9,7 @@ import {act, fireEvent, screen} from '@testing-library/react-native';
 import {LicencesScreen} from '../../../../../src/features/settings/screens/LicencesScreen';
 import {SettingsScreen} from '../../../../../src/features/settings/screens/SettingsScreen';
 import {goBack, navigate} from '../../../../../src/platform/navigationUtils';
+import {flowLicenceText} from '../../../../../src/features/settings/licenceText';
 import notices from '../../../../../src/constants/notices.json';
 import {resetEntitlement} from '../../../../harness/mocks/entitlement';
 import {renderInApp} from '../../../../harness/render';
@@ -34,7 +35,11 @@ it("opens with zero's own notice and its source link, then the libraries, and go
   expect(screen.getByText('settings.licencesIntro')).toBeTruthy();
   const [zero, firstLibrary] = notices.entries;
   expect(screen.getByText(`zero ${zero?.version ?? ''}`)).toBeTruthy();
-  expect(screen.getByText(zero?.text ?? '')).toBeTruthy();
+  // M-002: shown flowed to the card's width, not in the file's own 80-column lines.
+  // (getByText reads white space loosely, so the text node itself is compared.)
+  const flowed = flowLicenceText(zero?.text ?? '');
+  expect(flowed).not.toBe(zero?.text);
+  expect(screen.getByText(flowed).props['children']).toBe(flowed);
   expect(zero?.text).toContain(notices.source);
   expect(screen.getByText(`${firstLibrary?.name ?? ''} ${firstLibrary?.version ?? ''}`)).toBeTruthy();
   await fireEvent.press(screen.getByLabelText('common.goBack'));

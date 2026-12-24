@@ -1,4 +1,4 @@
-import {TouchableOpacity, View} from 'react-native';
+import {TouchableOpacity, View, type LayoutChangeEvent} from 'react-native';
 import React, {useCallback, useEffect, useMemo, useRef, useState} from 'react';
 import {useTranslation} from 'react-i18next';
 import {displayCategoryName} from '../../i18n/displayNames';
@@ -24,6 +24,8 @@ import type {BudgetScopeList, BudgetScopeOption} from '../../domain/budgetScopes
 const OVERALL_ID = 'overall';
 /** Fewer scopes than this wrap in sight; more scroll sideways (B6). */
 const WRAP_BELOW = 12;
+/** Kept in sight under the amount field when the body scrolls to it (S-004). */
+const FIELD_ROOM = 8;
 
 /**
  * N-64: what the sheet held when the person chose Keep editing. The sheet is shown again with
@@ -122,6 +124,32 @@ export const BudgetSheet: React.FC<SheetProps<'budget-sheet'>> = React.memo(prop
     );
   }, [changed, props.payload, scope.categoryId, amount, everyMonth, askDiscard]);
 
+  // S-004: the field takes focus as the sheet opens, and the number pad then shrinks the body. With
+  // a few rows of chips above it the field was left below the fold, under Save, and the amount was
+  // typed unseen. Whenever the body's room or the field's place changes, the body shows the field.
+  const bodyRef = useRef<React.ElementRef<typeof ScrollView>>(null);
+  const bodyHeight = useRef(0);
+  const fieldBottom = useRef(0);
+  const showField = useCallback(() => {
+    if (bodyHeight.current > 0 && fieldBottom.current > 0) {
+      bodyRef.current?.scrollTo({y: Math.max(0, fieldBottom.current - bodyHeight.current), animated: false});
+    }
+  }, []);
+  const handleBodyLayout = useCallback(
+    ({nativeEvent: {layout}}: LayoutChangeEvent) => {
+      bodyHeight.current = layout.height;
+      showField();
+    },
+    [showField],
+  );
+  const handleFieldLayout = useCallback(
+    ({nativeEvent: {layout}}: LayoutChangeEvent) => {
+      fieldBottom.current = layout.y + layout.height + FIELD_ROOM;
+      showField();
+    },
+    [showField],
+  );
+
   const isOverall = scope.categoryId === '';
   const monthLabel = props.payload?.monthLabel;
 
@@ -184,6 +212,8 @@ export const BudgetSheet: React.FC<SheetProps<'budget-sheet'>> = React.memo(prop
       {/* F95c (I-014): with the number pad up the sheet is held to the room above it. The body scrolls
           and gives way; Save and Remove sit under it, so they stay above the pad. */}
       <ScrollView
+        ref={bodyRef}
+        onLayout={handleBodyLayout}
         testID="budget-body"
         style={gs.flexShrink}
         keyboardShouldPersistTaps="handled"
@@ -211,14 +241,16 @@ export const BudgetSheet: React.FC<SheetProps<'budget-sheet'>> = React.memo(prop
 
           {/* X9: the app's amount field (the user's currency, as the payload's; comma = decimal point;
             no "0" placeholder, X10), with an amount below the minimum as its own error. */}
-          <AmountInput
-            value={amount}
-            onChangeText={setAmount}
-            label={isOverall ? t('sheets.monthlyBudgetLabel') : t('sheets.categoryBudgetLabel')}
-            error={amountError}
-            testID="budget-amount"
-            autoFocus
-          />
+          <View onLayout={handleFieldLayout} testID="budget-amount-place">
+            <AmountInput
+              value={amount}
+              onChangeText={setAmount}
+              label={isOverall ? t('sheets.monthlyBudgetLabel') : t('sheets.categoryBudgetLabel')}
+              error={amountError}
+              testID="budget-amount"
+              autoFocus
+            />
+          </View>
 
           {/* The row is the switch (X8): one accessible node, one toggle path. Its subtitle says which
             months the budget covers (B2), so no second line repeats the switch. */}

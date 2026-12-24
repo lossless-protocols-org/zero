@@ -265,3 +265,22 @@ describe('amount limit messages follow the currency', () => {
     ).toEqual(['Amount cannot exceed 100,000,000,000.']);
   });
 });
+
+// S-002 (run 2026-12-25): on Personalize (label "Your name") 51 letters said "Your name can be up
+// to 50 characters." while the same field's other two messages say "Name …". A name's three
+// messages name it one way, whatever the label over the field.
+describe('nameSchema: one subject in its three messages', () => {
+  it('the length message does not take the field label', () => {
+    const tooLong = 'a'.repeat(51);
+    const [labelled] = nameSchema.issues(tooLong, 'Your name');
+    const [plain] = nameSchema.issues(tooLong);
+    expect(labelled?.message).toBeDefined();
+    expect(labelled?.message).not.toContain('Your name');
+    expect(labelled?.message).toBe(plain?.message);
+  });
+
+  it('other fields still say their own label (C24)', () => {
+    const [issue] = expenseDescriptionSchema.issues('a'.repeat(51), 'Description');
+    expect(issue?.message).toContain('Description');
+  });
+});

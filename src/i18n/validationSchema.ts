@@ -70,7 +70,9 @@ export const nameSchema = trimmed(
     () => i18n.t('validation.fieldName'),
     [value => NAME_PATTERN.test(value), () => i18n.t('validation.nameLettersOnly')],
     [value => value.length >= 3, () => i18n.t('validation.nameMinLength')],
-    [value => value.length <= NAME_MAX, upTo(NAME_MAX)],
+    // Named as in the two messages above, not by the field's label: "Your name can be up to…" stood
+    // beside "Name must be at least…" on Personalize (S-002).
+    [value => value.length <= NAME_MAX, () => upTo(NAME_MAX)(i18n.t('validation.fieldName'))],
   ),
 );
 

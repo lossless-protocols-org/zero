@@ -21,6 +21,9 @@ const DENIED: readonly RegExp[] = [
   /passion/,
   /\bUnexplained\b/,
   /\bAdd expense\b/,
+  // S-005 (run 2026-12-25): the app's word is "recurring entry"; "rule" is the code's, and the
+  // delete dialog's "Delete rule" was the one place a user met it.
+  /\brules?\b/i,
 ];
 
 /** Every string in the catalogue with its dotted key. */

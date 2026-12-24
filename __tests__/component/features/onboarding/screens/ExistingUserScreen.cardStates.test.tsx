@@ -42,11 +42,20 @@ jest.mock('@react-native-documents/picker', () => ({
 }));
 jest.mock('../../../../../src/native/specs/NativeBackup', () => ({
   __esModule: true,
-  default: {decrypt: async () => mockOpened},
+  default: {
+    decrypt: async () => {
+      if (mockRefusal !== null) {
+        throw Object.assign(new Error(mockRefusal), {code: mockRefusal});
+      }
+      return mockOpened;
+    },
+  },
 }));
 
 const BACKUP_JSON = JSON.stringify(seedBackup(3));
 const mockOpened = BACKUP_JSON;
+/** The code the native decrypt refuses with, or null when it opens the file. */
+let mockRefusal: string | null = null;
 /** The first bytes of an encrypted backup, as base64. */
 const LOCKED = 'WkVST0JBSwEB';
 
@@ -75,6 +84,7 @@ beforeEach(() => {
   pickFile('zero-backup.json', BACKUP_JSON);
 });
 afterEach(() => {
+  mockRefusal = null;
   setMockTranslations({});
   jest.restoreAllMocks();
 });
@@ -146,7 +156,8 @@ describe('a locked backup', () => {
     expect(await screen.findByText('existingUser.unlock')).toBeTruthy();
 
     pickFile('base-v6.json', BACKUP_JSON);
-    await fireEvent.press(screen.getByText('existingUser.tapToSelect'));
+    // The locked card has no "Tap to select file" line (S-001); it is still the picker.
+    await fireEvent.press(screen.getByText('existingUser.enterPassphrase'));
 
     expect(await done()).toBeTruthy();
     expect(screen.queryByText('existingUser.unlock')).toBeNull();
@@ -186,6 +197,50 @@ describe('a locked backup', () => {
     await fireEvent.press(screen.getByText('existingUser.tapToSelect'));
     expect(await screen.findByText('existingUser.unlock')).toBeTruthy();
     expect(screen.getAllByText('existingUser.enterPassphrase')).toHaveLength(1);
+  });
+
+  // S-001 (run 2026-12-25, iPhone): the locked card still said "Tap to select file" under its
+  // locked message and kept the upload icon, the wrong-passphrase line sat between the card and
+  // the "Passphrase" label, and "Open backup" was 4 under the field.
+  describe('S-001', () => {
+    const lockedCard = async () => {
+      pickFile('zero-backup-2026-11-11-a1b2.zbak', null);
+      await renderInApp(<ExistingUserScreen />);
+      await fireEvent.press(screen.getByText('existingUser.tapToSelect'));
+      expect(await screen.findByText('existingUser.unlock')).toBeTruthy();
+    };
+    const field = () => screen.getByLabelText('existingUser.passphraseLabel');
+
+    it('the locked card does not also say "Tap to select file"', async () => {
+      await lockedCard();
+      expect(screen.queryByText('existingUser.tapToSelect')).toBeNull();
+      // Choose another file puts it down, and the card asks for a file again.
+      await fireEvent.press(screen.getByText('existingUser.chooseAnother'));
+      expect(screen.getByText('existingUser.tapToSelect')).toBeTruthy();
+    });
+
+    it('a wrong passphrase is said under the field, as its error, and once', async () => {
+      // Read first: it draws a tree of its own.
+      const colors = await themeColors();
+      await lockedCard();
+      mockRefusal = 'wrongPassphrase';
+      await fireEvent.changeText(field(), 'wrong');
+      await fireEvent.press(screen.getByText('existingUser.unlock'));
+
+      const line = await screen.findByText('existingUser.wrongPassphrase');
+      expect(screen.getAllByText('existingUser.wrongPassphrase')).toHaveLength(1);
+      // The field's own error: its hint when read aloud, its border in the error colour.
+      expect(field().props['accessibilityHint']).toBe('existingUser.wrongPassphrase');
+      expect(StyleSheet.flatten(line.props['style']).color).toBe(colors.error);
+      // The card still says the backup is locked, and the form stays up for another try.
+      expect(screen.getAllByText('existingUser.enterPassphrase')).toHaveLength(1);
+      expect(screen.getByText('existingUser.unlock')).toBeTruthy();
+    });
+
+    it('"Open backup" stands clear of the field', async () => {
+      await lockedCard();
+      expect(StyleSheet.flatten(screen.getByTestId('open-backup-row').props['style'])).toMatchObject({marginTop: 15});
+    });
   });
 });
 

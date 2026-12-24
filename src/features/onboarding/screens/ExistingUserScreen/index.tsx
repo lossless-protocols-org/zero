@@ -145,7 +145,8 @@ export const ExistingUserScreen = () => {
           ) : isSyncComplete ? (
             <Icon name="check" size={20} color={colors.onPositiveFill} />
           ) : (
-            <Icon name="upload" size={20} color={colors.secondaryText} />
+            // A locked file waits: the card says so, it does not ask for a file (S-001).
+            <Icon name={needsPassphrase ? 'lock' : 'upload'} size={20} color={colors.secondaryText} />
           )}
         </View>
         <View style={gs.flex1}>
@@ -175,7 +176,9 @@ export const ExistingUserScreen = () => {
                     ? t('existingUser.enterPassphrase')
                     : t('existingUser.chooseFile')}
               </PrimaryText>
-              {isOpening ? null : (
+              {/* Not under the locked message either (S-001): one button read as two orders. The card
+                  still opens the picker (B126), and "Choose another file" says so below. */}
+              {isOpening || needsPassphrase ? null : (
                 <PrimaryText token="meta" color={colors.secondaryText}>
                   {t('existingUser.tapToSelect')}
                 </PrimaryText>
@@ -185,7 +188,8 @@ export const ExistingUserScreen = () => {
         </View>
       </TouchableOpacity>
 
-      {uploadError !== null && (
+      {/* While a locked file waits, the refusal is its passphrase's: said under that field (S-001). */}
+      {uploadError !== null && !needsPassphrase && (
         <View style={[gs.rowCenter, gs.mt10]}>
           <Icon name="x-circle" size={16} color={colors.error} />
           <PrimaryText token="meta" color={colors.error} style={[gs.ml8, gs.flex1]} accessibilityLiveRegion="polite">
@@ -227,14 +231,17 @@ export const ExistingUserScreen = () => {
             returnKeyType="done"
             onSubmitEditing={() => logRejection(unlock(passphrase))}
             disabled={unlocking}
+            externalError={uploadError ?? undefined}
           />
-          <PrimaryButton
-            onPress={() => logRejection(unlock(passphrase))}
-            colors={colors}
-            buttonTitle={t('existingUser.unlock')}
-            disabled={passphrase.length === 0 || unlocking}
-            loading={unlocking}
-          />
+          <View style={gs.mt15} testID="open-backup-row">
+            <PrimaryButton
+              onPress={() => logRejection(unlock(passphrase))}
+              colors={colors}
+              buttonTitle={t('existingUser.unlock')}
+              disabled={passphrase.length === 0 || unlocking}
+              loading={unlocking}
+            />
+          </View>
           <View style={[gs.mt10, gs.selfStart]}>
             <PrimaryButton
               onPress={() => {

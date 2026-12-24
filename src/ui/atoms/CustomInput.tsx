@@ -138,6 +138,10 @@ const CustomInputComponent = forwardRef<TextInputHandle, CustomInputProps>(
           ) : undefined
         }>
         <TextInput
+          // S-003: iOS swaps the native view when a mounted field turns multiline, and React Native
+          // gives the new one its accessibility label and return key only when those props change:
+          // a text size raised with the form open left the field with no name. Mounted anew, it has all.
+          key={wraps ? 'wraps' : 'line'}
           ref={ref}
           style={[
             gs.flex1,
