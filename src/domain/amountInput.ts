@@ -30,6 +30,13 @@
 const ARABIC_DECIMAL = '\u066b';
 /** The Arabic thousands separator (U+066C): always a group mark. */
 const ARABIC_GROUP = '\u066c';
+/**
+ * Other scripts' comma and full stop: the Arabic comma, the full-width comma and full stop, the
+ * ideographic full stop. They mean what "," and "." mean here, and must never just be dropped:
+ * 12\u060c5, typed on an Arabic keyboard, was read as 125 (E-01, iOS simulator, 2026-12-24).
+ */
+const COMMAS = /[\u060c\uff0c]/g;
+const FULL_STOPS = /[\uff0e\u3002]/g;
 
 // A regex LITERAL on purpose: Babel rewrites it into explicit ranges at build time, so Hermes
 // never has to know \p (docs/digits-and-amounts.md). Never build this one with `new RegExp`.
@@ -51,14 +58,17 @@ const digitValue = (digit: string): number => {
 };
 
 /**
- * `text` with every decimal digit written 0-9 and the Arabic decimal mark as a dot (E-01).
+ * `text` with every decimal digit written 0-9, the Arabic decimal mark as a dot, and any
+ * script's comma or full stop as "," or "." (E-01).
  * Latin text comes back as it is.
  */
 export const toLatinDigits = (text: string): string =>
   text
     .replace(DECIMAL_DIGITS, digit => (digit >= '0' && digit <= '9' ? digit : String(digitValue(digit))))
     .split(ARABIC_DECIMAL)
-    .join('.');
+    .join('.')
+    .replace(COMMAS, ',')
+    .replace(FULL_STOPS, '.');
 
 /**
  * Keeps what can be part of an amount. The currency's decimals do not change
@@ -126,7 +136,8 @@ const putsMarkIn = (text: string, previous: string): boolean => {
   while (at < previous.length && text[at] === previous[at]) {
     at++;
   }
-  return text[at] === ',' || text[at] === '.';
+  const put = (text[at] ?? '').replace(COMMAS, ',').replace(FULL_STOPS, '.');
+  return put === ',' || put === '.';
 };
 
 /**

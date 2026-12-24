@@ -17,6 +17,11 @@ describe('E-01: digits that are not Latin', () => {
     ['１２.５', '12.5'], // full-width
     ['𝟗𝟎', '90'], // outside the basic plane
     ['1٢3', '123'], // mixed
+    ['١٢،٥', '12.5'], // the Arabic comma (U+060C), a key beside the digits on iOS: was 125
+    ['12،5', '12.5'],
+    ['１２，５', '12.5'], // the full-width comma, full stop and ideographic full stop
+    ['１２．５', '12.5'],
+    ['12。5', '12.5'],
   ])('%s reads as %s', (typed, expected) => {
     expect(normalizeAmountInput(typed)).toBe(expected);
   });
@@ -26,9 +31,9 @@ describe('E-01: digits that are not Latin', () => {
     expect(normalizeSignedAmountInput('−۱۲')).toBe('-12');
   });
 
-  it('typed one key at a time, none of them is a problem', () => {
+  it.each(['٫', '،', '，', '．', '。'])('typed one key at a time with %s, none of them is a problem', mark => {
     let shown = '';
-    for (const key of ['١', '٢', '٫', '٥']) {
+    for (const key of ['١', '٢', mark, '٥']) {
       expect(amountEditProblem(shown + key, shown)).toBeNull();
       shown = normalizeAmountInput(shown + key);
     }
@@ -60,6 +65,8 @@ describe('E-02: a pasted amount with a thousands separator is refused', () => {
     '1’234',
     '١٬٢٣٤٫٥', // the Arabic thousands separator
     '۱٬۲۳۴',
+    '١،٢٣٤', // a comma then exactly three digits, in any script's comma
+    '1，234',
   ])('%s', pasted => {
     expect(amountEditProblem(pasted, '')).toBe('groupMark');
   });

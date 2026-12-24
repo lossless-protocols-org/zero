@@ -57,7 +57,31 @@ it('reads an amount typed on an Arabic-Indic keypad', async () => {
   expect(screen.queryByText(/^validation\.amount/)).toBeNull();
 });
 
-it.each(['1,234', '1,234.50', '1.234,50', '١٬٢٣٤'])('refuses a pasted %s and says why', async pasted => {
+it('reads the Arabic comma as the decimal point, never as nothing (12،5 was 125)', async () => {
+  const reported = await open();
+  for (const [typed, shown] of [
+    ['1', '1'],
+    ['12', '12'],
+    ['12،', '12.'],
+    ['12.5', '12.5'],
+  ] as const) {
+    await fireEvent.changeText(input(), typed);
+    expect(input().props['value']).toBe(shown);
+  }
+  expect(reported.at(-1)).toBe('12.5');
+  expect(screen.queryByText(/^validation\.amount/)).toBeNull();
+});
+
+it('reads it too when the next key comes before the field has redrawn', async () => {
+  const reported = await open();
+  for (const typed of ['1', '12', '12،', '12،5']) {
+    await fireEvent.changeText(input(), typed);
+  }
+  expect(reported.at(-1)).toBe('12.5');
+  expect(screen.queryByText(/^validation\.amount/)).toBeNull();
+});
+
+it.each(['1,234', '1,234.50', '1.234,50', '١٬٢٣٤', '1،234'])('refuses a pasted %s and says why', async pasted => {
   const reported = await open();
   await fireEvent.changeText(input(), '7');
   await fireEvent.changeText(input(), pasted);

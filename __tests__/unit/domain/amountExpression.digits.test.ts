@@ -4,6 +4,7 @@ import {evaluateAmountExpression, normalizeAmountExpression} from '../../../src/
 it.each([
   ['١٢٣', '123'],
   ['١٢٫٥', '12.5'],
+  ['١٢،٥+١', '12.5+1'],
   ['۱۲', '12'],
   ['١٢+۳', '12+3'],
   ['१०×२', '10×2'],
