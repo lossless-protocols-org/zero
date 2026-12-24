@@ -132,6 +132,22 @@ class BackupFilesTest {
     assertEquals(2, BackupFiles.toDelete(names, 0, tag).count(BackupFiles::isBackup))
   }
 
+  /**
+   * B132 (audit 2026-12-24): with the clock set back, today's file sorts after the files made while
+   * it ran ahead. It was written and deleted in the same run, while the screen said "Backed up".
+   */
+  @Test
+  fun `the file just written is never deleted`() {
+    val ahead = (1..7).map { "zero-backup-2027-01-0$it-a1b2.zbak" }
+    val today = "zero-backup-2026-12-25-a1b2.zbak"
+    // Still `keep` files in all: the one that goes is the oldest of the others.
+    assertEquals(listOf("zero-backup-2027-01-01-a1b2.zbak"), BackupFiles.toDelete(ahead + today, 7, "a1b2", today))
+    assertEquals(ahead.reversed(), BackupFiles.toDelete(ahead + today, 1, "a1b2", today))
+    // With the clock right the file just written is the newest, and nothing changes.
+    val names = listOf("zero-backup-2026-12-23-a1b2.zbak", "zero-backup-2026-12-24-a1b2.zbak", today)
+    assertEquals(BackupFiles.toDelete(names, 2, "a1b2"), BackupFiles.toDelete(names, 2, "a1b2", today))
+  }
+
   @Test
   fun `toDelete never lists a backup written by another install`() {
     val names =

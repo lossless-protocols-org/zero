@@ -95,6 +95,23 @@ const QuickAddCard: React.FC<QuickAddSheetProps> = ({kind, categoryId, ready, ho
       }),
     );
   }, [leaveOnce, askDiscard]);
+  // B153: Money in's "More details" opens the full form empty (only a spent entry's fields are
+  // carried), so what was typed is asked about first, as a close would. The sheet is still then.
+  const askToDrop = useCallback(
+    (go: () => void) => {
+      if (leaving.current || saving.current) {
+        return;
+      }
+      logRejection(
+        askDiscard().then(discard => {
+          if (discard === true) {
+            go();
+          }
+        }),
+      );
+    },
+    [askDiscard],
+  );
   // Added after useSheetMotion's own Back listener, so it runs first (React Native calls the
   // last added first). Untouched, it lets that one leave; otherwise it asks, or does nothing
   // while a save is in flight or the sheet is already leaving.
@@ -146,6 +163,7 @@ const QuickAddCard: React.FC<QuickAddSheetProps> = ({kind, categoryId, ready, ho
             prefill={prefill}
             changed={changed}
             saving={saving}
+            askToDrop={askToDrop}
           />
         ) : (
           <View>
@@ -176,6 +194,8 @@ interface QuickAddFormProps {
   changed: React.RefObject<boolean>;
   /** Set to whether a save is in flight. */
   saving: React.RefObject<boolean>;
+  /** Asks "Discard changes?" and runs the step on Discard (Money in's "More details", B153). */
+  askToDrop: (go: () => void) => void;
 }
 
 const QuickAddForm: React.FC<QuickAddFormProps> = ({
@@ -188,6 +208,7 @@ const QuickAddForm: React.FC<QuickAddFormProps> = ({
   prefill,
   changed,
   saving,
+  askToDrop,
 }) => {
   const colors = useThemeColors();
   const {t} = useTranslation();
@@ -256,7 +277,7 @@ const QuickAddForm: React.FC<QuickAddFormProps> = ({
             colors={colors}
             variant="outline"
             buttonTitle={t('quickAdd.moreDetails')}
-            onPress={form.moreDetails}
+            onPress={kind === 'income' && isChanged ? () => askToDrop(form.moreDetails) : form.moreDetails}
             fullWidth
           />
         </View>

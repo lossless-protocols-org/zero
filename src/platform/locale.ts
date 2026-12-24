@@ -1,3 +1,4 @@
+import {AppState} from 'react-native';
 import {getCurrencies, getLocales} from 'react-native-localize';
 import {createMmkvPreference, optionalString} from './mmkvPreference';
 import {appendErrorLog} from './errorLog';
@@ -17,7 +18,7 @@ let cachedLocaleInfo: DeviceLocaleInfo | null = null;
 
 /**
  * Returns the device's primary locale info from OS settings.
- * Cached per session — call invalidateLocaleCache() on AppState "active" if needed.
+ * Cached until zero next comes to the foreground (below), or a locale is chosen in Settings.
  */
 export const getDeviceLocaleInfo = (): DeviceLocaleInfo => {
   if (cachedLocaleInfo) return cachedLocaleInfo;
@@ -47,6 +48,15 @@ export const getDeviceLocaleInfo = (): DeviceLocaleInfo => {
   };
   return cachedLocaleInfo;
 };
+
+// B139 (FMT-108): the phone's language or region can change while zero stays in memory, and only
+// while it is in the background. Each return to the foreground drops the cached device locale, so
+// the next format reads the OS once; the override is zero's own and only its setter changes it.
+AppState.addEventListener('change', state => {
+  if (state === 'active') {
+    cachedLocaleInfo = null;
+  }
+});
 
 /**
  * The currency the device is set to (ISO 4217), or null when the OS lists

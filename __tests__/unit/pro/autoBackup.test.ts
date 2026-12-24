@@ -182,6 +182,24 @@ describe('on opening', () => {
   });
 });
 
+// B133 (audit 2026-12-24): the last backup was made while the clock ran ahead. Counted from that
+// future time, the day-old catch-up stayed off until the clock passed it, however long that took.
+describe('on opening after the clock was set back', () => {
+  it('backs up when something changed: a last backup "in the future" says nothing about its age', async () => {
+    const now = 10 * DAY;
+    autoBackupLastAtPreference.set(now + 3 * DAY);
+    await expect(onOpen(entitlement('expired'), now)).resolves.toBe('skipped');
+    await expect(onOpen(entitlement('subscribed'), now)).resolves.toBe('written');
+  });
+
+  it('still writes nothing when nothing changed', async () => {
+    const now = 10 * DAY;
+    autoBackupLastAtPreference.set(now + 3 * DAY);
+    autoBackupDirtyPreference.set(false);
+    await expect(onOpen(entitlement('subscribed'), now)).resolves.toBe('skipped');
+  });
+});
+
 describe('once started', () => {
   let leaving: ((state: string) => void) | undefined;
   beforeAll(() => {

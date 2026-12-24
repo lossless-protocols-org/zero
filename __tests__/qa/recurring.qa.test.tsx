@@ -41,6 +41,8 @@ import {resetEntitlement, setEntitlement} from '../harness/mocks/entitlement';
 import {renderHookInApp} from '../harness/render';
 import * as reminders from '../../src/pro/reminders';
 import * as services from '../harness/services';
+import {store} from '../../src/store/store';
+import {fetchCategories} from '../../src/store/slices/categoryDataSlice';
 
 jest.mock('react-i18next', () => require('../harness/mocks/reactI18next'));
 jest.mock('@react-navigation/native', () => ({
@@ -245,6 +247,8 @@ describe('rule edits: every field the form shows', () => {
 
   it('category and cadence/interval/start are saved; a new schedule restarts from today', async () => {
     const bills = await services.createCategory('Bills', seed.userId, 'receipt', '#222222', 'expense');
+    // The form saves only a category it offers (audit 2026-12-24, B169): the store knows it, as in the app.
+    await store.dispatch(fetchCategories());
     const ruleId = await seedRule(seed, {startDate: '2026-11-01'}, '2026-11-01');
     const form = await loadForm(ruleId);
     await act(async () => {

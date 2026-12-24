@@ -57,8 +57,9 @@ const RefundForm: React.FC<{expense: ExpenseWithCategory; refundId?: string}> = 
   // The refund's month as the user's months are cut: its name from the 1st, else its days ("20 Nov – 19 Dec").
   const monthStartDay = useMonthStartDay();
   const refundMonth = periodKeyOf(toDayKey(form.date), monthStartDay);
+  // A month of another year carries its year ("December 2025"), or it reads as this year's (B148).
   const monthName =
-    monthStartDay === DEFAULT_MONTH_START_DAY
+    monthStartDay === DEFAULT_MONTH_START_DAY && Number(refundMonth.slice(0, 4)) === new Date().getFullYear()
       ? (getMonthNames()[Number(refundMonth.slice(5, 7)) - 1] ?? '')
       : formatMonthLabel(periodFor(refundMonth, monthStartDay));
 
@@ -83,6 +84,10 @@ const RefundForm: React.FC<{expense: ExpenseWithCategory; refundId?: string}> = 
           .filter(Boolean)
           .join(' ');
 
+  if (form.unreadable) {
+    // B105: said, with the way back, as a record that cannot be read is everywhere else.
+    return <RecordGate state={{status: form.unreadable}}>{() => <PrimaryView colors={colors} />}</RecordGate>;
+  }
   return (
     <PrimaryView colors={colors}>
       <AppBar
@@ -161,8 +166,9 @@ const RefundForm: React.FC<{expense: ExpenseWithCategory; refundId?: string}> = 
           <EntryLine label={t('refund.backTo')} value={backTo} onPress={form.account.pick} />
         ) : null}
 
-        {/* A note is no longer asked for (board a-refund); an old one stays editable. */}
-        {form.editing && form.note ? (
+        {/* A note is no longer asked for (board a-refund); an old one stays editable, also while it is
+          empty mid-edit (B145). */}
+        {form.hadNote ? (
           <CustomInput
             colors={colors}
             input={form.note}

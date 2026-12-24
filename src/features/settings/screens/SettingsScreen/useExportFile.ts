@@ -23,6 +23,7 @@ export const useExportFile = (
     shareTitle: t('settings.exportShareTitle'),
     noUserMessage: t('settings.exportNoUser'),
     invalidRowMessage: detail => t('settings.exportInvalidRow', {detail}),
+    overRestoreLimitMessage: (sizeMb, maxMb) => t('settings.exportOverRestoreLimit', {sizeMb, maxMb}),
   };
   // F29 / I-114 (iOS): a tap above the share sheet closed it and also landed on the row under it.
   // `exporting` is true from the tap until the export settles; the screen takes no taps meanwhile.

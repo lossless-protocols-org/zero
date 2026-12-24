@@ -3,6 +3,7 @@ import {useTranslation} from 'react-i18next';
 import {useAppSelector} from '../../../store/hooks';
 import {selectUserId} from '../../../store/slices/userIdSlice';
 import {selectCurrencyCode} from '../../../store/slices/currencyDataSlice';
+import {selectIncomeCategories} from '../../../store/slices/categoryDataSlice';
 import {IncomeRuleError, createIncome, deleteIncome, updateIncome} from '../../../data/services/incomeService';
 import {createAmountSchema, expenseDescriptionSchema} from '../../../i18n/validationSchema';
 import {getISODateTime, isIsoDay, isYearMonth, toDayKey} from '../../../domain/dates';
@@ -57,6 +58,7 @@ export const useIncomeForm = (
   // As this tier lists them: one without Pro, so a hidden category is never offered (3.0, L5).
   // An entry being edited keeps its own category whatever is listed: the save sends it back unchanged.
   const {listed: categories} = useIncomeCategories();
+  const everyCategory = useAppSelector(selectIncomeCategories);
   // D-09: or the one picked here before a look at Spent.
   const [categoryId, setCategoryId] = useState(editing?.categoryId ?? keptCategoryId ?? '');
   const [pickerDate, setPickerDate] = useState(() => {
@@ -192,7 +194,8 @@ export const useIncomeForm = (
       leaveSaved();
       return;
     }
-    const category = categories.find(c => c.id === editing.categoryId);
+    // B165: named by its own category whatever is listed: an archived one, or one Free does not list.
+    const category = everyCategory.find(c => c.id === editing.categoryId);
     const named = {
       title: editing.note || (category ? displayCategoryName(category.name, t) : ''),
       amount: formatAmount(editing.amount),
@@ -207,7 +210,7 @@ export const useIncomeForm = (
       leaving: true,
     });
     leaveSaved();
-  }, [editing, confirmLinked, categories, offer, formatAmount, showAlert, t]);
+  }, [editing, confirmLinked, everyCategory, offer, formatAmount, showAlert, t]);
 
   return {
     account,

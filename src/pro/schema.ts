@@ -43,6 +43,17 @@ const storeAnswerSchema = z.discriminatedUnion('kind', [
 /** The store's answer: everything it knows, or the fact that it could not say. */
 export type StoreAnswer = z.infer<typeof storeAnswerSchema>;
 
+/**
+ * Why a build without a store cannot say: there is nobody to ask, now or later. The foss
+ * flavour's billing module answers so (android/app/src/foss BillingModule.kt), and so does
+ * src/pro/billing.ts where there is no module at all.
+ */
+export const NO_STORE_REASON = 'noStore';
+
+/** Whether an answer (the store's, or its summary for Diagnostics) says this build has no store. */
+export const saysNoStore = (answer: {kind: 'known'} | {kind: 'unknown'; reason: string} | null): boolean =>
+  answer?.kind === 'unknown' && answer.reason === NO_STORE_REASON;
+
 const entitlementStateSchema = z.enum([
   'none',
   'pending',

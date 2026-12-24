@@ -80,3 +80,17 @@ it('lets every default chip grow with the text: no fixed height, its name never 
     expect(name.props['numberOfLines']).toBeUndefined();
   }
 });
+
+/** B186 (CATA-104): with a chip chosen, a typed name that cannot be saved switches Add off and says why. */
+it('B186 keeps Add off while a chip is chosen and the typed name is invalid', async () => {
+  await renderInApp(<CategoryEntry kind="expense" />);
+  const chip = screen.getAllByRole('button').find(button => button.props['accessibilityState']?.selected === false);
+  expect(chip).toBeDefined();
+  // Safe: asserted defined on the line above.
+  await fireEvent.press(chip!);
+  const add = () => screen.getByRole('button', {name: 'common.add'}).props['accessibilityState'];
+  expect(add()).toMatchObject({disabled: false});
+  await fireEvent.changeText(screen.getByLabelText('category.nameLabel'), '!!!');
+  expect(add()).toMatchObject({disabled: true});
+  expect(screen.getByText(/can only contain/)).toBeTruthy();
+});

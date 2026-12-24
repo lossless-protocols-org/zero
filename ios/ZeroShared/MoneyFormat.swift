@@ -79,6 +79,32 @@ extension MoneyFormat {
   }
 }
 
+/// What one amount may be in a currency with `decimals` decimals, as the app's
+/// own rule has it (createAmountSchema / getAmountLimits in
+/// src/i18n/validationSchema.ts, largestAmount in src/domain/amountExpression.ts):
+/// at least one minor unit, at most 10^(9+decimals) and never above 10^11, and
+/// no more decimals than the currency has. Siri, Shortcuts and the widget
+/// keypad refuse what the app would refuse, so nothing is said to be added
+/// that the app cannot save as it was said (audit 2026-12-24 B101).
+enum AmountLimits {
+  /// zero's ceiling for any amount: 10^11 major units (MAX_MAJOR_UNITS).
+  static let ceiling: Double = 1e11
+
+  /// The largest amount a currency with `decimals` decimals may hold.
+  static func largest(decimals: Int) -> Double {
+    min(pow(10, Double(9 + max(decimals, 0))), ceiling)
+  }
+
+  /// True when `amount` can be saved as it is. The decimals test is the app's
+  /// (hasAtMostDecimals), with its tolerance for a Double's last bits.
+  static func holds(_ amount: Double, decimals: Int) -> Bool {
+    let factor = pow(10, Double(max(decimals, 0)))
+    guard amount.isFinite, amount >= 1 / factor, amount <= largest(decimals: decimals) else { return false }
+    let scaled = amount * factor
+    return abs(scaled - scaled.rounded()) < 1e-6
+  }
+}
+
 extension Decimal {
   /// The decimal a JSON number or a `Double` was written as: "123456789.125"
   /// is exactly that, where `Decimal(Double)` keeps the binary expansion

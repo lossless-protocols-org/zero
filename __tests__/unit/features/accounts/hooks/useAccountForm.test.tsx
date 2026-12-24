@@ -18,7 +18,8 @@ import {shiftIsoDay, todayIsoDay} from '../../../../../src/domain/dates';
 import {seedAccounts} from '../../../../harness/accountsSeed';
 import {renderHookInApp} from '../../../../harness/render';
 import * as services from '../../../../harness/services';
-import {dialogsSaid, resetDialogs} from '../../../../harness/mocks/dialogs';
+import {answerNextDialog, dialogsSaid, dialogsShown, resetDialogs} from '../../../../harness/mocks/dialogs';
+import * as producers from '../../../../../src/pro/producers';
 import en from '../../../../../src/i18n/locales/en.json';
 import {setMockTranslations} from '../../../../harness/mocks/reactI18next';
 
@@ -373,5 +374,184 @@ describe('the opening balance says which day it is for', () => {
     const edit = await renderHookInApp(() => useAccountForm(seed.bank));
     await waitFor(() => expect(edit.result.current.fromStart).toBe(true));
     expect(edit.result.current.balanceLabel).toBe('accounts.balance');
+  });
+});
+
+describe('audit 2026-12-24', () => {
+  beforeEach(() => {
+    resetDialogs();
+    jest.mocked(goBack).mockClear();
+  });
+  afterEach(() => {
+    setMockTranslations({});
+    jest.restoreAllMocks();
+  });
+
+  // B143: a bill paid from a closed account "Needs an account"; its reminder must not still come.
+  it('B143: closing an account, and reopening it, sets the reminders again', async () => {
+    const seed = await seedAccounts();
+    const rerun = jest.spyOn(producers, 'rerunProducers').mockResolvedValue();
+    const {result} = await renderHookInApp(() => useAccountForm(seed.bank));
+    await waitFor(() => expect(result.current.ready).toBe(true));
+    await act(async () => result.current.toggleClosed());
+    expect((await getAccountById(seed.bank))?.active).toBe(false);
+    expect(rerun).toHaveBeenCalledTimes(1);
+    await act(async () => result.current.toggleClosed());
+    expect((await getAccountById(seed.bank))?.active).toBe(true);
+    expect(rerun).toHaveBeenCalledTimes(2);
+  });
+
+  it('B143: a reminder that cannot be set does not say the close failed', async () => {
+    const seed = await seedAccounts();
+    jest.spyOn(producers, 'rerunProducers').mockRejectedValue(new Error('no scheduler'));
+    const {result} = await renderHookInApp(() => useAccountForm(seed.bank));
+    await waitFor(() => expect(result.current.ready).toBe(true));
+    await act(async () => result.current.toggleClosed());
+    expect((await getAccountById(seed.bank))?.active).toBe(false);
+    expect(result.current.loaded?.active).toBe(false);
+    expect(dialogsSaid().filter(line => line.startsWith('error'))).toEqual([]);
+  });
+
+  // B155: a closed account holding nothing is on no list, so its name was taken for good.
+  describe('B155: adding an account under the name of a closed one', () => {
+    const addHdfcAgain = async () => {
+      const seed = await seedAccounts();
+      await accountService.setAccountArchived(seed.bank, true);
+      jest.spyOn(producers, 'rerunProducers').mockResolvedValue();
+      const view = await renderHookInApp(() => useAccountForm());
+      await waitFor(() => expect(view.result.current.ready).toBe(true));
+      await act(async () => view.result.current.setName('hdfc'));
+      await act(async () => view.result.current.setHeading('accounts.typeBank'));
+      return {seed, view};
+    };
+
+    it('offers to reopen it, and does on OK: no second account', async () => {
+      const {seed, view} = await addHdfcAgain();
+      await act(async () => view.result.current.save());
+      expect(dialogsShown()).toEqual([
+        expect.objectContaining({message: 'accounts.nameTakenClosed', okLabel: 'accounts.reopenAccount'}),
+      ]);
+      expect((await getAccountById(seed.bank))?.active).toBe(true);
+      expect((await getAccounts(seed.userId)).filter(a => a.name.toLowerCase() === 'hdfc')).toHaveLength(1);
+      expect(goBack).toHaveBeenCalledTimes(1);
+    });
+
+    it('on Cancel nothing changes and the form stays, ready for another name', async () => {
+      const {seed, view} = await addHdfcAgain();
+      answerNextDialog(false);
+      await act(async () => view.result.current.save());
+      expect((await getAccountById(seed.bank))?.active).toBe(false);
+      expect(goBack).not.toHaveBeenCalled();
+      await act(async () => view.result.current.setName('HDFC two'));
+      await act(async () => view.result.current.save());
+      expect((await getAccounts(seed.userId)).map(a => a.name)).toContain('HDFC two');
+    });
+
+    it('an open account of that name is still refused as before', async () => {
+      await seedAccounts();
+      const view = await renderHookInApp(() => useAccountForm());
+      await waitFor(() => expect(view.result.current.ready).toBe(true));
+      await act(async () => view.result.current.setName('hdfc'));
+      await act(async () => view.result.current.setHeading('accounts.typeBank'));
+      await act(async () => view.result.current.save());
+      expect(dialogsSaid()).toEqual(['error: accounts.nameTaken']);
+    });
+  });
+
+  // B157: the switch locks once the account is the default, so a change left on it could not be undone.
+  describe('B157: Make default is offered only while the form shows an account a default may be', () => {
+    it('with "I pay with this" turned off it is not offered; back on, it is, and Update saves', async () => {
+      const seed = await seedAccounts();
+      const {result} = await renderHookInApp(() => useAccountForm(seed.bank));
+      await waitFor(() => expect(result.current.ready).toBe(true));
+      expect(result.current.canMakeDefault).toBe(true);
+      await act(async () => result.current.setPaysWith(false));
+      expect(result.current.canMakeDefault).toBe(false);
+      await act(async () => result.current.makeDefault());
+      expect((await getAccountById(seed.bank))?.isDefault).toBe(false);
+      await act(async () => result.current.setPaysWith(true));
+      expect(result.current.canMakeDefault).toBe(true);
+      await act(async () => result.current.makeDefault());
+      await act(async () => result.current.save());
+      expect(dialogsSaid().filter(line => line.startsWith('error'))).toEqual([]);
+      expect(await getAccountById(seed.bank)).toMatchObject({isDefault: true, type: 'bank'});
+    });
+
+    it('switched to Owed it is not offered', async () => {
+      const seed = await seedAccounts();
+      const {result} = await renderHookInApp(() => useAccountForm(seed.bank));
+      await waitFor(() => expect(result.current.ready).toBe(true));
+      await act(async () => result.current.setSide('owed'));
+      expect(result.current.canMakeDefault).toBe(false);
+    });
+  });
+
+  // B158: the price switch turns "I pay with this" off; leaving Held takes the price away and must give it back.
+  it('B158: price on, Owed, then Held: both switches as on an untouched form, and it is saved as paid with', async () => {
+    const seed = await seedAccounts();
+    const {result} = await renderHookInApp(() => useAccountForm());
+    await waitFor(() => expect(result.current.ready).toBe(true));
+    await act(async () => result.current.setName('Test N'));
+    await act(async () => result.current.setPriced(true));
+    expect([result.current.priced, result.current.paysWith]).toEqual([true, false]);
+    await act(async () => result.current.setSide('owed'));
+    await act(async () => result.current.setSide('held'));
+    expect([result.current.priced, result.current.paysWith]).toEqual([false, true]);
+    await act(async () => result.current.setHeading('accounts.typeBank'));
+    await act(async () => result.current.save());
+    expect((await getAccounts(seed.userId)).find(a => a.name === 'Test N')?.type).toBe('bank');
+  });
+
+  // B162: as the move and money-in forms refuse them, with the reason under the field.
+  describe('B162: amounts the currency cannot hold', () => {
+    const newHeld = async () => {
+      await seedAccounts();
+      const view = await renderHookInApp(() => useAccountForm());
+      await waitFor(() => expect(view.result.current.ready).toBe(true));
+      await act(async () => view.result.current.setName('Test I'));
+      await act(async () => view.result.current.setHeading('accounts.typeBank'));
+      await act(async () => view.result.current.setHasBalance(true));
+      return view;
+    };
+
+    it.each([
+      ['1.005', /at most 2 decimal places/],
+      ['100000000001', /cannot exceed/],
+      ['99999999999999', /cannot exceed/],
+      ['-100000000001', /cannot exceed/],
+    ])('a balance of %s turns Add off and says why', async (typed, reason) => {
+      const {result} = await newHeld();
+      await act(async () => result.current.setBalance(typed));
+      expect(result.current.balanceError).toMatch(reason);
+      expect(result.current.isValid).toBe(false);
+    });
+
+    it('a balance of nothing, or below zero, is still fine; and one not asked for is not checked', async () => {
+      const {result} = await newHeld();
+      for (const typed of ['', '0', '-250.5', '100000000000']) {
+        await act(async () => result.current.setBalance(typed));
+        expect(result.current.balanceError).toBeUndefined();
+        expect(result.current.isValid).toBe(true);
+      }
+      await act(async () => result.current.setBalance('1.005'));
+      await act(async () => result.current.setHasBalance(false));
+      expect(result.current.balanceError).toBeUndefined();
+      expect(result.current.isValid).toBe(true);
+    });
+
+    it.each([
+      ['1.005', /at most 2 decimal places/],
+      ['100000000001', /cannot exceed/],
+    ])('a repayment of %s turns Add off and says why', async (typed, reason) => {
+      await seedAccounts();
+      const {result} = await renderHookInApp(() => useAccountForm(undefined, 'owed'));
+      await waitFor(() => expect(result.current.ready).toBe(true));
+      await act(async () => result.current.setName('Car loan'));
+      await act(async () => result.current.setHeading('accounts.headLoans'));
+      expect(result.current.isValid).toBe(true);
+      await act(async () => result.current.setRepayAmount(typed));
+      expect(result.current.repayError).toMatch(reason);
+      expect(result.current.isValid).toBe(false);
+    });
   });
 });

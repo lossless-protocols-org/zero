@@ -53,11 +53,11 @@ afterEach(() => {
   jest.restoreAllMocks();
 });
 
-const open = async (prefill?: QuickAddPrefill) => {
+const open = async (prefill?: QuickAddPrefill, kind: 'expense' | 'income' = 'expense') => {
   const host: QuickAddHost = {close: jest.fn(), openFull: jest.fn(), dimLeaving: jest.fn(), drawsScrim: true};
   await renderWithTheme(
     <Provider store={store}>
-      <QuickAddSheet kind="expense" categoryId="" ready host={host} prefill={prefill} />
+      <QuickAddSheet kind={kind} categoryId="" ready host={host} prefill={prefill} />
     </Provider>,
   );
   await act(() => Promise.resolve()); // the categories load
@@ -195,4 +195,40 @@ it('after More details, Back asks nothing: the sheet is already leaving', async 
   expect(screen.queryByText('dialog.discardChanges')).toBeNull();
   expect(host.openFull).toHaveBeenCalledWith('expense');
   expect(host.close).not.toHaveBeenCalled();
+});
+
+/**
+ * Audit 2026-12-24 B153 (QADD-108): the full Money in form opens empty (only a spent entry's
+ * typed fields are carried), so "More details" dropped a typed amount and note without a word.
+ * It asks the same question first; with nothing typed it goes at once.
+ */
+describe('Money in, "More details"', () => {
+  it('asks before dropping what was typed, and only Discard opens the full form', async () => {
+    const host = await open(undefined, 'income');
+    await typeAmount('100');
+    await fireEvent.changeText(screen.getByPlaceholderText('quickAdd.note'), 'Gift');
+    await fireEvent.press(screen.getByRole('button', {name: 'quickAdd.moreDetails'}));
+    await settle();
+    expect(screen.getByText('dialog.discardChanges')).toBeOnTheScreen();
+    expect(host.openFull).not.toHaveBeenCalled();
+    expect(host.dimLeaving).not.toHaveBeenCalled();
+
+    await fireEvent.press(screen.getByRole('button', {name: 'dialog.keepEditing'}));
+    await settle();
+    expect(host.openFull).not.toHaveBeenCalled();
+    expect(screen.getByLabelText('quickAdd.amount').props['value']).toBe('100');
+
+    await fireEvent.press(screen.getByRole('button', {name: 'quickAdd.moreDetails'}));
+    await fireEvent.press(screen.getByRole('button', {name: 'dialog.discard'}));
+    await settle();
+    expect(host.openFull).toHaveBeenCalledWith('income');
+  });
+
+  it('goes at once when nothing was typed', async () => {
+    const host = await open(undefined, 'income');
+    await fireEvent.press(screen.getByRole('button', {name: 'quickAdd.moreDetails'}));
+    await settle();
+    expect(screen.queryByText('dialog.discardChanges')).toBeNull();
+    expect(host.openFull).toHaveBeenCalledWith('income');
+  });
 });

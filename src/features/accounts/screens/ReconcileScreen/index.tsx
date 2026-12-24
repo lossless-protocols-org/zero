@@ -59,6 +59,13 @@ const gapWordsOf = (
   // F118: a card or a loan is worded in what is owed, as its own screen shows the gap after saving:
   // owing more than the record is "more", and its gap carries the sign turned round.
   const turn = owes ? -1 : 1;
+  if (preview.setAside) {
+    // B107: the check edited keeps when it was made, so a check made later that day still stands
+    // over it. Said before Save, in place of a balance the save would not give.
+    return {line: t('accounts.countSetAside'), kept: t('accounts.setAsideKept', {date}), hint: ''};
+  }
+  // B108: made on its own day, a row added now and dated that day counts after the check (ruling A1).
+  const gapHint = t(preview.madeOnItsDay ? 'accounts.gapHintSameDay' : 'accounts.gapHint', {date});
   if (preview.starting) {
     // Its gap is Opening's (thesis Rule 3): the line says how far it is from the record that day.
     const off = turn * fromMoneyUnits(toMoneyUnits(value) - toMoneyUnits(preview.derived));
@@ -108,7 +115,7 @@ const gapWordsOf = (
         ? t('accounts.valueKeptBefore', {gap, date, later})
         : t('accounts.gapKeptBefore', {gap, date, later}),
       ...(priced ? {} : {short: t('accounts.gapKeptShort', {gap, date})}),
-      hint: priced ? t('accounts.valueHint') : t('accounts.gapHint', {date}),
+      hint: priced ? t('accounts.valueHint') : gapHint,
     };
   }
   if (priced) {
@@ -133,7 +140,7 @@ const gapWordsOf = (
           ? t('accounts.gapKeptMore', {gap, date, balance})
           : t('accounts.gapKeptLess', {gap, date, balance}),
     short: t('accounts.gapKeptShort', {gap, date}),
-    hint: t('accounts.gapHint', {date}),
+    hint: gapHint,
   };
 };
 
@@ -206,13 +213,15 @@ export const ReconcileScreen = () => {
         {/* K1: what is owed is typed as the statement prints it (no sign, the decimal pad with Done); a
           held balance may be below zero (an overdrawn bank), on a keyboard with a minus. */}
         {/* F119: it focuses itself on mount and Android keeps the keyboard chosen then, so it waits for
-          the account: until then a card's field would mount signed, on the keyboard with a minus. */}
-        {form.account ? (
+          the account: until then a card's field would mount signed, on the keyboard with a minus. B161:
+          and for the check being edited: one that says the card owes you opens with its minus. */}
+        {form.fieldReady ? (
           <AmountInput
             value={form.balance}
             onChangeText={form.setBalance}
             label={fieldLabel}
-            allowNegative={!form.owes}
+            allowNegative={form.signedField}
+            error={form.amountError}
             returnKeyType="done"
             testID="count-balance"
             autoFocus

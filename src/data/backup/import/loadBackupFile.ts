@@ -1,3 +1,4 @@
+import {Platform} from 'react-native';
 import {appendErrorLog} from '../../../platform/errorLog';
 import {isEncryptedBackupBase64} from '../vault';
 
@@ -33,14 +34,27 @@ type LoadedBackup =
   | {ok: false; reason: 'invalidPath' | 'tooLarge' | 'invalidJson'; sizeBytes?: number}
   | {ok: false; reason: 'unreadable'; cause: unknown};
 
-/** Strips the `file:` scheme and percent-encoding; '' when the uri is missing or undecodable. @internal test */
+/**
+ * What the reader is given for a picked uri; '' when the uri is missing or undecodable.
+ *
+ * iOS: the picker gives a `file:` uri (`absoluteString`) and the reader takes a plain path, so the
+ * scheme goes and every escape is decoded. `decodeURI` left `%23` and `%3F` in it, and
+ * "backup #1.json" was looked for as "backup %231.json" (B102).
+ *
+ * Android: the uri goes through as the picker gave it, whatever its scheme. The reader parses its
+ * text as a uri itself (react-native-fs `getFileUri`), and a path without a scheme is parsed again
+ * as `file://` + path: decoded first, a "%" in the name became a bad escape and a "#" a fragment.
+ * @internal test
+ */
 export const normalizeBackupPath = (uri: string | undefined): string => {
   if (uri === undefined) {
     return '';
   }
-  const withoutScheme = uri.startsWith('file:') ? uri.substring('file:'.length) : uri;
+  if (Platform.OS === 'android' || !uri.startsWith('file:')) {
+    return uri;
+  }
   try {
-    return decodeURI(withoutScheme);
+    return decodeURIComponent(uri.substring('file:'.length));
   } catch {
     // Malformed percent-encoding: there is no path to read.
     return '';
@@ -100,7 +114,8 @@ export const loadBackupFile = async (
     return {ok: false, reason: 'invalidJson'};
   }
   try {
-    return {ok: true, kind: 'json', json: JSON.parse(contents)};
+    // Some editors save a file again with a byte order mark in front; it is not part of the JSON (B135).
+    return {ok: true, kind: 'json', json: JSON.parse(contents.startsWith('\uFEFF') ? contents.slice(1) : contents)};
   } catch {
     return {ok: false, reason: 'invalidJson'};
   }

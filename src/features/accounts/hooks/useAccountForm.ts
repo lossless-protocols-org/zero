@@ -195,12 +195,17 @@ export const useAccountForm = (accountId?: string, startSide: AccountSide = 'hel
       setSideState(next);
       setHeading('');
       if (next === 'owed') {
+        // B158: the price switch turned "I pay with this" off; with the price gone it is on again,
+        // as on an untouched form (or a bank account came back from Owed as one never paid with).
+        if (priced) {
+          setPaysWithState(true);
+        }
         setPricedState(false);
       } else {
         setPersonState(false);
       }
     },
-    [sideLocked, side, balance, owedWay],
+    [sideLocked, side, balance, owedWay, priced],
   );
   // Only a new entry on Owed can be a person; an account is never turned into one.
   const personOffered = !accountId && side === 'owed';
@@ -328,14 +333,17 @@ export const useAccountForm = (accountId?: string, startSide: AccountSide = 'hel
   const repayValue = repayAmount.trim() === '' ? null : Number(repayAmount);
   const repaySet = repayOffered && repayValue !== null;
   const repayNext: IsoDay = repayPicked ?? shiftIsoDay(todayIsoDay(), REPAY_RULE[repayEvery].days);
-  const repayValid = !repaySet || (repayValue !== null && Number.isFinite(repayValue) && repayValue > 0);
   // B21: a repayment that turns Add off says why, under its field ("Amount must be at least 0.01.").
+  // B162: so do more decimals than the currency has and an amount over the limit, as on the move form.
   const currencyCode = useAppSelector(selectCurrencyCode);
-  const repayError = repayValid
-    ? undefined
-    : createAmountSchema(currencyCode).issues(repayValue ?? Number.NaN)[0]?.message;
+  const amountSchema = useMemo(() => createAmountSchema(currencyCode), [currencyCode]);
+  const repayValid = !repaySet || (repayValue !== null && amountSchema.isValid(repayValue));
+  const repayError = repayValid ? undefined : amountSchema.issues(repayValue ?? Number.NaN)[0]?.message;
 
   const typed = balance.trim() === '' ? 0 : parseSignedAmount(balance);
+  // B162: a balance may be nothing or below zero, so its size is what is checked, and never "at least".
+  const balanceError =
+    hasBalance && Number.isFinite(typed) && typed !== 0 ? amountSchema.issues(Math.abs(typed))[0]?.message : undefined;
   const signed = side === 'owed' && owedWay === 'iOwe' ? -typed : typed;
   const openingBalance = hasBalance ? fromMoneyUnits(toMoneyUnits(signed)) : 0;
   const isValid = person
@@ -345,6 +353,7 @@ export const useAccountForm = (accountId?: string, startSide: AccountSide = 'hel
       name.trim().length <= ACCOUNT_NAME_MAX &&
       isValidAccountKind(heading) &&
       (!hasBalance || (Number.isFinite(typed) && isIsoDay(asOf))) &&
+      balanceError === undefined &&
       repayValid;
 
   // The day the balance is saved as of: a balance that loaded "from the start" (no day) keeps no
@@ -374,6 +383,17 @@ export const useAccountForm = (accountId?: string, startSide: AccountSide = 'hel
     },
     [t],
   );
+
+  // B143: what is reminded follows the accounts (a bill paid from a closed account "Needs an
+  // account"), so the producers run again when one is closed or reopened. A reminder that cannot
+  // be set is logged and never said as a failed save: the account was saved.
+  const setRemindersAgain = useCallback(async () => {
+    try {
+      await rerunProducers();
+    } catch (error) {
+      appendErrorLog(error, false);
+    }
+  }, []);
 
   // M7 (audit 2026-11-29): `saving` is render state, so two taps in one frame both read it as
   // false (two Ravis, or two accounts). The ref holds at once; released only on a failure.
@@ -459,6 +479,37 @@ export const useAccountForm = (accountId?: string, startSide: AccountSide = 'hel
       if (!(error instanceof AccountRuleError || error instanceof DebtorNameTakenError)) {
         appendErrorLog(error, false);
       }
+      // B155: a closed account that holds nothing is on no list, so its name could never be used
+      // again and it could never be reopened. A new account under that name offers to reopen it.
+      const closed =
+        !accountId && error instanceof AccountRuleError && error.rule === 'nameTaken'
+          ? accounts.find(account => !account.active && account.name.trim().toLowerCase() === nameKey)
+          : undefined;
+      if (closed) {
+        const reopen = await showDialog({
+          type: 'info',
+          message: t('accounts.nameTakenClosed', {name: displayAccountName(closed.name, t)}),
+          okLabel: t('accounts.reopenAccount'),
+        });
+        if (reopen) {
+          try {
+            await setAccountArchived(closed.id, false);
+          } catch (reopenError) {
+            appendErrorLog(reopenError, false);
+            savingRef.current = false;
+            setSaving(false);
+            await showAlert({type: 'error', message: t('accounts.saveFailed')});
+            return;
+          }
+          await setRemindersAgain();
+          setSaving(false);
+          leaveSaved();
+          return;
+        }
+        savingRef.current = false;
+        setSaving(false);
+        return;
+      }
       savingRef.current = false;
       setSaving(false);
       await showAlert({type: 'error', message: messageFor(error)});
@@ -467,6 +518,9 @@ export const useAccountForm = (accountId?: string, startSide: AccountSide = 'hel
     setSaving(false);
     leaveSaved();
   }, [
+    nameKey,
+    showDialog,
+    setRemindersAgain,
     isValid,
     person,
     personHeadings,
@@ -492,7 +546,16 @@ export const useAccountForm = (accountId?: string, startSide: AccountSide = 'hel
   ]);
 
   // Only a held account paid with can take the entries that name none (domain/accounts.canBeDefault).
-  const canMakeDefault = loaded !== null && loaded.active && !loaded.isDefault && canBeDefault(loaded.type);
+  // B157: and only while the form shows it so. Once it is the default its side and "I pay with this"
+  // lock, so a change left on them could not be taken back and Update was refused.
+  const canMakeDefault =
+    loaded !== null &&
+    loaded.active &&
+    !loaded.isDefault &&
+    canBeDefault(loaded.type) &&
+    side === 'held' &&
+    paysWith &&
+    !priced;
 
   /** Not drawn on the boards; kept from the old account screen so an account can still be made default or closed. */
   const makeDefault = useCallback(async () => {
@@ -535,8 +598,10 @@ export const useAccountForm = (accountId?: string, startSide: AccountSide = 'hel
     } catch (error) {
       appendErrorLog(error, false);
       await showAlert({type: 'error', message: t('accounts.saveFailed')});
+      return;
     }
-  }, [loaded, showAlert, showDialog, t]);
+    await setRemindersAgain();
+  }, [loaded, showAlert, showDialog, t, setRemindersAgain]);
 
   return {
     isEditing: Boolean(accountId),
@@ -555,6 +620,8 @@ export const useAccountForm = (accountId?: string, startSide: AccountSide = 'hel
     owedWay,
     setOwedWay,
     balance,
+    /** Why the balance turns Add or Update off, shown under its field (B162); none while it is fine. */
+    balanceError,
     setBalance,
     asOf,
     setAsOf,

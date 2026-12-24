@@ -6,7 +6,7 @@ import {Debtor} from '../database/models/Debtor';
 import {assertUserId} from './assertUserId';
 import {AccountRuleError} from './accountService';
 import {accountNameKey, cleanAccountName, isValidAccountName, storedTypeFor} from '../../domain/accounts';
-import {BORROW, LEND, isTallyKind, netDebt} from '../../domain/debtType';
+import {BORROW, LEND, isTally, netDebt} from '../../domain/debtType';
 
 /**
  * The tally asked for is not one: it is a person, or not this user's.
@@ -49,7 +49,7 @@ export const moveTallyToAccount = async (
       .get<Debtor>('debtors')
       .query(Q.where('id', debtorId), Q.where('user_id', userId))
       .fetch();
-    if (!debtor || !isTallyKind(debtor.type)) {
+    if (!debtor || !isTally(debtor)) {
       throw new NotATallyError();
     }
     if (!isValidAccountName(debtor.title)) {

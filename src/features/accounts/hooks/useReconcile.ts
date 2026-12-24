@@ -1,7 +1,9 @@
-import {useCallback, useEffect, useRef, useState} from 'react';
+import {useCallback, useEffect, useMemo, useRef, useState} from 'react';
 import {useTranslation} from 'react-i18next';
 import {useAppSelector} from '../../../store/hooks';
 import {selectUserId} from '../../../store/slices/userIdSlice';
+import {selectCurrencyCode} from '../../../store/slices/currencyDataSlice';
+import {createAmountSchema} from '../../../i18n/validationSchema';
 import {getAccountById, type AccountRecord} from '../../../data/services/accountService';
 import {
   acceptCheckpoint,
@@ -36,6 +38,7 @@ export const useReconcile = (accountId: string, checkpointId?: string) => {
   const {t} = useTranslation();
   const {showAlert, showDialog} = useDialog();
   const userId = useAppSelector(selectUserId);
+  const currencyCode = useAppSelector(selectCurrencyCode);
   const [account, setAccount] = useState<AccountRecord | null>(null);
   const [lastCount, setLastCount] = useState<AccountCount | null>(null);
   const [entriesSince, setEntriesSince] = useState(false);
@@ -49,6 +52,9 @@ export const useReconcile = (accountId: string, checkpointId?: string) => {
   const [saving, setSaving] = useState(false);
   const request = useRef(0);
   const editing = checkpointId !== undefined;
+  // B161: whether the check being edited says the card or loan owes you (null until it is read; false
+  // when it is gone). Such a count opens as "-300", so its field must take the minus it shows.
+  const [openedInCredit, setOpenedInCredit] = useState<boolean | null>(null);
 
   useEffect(() => {
     let live = true;
@@ -76,10 +82,14 @@ export const useReconcile = (accountId: string, checkpointId?: string) => {
     let live = true;
     getCheckpoint(userId, checkpointId)
       .then(found => {
-        if (live && found) {
+        if (!live) {
+          return;
+        }
+        if (found) {
           setBalanceText(String(isOwedType(account.type) ? -found.balance : found.balance));
           setPickerDate(`${found.date}T12:00:00`);
         }
+        setOpenedInCredit(found !== null && isOwedType(account.type) && found.balance > 0);
       })
       .catch((error: unknown) => appendErrorLog(error, false));
     return () => {
@@ -138,7 +148,13 @@ export const useReconcile = (accountId: string, checkpointId?: string) => {
       .catch((error: unknown) => appendErrorLog(error, false));
   }, [userId, accountId, value, day, freshness, checkpointId]);
 
-  const isValid = account !== null && Number.isFinite(value) && isIsoDay(day);
+  // B162: as the move and money-in forms refuse it, with the reason under the field: more decimals
+  // than the currency has, or over the limit. A balance may be nothing or below zero, so its size is
+  // what is checked, and the "at least" rule is not asked of zero.
+  const amountSchema = useMemo(() => createAmountSchema(currencyCode), [currencyCode]);
+  const amountError =
+    Number.isFinite(typed) && typed !== 0 ? amountSchema.issues(Math.abs(typed))[0]?.message : undefined;
+  const isValid = account !== null && Number.isFinite(value) && amountError === undefined && isIsoDay(day);
 
   // A count dated before a later count does not set the balance from then on: that later count
   // still stands, and finds the difference (IOS-4). A starting count also stops at the "as of" day;
@@ -149,10 +165,14 @@ export const useReconcile = (accountId: string, checkpointId?: string) => {
         .sort()[0] ?? null)
     : null;
 
+  // B110 (as useAccountForm, M7): `saving` is render state, so two taps in one frame both read it as
+  // false (two checks, or back twice). The ref holds at once; released only on a failure.
+  const savingRef = useRef(false);
   const save = useCallback(async () => {
-    if (!isValid || saving || !isIsoDay(day)) {
+    if (!isValid || savingRef.current || !isIsoDay(day)) {
       return;
     }
+    savingRef.current = true;
     setSaving(true);
     try {
       if (checkpointId === undefined) {
@@ -162,13 +182,14 @@ export const useReconcile = (accountId: string, checkpointId?: string) => {
       }
     } catch (error) {
       appendErrorLog(error, false);
+      savingRef.current = false;
       setSaving(false);
       await showAlert({type: 'error', message: t('accounts.reconcileFailed')});
       return;
     }
     setSaving(false);
     leaveSaved();
-  }, [isValid, saving, day, userId, accountId, checkpointId, value, showAlert, t]);
+  }, [isValid, day, userId, accountId, checkpointId, value, showAlert, t]);
 
   /** Editing: "Remove this check" asks first; the account is worked out from the entries again. */
   const remove = useCallback(async () => {
@@ -199,6 +220,10 @@ export const useReconcile = (accountId: string, checkpointId?: string) => {
     account,
     owes,
     priced,
+    /** The count field takes a minus: a held balance may be below zero, and so may an edited check in credit (B161). */
+    signedField: !owes || openedInCredit === true,
+    /** The field can mount on the right keyboard (F119): the account is read, and the edited check too. */
+    fieldReady: account !== null && (!editing || openedInCredit !== null),
     lastCount,
     entriesSince,
     balance,
@@ -212,6 +237,8 @@ export const useReconcile = (accountId: string, checkpointId?: string) => {
     laterCount,
     /** The balance once saved, as typed with its sign. */
     value,
+    /** Why the count turns Save off, shown under its field (B162); none while it is fine. */
+    amountError,
     isValid,
     saving,
     save,

@@ -127,3 +127,80 @@ it('says a later check still stands when a past day is checked', async () => {
   await waitFor(() => expect(result.current.preview).not.toBeNull());
   expect(result.current.laterCount).toBeNull();
 });
+
+describe('audit 2026-12-24', () => {
+  // B110: `saving` is render state, so two taps in one frame both read it as false.
+  it('B110: Save pressed twice in one frame writes one check and leaves once', async () => {
+    const seed = await seedAccounts();
+    jest.mocked(goBack).mockClear();
+    const {result} = await renderHookInApp(() => useReconcile(seed.bank));
+    await waitFor(() => expect(result.current.account).not.toBeNull());
+    await act(async () => result.current.setBalance('4900'));
+    await waitFor(() => expect(result.current.isValid).toBe(true));
+    await act(async () => {
+      const first = result.current.save();
+      const second = result.current.save();
+      await Promise.all([first, second]);
+    });
+    expect(await getAccountCounts(seed.userId, seed.bank)).toHaveLength(1);
+    expect(goBack).toHaveBeenCalledTimes(1);
+  });
+
+  // B162: the move and money-in forms refuse these under the field; so does Check balance.
+  it.each([
+    ['1.005', /at most 2 decimal places/],
+    ['100000000001', /cannot exceed/],
+    ['99999999999999', /cannot exceed/],
+    ['-100000000001', /cannot exceed/],
+  ])('B162: %s is refused with the reason, and Save is off', async (typed, reason) => {
+    const seed = await seedAccounts();
+    const {result} = await renderHookInApp(() => useReconcile(seed.bank));
+    await waitFor(() => expect(result.current.account).not.toBeNull());
+    await act(async () => result.current.setBalance(typed));
+    expect(result.current.amountError).toMatch(reason);
+    expect(result.current.isValid).toBe(false);
+  });
+
+  it('B162: nothing, zero and a balance below zero are still fine', async () => {
+    const seed = await seedAccounts();
+    const {result} = await renderHookInApp(() => useReconcile(seed.bank));
+    await waitFor(() => expect(result.current.account).not.toBeNull());
+    for (const typed of ['0', '-250.5', '4900']) {
+      await act(async () => result.current.setBalance(typed));
+      expect(result.current.amountError).toBeUndefined();
+      expect(result.current.isValid).toBe(true);
+    }
+  });
+
+  // B161: a check that says the card owes you is stored above zero and opens as "-300".
+  it('B161: a card check in credit opens in a field that takes its minus', async () => {
+    const seed = await seedAccounts();
+    const {id} = await checkpoints.acceptCheckpoint(seed.userId, {
+      accountId: seed.card,
+      balance: 300,
+      date: todayIsoDay(),
+      note: '',
+    });
+    const {result} = await renderHookInApp(() => useReconcile(seed.card, id));
+    await waitFor(() => expect(result.current.balance).toBe('-300'));
+    expect(result.current.signedField).toBe(true);
+    expect(result.current.fieldReady).toBe(true);
+    expect(result.current.value).toBe(300);
+  });
+
+  it('B161: an ordinary card check, and a new one, stay unsigned', async () => {
+    const seed = await seedAccounts();
+    const {id} = await checkpoints.acceptCheckpoint(seed.userId, {
+      accountId: seed.card,
+      balance: -1500,
+      date: todayIsoDay(),
+      note: '',
+    });
+    const edited = await renderHookInApp(() => useReconcile(seed.card, id));
+    await waitFor(() => expect(edited.result.current.fieldReady).toBe(true));
+    expect(edited.result.current.signedField).toBe(false);
+    const fresh = await renderHookInApp(() => useReconcile(seed.card));
+    await waitFor(() => expect(fresh.result.current.fieldReady).toBe(true));
+    expect(fresh.result.current.signedField).toBe(false);
+  });
+});

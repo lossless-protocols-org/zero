@@ -14,6 +14,7 @@ import {leaveSaved} from '../../../ui/hooks/useDiscardGuard';
 import {useReportSaveFailure} from '../../../ui/hooks/useReportFailure';
 import type {HeadingChoice} from '../../../ui/molecules/HeadingPicker';
 import {DEFAULT_PERSON_COLOR, PERSON_ICON} from '../../../domain/people';
+import {useProFeature} from '../../../ui/hooks/useProFeature';
 
 /** The debtor being edited, as read from the database (M19). */
 export type EditedDebtor = DebtorData;
@@ -59,9 +60,11 @@ export const useDebtorForm = (editing?: EditedDebtor) => {
   // Account names are taken too (B20), as on Add person (useAccountForm): one name would stand for
   // a person and an account in every picker. Read once; the form is open for one edit. Null until
   // read: a failed read must not switch the rule off, so Save reads them again (fails closed).
+  // With Pro only: Free shows no accounts, so there a hidden account's name ("Cash") is free to use.
+  const pro = useProFeature('accounts');
   const [accountNames, setAccountNames] = useState<readonly string[] | null>(null);
   useEffect(() => {
-    if (!userId) {
+    if (!userId || !pro) {
       return;
     }
     let live = true;
@@ -75,7 +78,7 @@ export const useDebtorForm = (editing?: EditedDebtor) => {
     return () => {
       live = false;
     };
-  }, [userId]);
+  }, [userId, pro]);
 
   // Debtors are referenced by TITLE in backups; two active "Ravi"s merge on
   // import and their debts land on one person. Refuse the duplicate here (B2).
@@ -95,8 +98,8 @@ export const useDebtorForm = (editing?: EditedDebtor) => {
   const keepsOwnName = editing !== undefined && typedLower === editing.title.trim().toLowerCase();
   const takenByAccount = useCallback(
     (names: readonly string[] | null) =>
-      !keepsOwnName && (names ?? []).some(name => name.trim().toLowerCase() === typedLower),
-    [keepsOwnName, typedLower],
+      pro && !keepsOwnName && (names ?? []).some(name => name.trim().toLowerCase() === typedLower),
+    [pro, keepsOwnName, typedLower],
   );
   // A-10: a name the service refused as taken (this form's list was behind): said on the field as any taken name.
   const [refusedLower, setRefusedLower] = useState<ReadonlySet<string>>(() => new Set());
@@ -117,7 +120,7 @@ export const useDebtorForm = (editing?: EditedDebtor) => {
     savingRef.current = true;
     // The names were not read when the form opened (or not yet): read them now, never skip the rule.
     // A person keeping their own name is never refused, so a failed read must not block that edit.
-    if (accountNames === null && trimmedTitle.length > 0 && !keepsOwnName) {
+    if (pro && accountNames === null && trimmedTitle.length > 0 && !keepsOwnName) {
       let names: readonly string[];
       try {
         names = (await getAccounts(userId)).map(account => account.name);
@@ -153,6 +156,7 @@ export const useDebtorForm = (editing?: EditedDebtor) => {
     leaveSaved(); // the screen underneath reads its debtors again on focus (useFreshWhileFocused)
   }, [
     isValid,
+    pro,
     accountNames,
     keepsOwnName,
     takenByAccount,

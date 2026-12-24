@@ -1,6 +1,7 @@
 /** "What's new in 3.0": what stays free comes first, and there are two ways out. */
 import React from 'react';
-import {fireEvent, screen} from '@testing-library/react-native';
+import {fireEvent, screen, within} from '@testing-library/react-native';
+import {StyleSheet} from 'react-native';
 import {SheetManager} from 'react-native-actions-sheet';
 import {WhatsNewScreen} from '../../../../../src/features/pro/screens/WhatsNewScreen';
 import * as navigationUtils from '../../../../../src/platform/navigationUtils';
@@ -37,4 +38,19 @@ it('"See zero Pro" goes back and opens the upgrade sheet', async () => {
   await fireEvent.press(screen.getByRole('button', {name: 'pro.whatsNewSee'}));
   expect(navigationUtils.goBack).toHaveBeenCalledTimes(1);
   expect(SheetManager.show).toHaveBeenCalledWith('upgrade-sheet');
+});
+
+// B121 (audit 2026-12-24): a centred column with no scroll view; at the largest text on a small
+// phone its lines were cut or ran under the buttons.
+it('its words scroll, centred while they fit, and both buttons stay under them', async () => {
+  await renderWithTheme(<WhatsNewScreen />);
+  const body = screen.getByTestId('whats-new-body');
+  expect(body.type).toBe('RCTScrollView');
+  expect(StyleSheet.flatten(body.props['contentContainerStyle'])).toMatchObject({
+    flexGrow: 1,
+    justifyContent: 'center',
+  });
+  expect(within(body).getByText('pro.whatsNewWhere')).toBeTruthy();
+  expect(within(body).queryByRole('button')).toBeNull();
+  expect(screen.getByRole('button', {name: 'pro.whatsNewDone'})).toBeTruthy();
 });

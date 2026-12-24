@@ -154,8 +154,15 @@ export const ExistingUserScreen = () => {
               <PrimaryText token="meta" weight="medium" numberOfLines={1}>
                 {fileName}
               </PrimaryText>
-              <PrimaryText token="meta" color={isSyncComplete ? colors.positive : colors.secondaryText}>
-                {isSyncComplete ? t('existingUser.restored') : t('existingUser.restoring')}
+              {/* A restore that failed while writing is not still "Restoring…" (B127). */}
+              <PrimaryText
+                token="meta"
+                color={isSyncComplete ? colors.positive : syncError ? colors.error : colors.secondaryText}>
+                {isSyncComplete
+                  ? t('existingUser.restored')
+                  : syncError
+                    ? t('existingUser.syncError')
+                    : t('existingUser.restoring')}
               </PrimaryText>
             </>
           ) : (
@@ -203,6 +210,12 @@ export const ExistingUserScreen = () => {
       {/* 3.0 (P10): an encrypted automatic backup asks for its passphrase before anything is restored. */}
       {needsPassphrase ? (
         <View style={gs.mt20}>
+          {/* The card says why while it has no file to name; with an earlier restore on it, this does (B129). */}
+          {fileName ? (
+            <PrimaryText token="meta" color={colors.secondaryText} style={gs.mb10}>
+              {t('existingUser.enterPassphrase')}
+            </PrimaryText>
+          ) : null}
           <CustomInput
             colors={colors}
             input={passphrase}
@@ -323,12 +336,13 @@ export const ExistingUserScreen = () => {
               {t('existingUser.recoveredEntries', {count: syncStats.autoCreated})}
             </PrimaryText>
           )}
-          {isSyncComplete && syncStats.autoCreatedAccounts > 0 && (
+          {/* Free shows no accounts, moves or repeating entries: nor the notes about them (B125). */}
+          {hasAccounts && isSyncComplete && syncStats.autoCreatedAccounts > 0 && (
             <PrimaryText token="meta" color={colors.secondaryText} style={gs.mt10}>
               {t('existingUser.recoveredAccounts', {count: syncStats.autoCreatedAccounts})}
             </PrimaryText>
           )}
-          {isSyncComplete && syncStats.reassignedToDefaultAccount > 0 && (
+          {hasAccounts && isSyncComplete && syncStats.reassignedToDefaultAccount > 0 && (
             <PrimaryText token="meta" color={colors.secondaryText} style={gs.mt10}>
               {t('existingUser.reassignedEntries', {count: syncStats.reassignedToDefaultAccount})}
             </PrimaryText>
@@ -338,12 +352,12 @@ export const ExistingUserScreen = () => {
               {t('existingUser.leftOutRefunds', {count: syncStats.rejectedRefunds})}
             </PrimaryText>
           )}
-          {isSyncComplete && syncStats.rejectedTransfers > 0 && (
+          {hasAccounts && isSyncComplete && syncStats.rejectedTransfers > 0 && (
             <PrimaryText token="meta" color={colors.secondaryText} style={gs.mt10}>
               {t('existingUser.leftOutTransfers', {count: syncStats.rejectedTransfers})}
             </PrimaryText>
           )}
-          {isSyncComplete && syncStats.rejectedRules > 0 && (
+          {hasRecurring && isSyncComplete && syncStats.rejectedRules > 0 && (
             <PrimaryText token="meta" color={colors.secondaryText} style={gs.mt10}>
               {t('existingUser.leftOutRules', {count: syncStats.rejectedRules})}
             </PrimaryText>

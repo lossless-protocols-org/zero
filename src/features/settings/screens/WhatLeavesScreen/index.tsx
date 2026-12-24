@@ -12,11 +12,15 @@ import {goBack} from '../../../../platform/navigationUtils';
 import {gs} from '../../../../ui/globalStyles';
 import type {ParseKeys} from 'i18next';
 import {storeInBuild} from '../../../../pro/storeInBuild';
+import {getStoreStatus} from '../../../../pro/entitlementStore';
+import {saysNoStore} from '../../../../pro/schema';
 
-/** What exists anyway, outside zero's reach: four things a person can act on. */
-const OUTSIDE: ReadonlyArray<{icon: IconName; text: ParseKeys}> = [
-  // E-15: where Pro can be bought, the store also knows whether it was (owner 2026-12-14).
-  {icon: 'shopping-bag', text: storeInBuild ? 'settings.whatLeavesRowStorePro' : 'settings.whatLeavesRowStore'},
+/**
+ * What exists anyway, outside zero's reach: four things a person can act on.
+ * `canBuyPro`: where Pro can be bought, the store also knows whether it was (E-15, owner 2026-12-14).
+ */
+const outside = (canBuyPro: boolean): ReadonlyArray<{icon: IconName; text: ParseKeys}> => [
+  {icon: 'shopping-bag', text: canBuyPro ? 'settings.whatLeavesRowStorePro' : 'settings.whatLeavesRowStore'},
   {icon: 'share-2', text: 'settings.whatLeavesRowExports'},
   {icon: 'hard-drive', text: 'settings.whatLeavesRowBackup'},
   {icon: 'eye-off', text: 'settings.whatLeavesRowAccess'},
@@ -30,6 +34,9 @@ const OUTSIDE: ReadonlyArray<{icon: IconName; text: ParseKeys}> = [
 export const WhatLeavesScreen = () => {
   const {t} = useTranslation();
   const colors = useThemeColors();
+  // The GitHub build has a billing module too, one that answers "there is no store" (asked at every
+  // start, long before this screen can be opened): it must not speak of buying Pro (B120).
+  const rows = outside(storeInBuild && !saysNoStore(getStoreStatus().lastAnswer));
   return (
     <PrimaryView colors={colors}>
       <AppBar variant="pushed" title={t('settings.whatLeavesDevice')} onBack={() => goBack()} />
@@ -44,7 +51,7 @@ export const WhatLeavesScreen = () => {
         </View>
         <SectionHeader title={t('settings.whatLeavesOutside')} />
         <View style={[gs.rounded12, gs.overflowHidden, {backgroundColor: colors.containerColor}]}>
-          {OUTSIDE.map(item => (
+          {rows.map(item => (
             <Row key={item.text} icon={item.icon} title={t(item.text)} />
           ))}
         </View>

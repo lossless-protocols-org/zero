@@ -132,3 +132,49 @@ describe('you owe them 4,000', () => {
 it('refuses to settle with a person when nothing stands between you', async () => {
   await expect(settle({})).rejects.toMatchObject({rule: 'nothingToSettle'});
 });
+
+/**
+ * Audit 2026-12-24 (B176, case PER-111): the person screen and the settle form count what stands
+ * to the end of today; settling must count the same rows. A row dated after today (the clock set
+ * back, or a debt dated ahead) made the two differ: the form offered an amount the write refused,
+ * or the write took the other side's direction.
+ */
+describe('rows dated after today', () => {
+  const TODAY = DAY as Parameters<typeof settlePerson>[2]; // the suite's day, written as YYYY-MM-DD
+  const later = '2026-11-25T10:00:00';
+
+  it('settles all that stands today, though a later row lowers the sum of every row', async () => {
+    await services.createDebt(userId, 2000, 'Lunch', friend, WHEN, 'Lend');
+    await services.createDebt(userId, 1500, 'Dated ahead', friend, later, 'Borrow');
+    expect(await balanceOf(friend)).toBe(2000);
+    await settlePerson(
+      userId,
+      {debtorId: friend, amount: 2000, date: WHEN, way: 'paidBack', description: 'Settled up', title: 'Mira'},
+      TODAY,
+    );
+    expect(await balanceOf(friend)).toBe(0);
+  });
+
+  it('takes the direction of what stands today, not of every row', async () => {
+    await services.createDebt(userId, 2000, 'Lunch', friend, WHEN, 'Lend');
+    await services.createDebt(userId, 2500, 'Dated ahead', friend, later, 'Borrow');
+    await settlePerson(
+      userId,
+      {debtorId: friend, amount: 300, date: WHEN, way: 'paidBack', description: 'Settled up', title: 'Mira'},
+      TODAY,
+    );
+    // They owed 2,000 today and paid 300 back: 1,700, not 2,300.
+    expect(await balanceOf(friend)).toBe(1700);
+  });
+
+  it('refuses when nothing stands today, though a later row exists', async () => {
+    await services.createDebt(userId, 2000, 'Dated ahead', friend, later, 'Lend');
+    await expect(
+      settlePerson(
+        userId,
+        {debtorId: friend, amount: 2000, date: WHEN, way: 'paidBack', description: 'Settled up', title: 'Mira'},
+        TODAY,
+      ),
+    ).rejects.toMatchObject({rule: 'nothingToSettle'});
+  });
+});

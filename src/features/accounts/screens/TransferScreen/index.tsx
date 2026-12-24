@@ -25,11 +25,11 @@ import type {HomeStackParamList} from '../../../../navigation/types';
 import {
   MOVE_REPEATS,
   balanceAfterMove,
-  nextRepeatOf,
   useTransferForm,
   type MoveEnd,
   type MoveRepeat,
 } from '../../hooks/useTransferForm';
+import {nextRepeatOf} from '../../../../ui/hooks/useRepeat';
 import {todayIsoDay} from '../../../../domain/dates';
 import {standingWords} from '../../../../ui/accountWords';
 import {gs} from '../../../../ui/globalStyles';

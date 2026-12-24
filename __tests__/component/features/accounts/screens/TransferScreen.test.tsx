@@ -20,7 +20,7 @@ import * as debtService from '../../../../../src/data/services/debtService';
 import {goBack} from '../../../../../src/platform/navigationUtils';
 import {undoOnNavigation} from '../../../../../src/ui/context/UndoContext';
 import {formatDate} from '../../../../../src/domain/dates';
-import {nextRepeatOf} from '../../../../../src/features/accounts/hooks/useTransferForm';
+import {nextRepeatOf} from '../../../../../src/ui/hooks/useRepeat';
 import type {IsoDay} from '../../../../../src/domain/types';
 import {setEntitlement} from '../../../../harness/mocks/entitlement';
 import {answerNextDialog, dialogsSaid, resetDialogs} from '../../../../harness/mocks/dialogs';

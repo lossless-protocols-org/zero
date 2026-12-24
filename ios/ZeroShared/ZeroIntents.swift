@@ -77,17 +77,13 @@ enum ZeroIntentError: Error, CustomLocalizedStringResourceConvertible {
 /// Queues entries and words what happened, for every intent below.
 @available(iOS 17.0, *)
 enum ZeroEntries {
-  /// zero's ceiling for an amount: the same 10^11 major units as createAmountSchema's MAX_MAJOR_UNITS
-  /// (lower per currency there; the app re-checks every queued entry before saving).
-  static let maxAmount = 1e11
-
   /// Queues an entry; returns what the user is told ("₹120 added to Food").
   @discardableResult
   static func add(
     _ kind: PendingEntry.Kind, amount: Double, categoryId: String, title: String, accountId: String? = nil
   ) throws -> String {
     guard let snapshot = SharedStore.snapshot(), snapshot.ready else { throw ZeroIntentError.notReady }
-    guard amount.isFinite, amount > 0, amount <= maxAmount else { throw ZeroIntentError.badAmount }
+    guard canSave(amount, snapshot) else { throw ZeroIntentError.badAmount }
     let money = format(amount, snapshot)
     let categoryName = snapshot.categories?.first(where: { $0.id == categoryId })?.name ?? ""
     let name = kind == .income ? snapshot.labels.addIncome : (title.isEmpty ? categoryName : title)
@@ -102,6 +98,18 @@ enum ZeroEntries {
     return kind == .income
       ? WidgetSnapshot.fill(String(localized: "quickadd_added_income"), [money])
       : WidgetSnapshot.fill(String(localized: "quickadd_added"), [money, categoryName])
+  }
+
+  /// Whether the app can save `amount` as it is in the user's currency: within its largest amount and
+  /// with no more decimals than it has ("12.345" in rupees, "12.5" in yen are refused, as the app's own
+  /// amount field refuses them). Saying "₹12.35 added" for 12.345 named an amount that was never
+  /// queued (B101). Before the money rules are there only zero's ceiling is known; the app rounds
+  /// such an entry to the currency's decimals when it saves it.
+  static func canSave(_ amount: Double, _ snapshot: WidgetSnapshot) -> Bool {
+    guard let decimals = snapshot.money?.maxDecimals else {
+      return amount.isFinite && amount > 0 && amount <= AmountLimits.ceiling
+    }
+    return AmountLimits.holds(amount, decimals: decimals)
   }
 
   /// Adds the last expense once more; returns what the user is told.

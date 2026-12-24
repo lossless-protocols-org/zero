@@ -20,6 +20,7 @@ import * as services from '../../../../harness/services';
 import {seedIncomeCategory} from '../../../../harness/incomeCategories';
 import {resetEntitlement, setEntitlement} from '../../../../harness/mocks/entitlement';
 import {renderHookInApp} from '../../../../harness/render';
+import {setMockTranslations} from '../../../../harness/mocks/reactI18next';
 import {periodFor} from '../../../../../src/domain/period';
 import {createRule, getRuleById, getRules, payOccurrence} from '../../../../../src/data/services/recurringService';
 import {database} from '../../../../../src/data/database/database';
@@ -180,6 +181,23 @@ describe('Delete', () => {
     await act(() => undoOnNavigation('money')); // goBack() lands
     await act(() => undoOnNavigation('home')); // the next screen
     await waitFor(async () => expect(await getIncomeById(id)).toBeNull());
+  });
+
+  // Audit 2026-12-24, B165: with no note the strip is named by the category, archived or not.
+  it('B165: an entry with no note on an archived category is still named in the strip', async () => {
+    setMockTranslations({'transaction.deleted': "Deleted '{{title}}' {{amount}}"});
+    await act(async () => setEntitlement({state: 'subscribed'}));
+    await seedIncomeCategory(userId, 'bonus', {name: 'Bonus', sortOrder: 30, active: false});
+    await store.dispatch(fetchCategories());
+    const id = await services.createIncome(userId, {categoryId: 'bonus', amount: 500, date: '2026-11-05', note: ''});
+    const editing = await getIncomeById(id);
+    if (!editing) {
+      throw new Error('the seeded income is missing');
+    }
+    const {result} = await renderHookInApp(() => ({form: useIncomeForm(editing), undo: useUndo()}));
+    await act(() => result.current.form.remove());
+    expect(screen.getByText("Deleted 'Bonus' ₹500")).toBeTruthy();
+    setMockTranslations({});
   });
 
   it('Undo keeps the entry', async () => {

@@ -8,7 +8,7 @@ import {useProFeature} from '../../../ui/hooks/useProFeature';
 import {CLASS_ICON} from '../../../ui/accountWords';
 import {moveTallyToAccount} from '../../../data/services/tallyService';
 import {AccountRuleError} from '../../../data/services/accountService';
-import {isTallyKind} from '../../../domain/debtType';
+import {isTally} from '../../../domain/debtType';
 import {getISODateTime} from '../../../domain/dates';
 import {appendErrorLog} from '../../../platform/errorLog';
 import {goBack} from '../../../platform/navigationUtils';
@@ -17,7 +17,7 @@ import {goBack} from '../../../platform/navigationUtils';
  * Making a card or loan tally a full card or loan (Pro; approved model A2),
  * on the screen Pro opens for a debtor (AccountScreen; audit 2026-11-29:
  * free's person screen never runs with Pro). `offered` is false for a person
- * (domain/debtType.isTallyKind) and without Pro: then nothing is shown.
+ * (domain/debtType.isTally) and without Pro: then nothing is shown.
  * The user says yes first; the tally's balance is carried across and the
  * tally is closed with one entry, so its history stays and nothing is
  * deleted (data/services/tallyService).
@@ -80,5 +80,5 @@ export const useMoveTally = (debtorId: string) => {
     [debtor, debtorId, showAlert, showDialog, t, userId],
   );
 
-  return {offered: pro && !!debtor && isTallyKind(debtor.type), busy, move};
+  return {offered: pro && !!debtor && isTally(debtor), busy, move};
 };

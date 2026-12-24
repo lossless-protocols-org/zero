@@ -136,9 +136,16 @@ export const NetWorthScreen = () => {
             {/* NEW-2 (thesis S5): Held is a sum of balances, so its two parts sit under it; left out when
                 they say what the head already said (NW-010: "Nothing here is below zero." twice). */}
             {heldParts === everythingParts ? null : <FigureNote colors={colors} text={heldParts} />}
-            {/* D-J, D-B: the word follows the sign as on Debts and the figure is positive; the caption turns with it. */}
+            {/* D-J, D-B: the word follows the sign as on Debts and the figure is positive; the caption turns with it.
+                B159 (N-04): at exactly zero no direction is said, as Money says it. */}
             <FigureLine
-              label={owedToYou ? t('accounts.owedToYouNet') : t('accounts.youOweNet')}
+              label={
+                sides.owed === 0
+                  ? t('accounts.nothingOwedNet')
+                  : owedToYou
+                    ? t('accounts.owedToYouNet')
+                    : t('accounts.youOweNet')
+              }
               figure={formatBalance(formatAmount, fromMoneyUnits(Math.abs(sides.owed)))}
             />
             <FigureNote

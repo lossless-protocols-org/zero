@@ -98,7 +98,10 @@ it('says what zero says before anything is typed; a count below it is kept as Un
     ),
   ).toBeTruthy();
   // B5 §6: the hint sits under the box and teaches for the first three views.
-  expect(screen.getByText(/^Remember what it was\? Add it as a transaction dated on or before /)).toBeTruthy();
+  // B108: made today, so an entry added now and dated today counts after it: only an earlier date closes the gap.
+  expect(
+    screen.getByText(/^Remember what it was\? Add it as a transaction dated before .* counts after this check/),
+  ).toBeTruthy();
   // K2: the priced-account footnote is gone; a bank is never priced, so it said nothing here.
   expect(screen.queryByText(/^On a priced account/)).toBeNull();
   await fireEvent.press(screen.getByRole('button', {name: 'Save'}));
@@ -323,5 +326,57 @@ describe('the count field (K1, K2)', () => {
     const field = screen.getByLabelText(en.accounts.checkOwes);
     expect(field.props['keyboardType']).toBe('decimal-pad');
     expect(field.props['autoFocus']).toBe(true);
+  });
+});
+
+describe('audit 2026-12-24', () => {
+  it('B108: a check for an earlier day keeps the "on or before" hint, which is true for it', async () => {
+    StorageService.removeItemSync('hint_seen_accounts.gapHint'); // shown in full for the first views only
+    mockPickDay = shiftIsoDay(todayIsoDay(), -3);
+    await show(seed.bank);
+    await fireEvent.press(screen.getByText('Pick the day'));
+    await settle();
+    await count('4800');
+    expect(screen.getByText(/^Remember what it was\? Add it as a transaction dated on or before /)).toBeTruthy();
+  });
+
+  it('B107: an older check edited onto a day with a newer check says that one still stands', async () => {
+    const older = await acceptCheckpoint(seed.userId, {
+      accountId: seed.bank,
+      balance: 4900,
+      date: shiftIsoDay(todayIsoDay(), -4),
+      note: '',
+    });
+    await new Promise(resolve => setTimeout(resolve, 5));
+    await acceptCheckpoint(seed.userId, {accountId: seed.bank, balance: 4400, date: todayIsoDay(), note: ''});
+    mockPickDay = todayIsoDay();
+    await show(seed.bank, older.id);
+    await fireEvent.press(screen.getByText('Pick the day'));
+    await settle();
+    await count('4600');
+    const gap = screen.getByTestId('count-gap');
+    expect(within(gap).getByText(en.accounts.countSetAside)).toBeTruthy();
+    expect(within(gap).getByText(/still stands, so saving this one does not change your balance\./)).toBeTruthy();
+    expect(within(gap).queryByText(/your balance becomes/)).toBeNull();
+  });
+
+  it('B162: a count over the limit is said under the field and Save is off', async () => {
+    await show(seed.bank);
+    await count('100000000001');
+    expect(screen.getByText(/cannot exceed/)).toBeTruthy();
+    expect(screen.getByRole('button', {name: 'Save'})).toBeDisabled();
+  });
+
+  it('B161: a card check in credit opens on a keyboard with a minus, showing the count it holds', async () => {
+    const {id} = await acceptCheckpoint(seed.userId, {
+      accountId: seed.card,
+      balance: 300,
+      date: todayIsoDay(),
+      note: '',
+    });
+    await show(seed.card, id);
+    const field = screen.getByLabelText(en.accounts.checkOwes);
+    expect(field.props['keyboardType']).toBe('numbers-and-punctuation');
+    expect(screen.getByDisplayValue('\u2212300')).toBeTruthy();
   });
 });

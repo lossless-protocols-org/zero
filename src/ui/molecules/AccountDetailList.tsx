@@ -2,6 +2,7 @@ import React, {useCallback, useMemo, useState} from 'react';
 import {TouchableOpacity, View} from 'react-native';
 import {FlashList} from '@shopify/flash-list';
 import {useTranslation} from 'react-i18next';
+import type {TFunction} from 'i18next';
 import {PrimaryText} from '../atoms/PrimaryText';
 import {EmptyState} from '../atoms/EmptyState';
 import {Icon} from '../atoms/Icons';
@@ -63,6 +64,25 @@ type ListItem =
   | {type: 'row'; key: string; row: ShownEntry}
   | {type: 'title'; key: string; label: string}
   | {type: 'close'; key: string; label: string; figure: string};
+
+/**
+ * What the account held when the period began, as one line: the table opens with it and "Earlier
+ * entries" closes with it, so the two always say the same (B160). On a card or a loan it is said in
+ * what-you-owe terms: paid past zero it "Owed you" (N-79), and the figure carries no sign either way.
+ */
+const startLineOf = (
+  start: number,
+  owedTerms: boolean,
+  onDay: string,
+  formatAmount: (amount: number) => string,
+  t: TFunction,
+): {label: string; figure: string} =>
+  owedTerms
+    ? {
+        label: t(start > 0 ? 'accounts.owedYouOn' : 'accounts.youOwedOn', {date: onDay}),
+        figure: formatAmount(Math.abs(start)),
+      }
+    : {label: t('accounts.onDay', {date: onDay}), figure: formatBalance(formatAmount, start)};
 
 /** Rows by day, newest first, each day headed by its label and what its rows did. */
 const itemsOf = (
@@ -136,15 +156,8 @@ const PeriodTable: React.FC<{view: AccountView; owedTerms: boolean}> = ({view, o
   const person = view.type === null;
   return (
     <View style={[gs.rounded12, gs.px14, gs.py12, {backgroundColor: colors.containerColor}]} testID="account-period">
-      <FigureLine
-        // N-79: paid past zero it "Owed you", the figure with no sign, as the last line says "Owes you now".
-        label={
-          owedTerms
-            ? t(p.start > 0 ? 'accounts.owedYouOn' : 'accounts.youOwedOn', {date: onDay})
-            : t('accounts.onDay', {date: onDay})
-        }
-        figure={owedTerms ? formatAmount(Math.abs(p.start)) : formatBalance(formatAmount, p.start)}
-      />
+      {/* N-79: paid past zero it "Owed you", the figure with no sign, as the last line says "Owes you now". */}
+      <FigureLine {...startLineOf(p.start, owedTerms, onDay, formatAmount, t)} />
       {person ? null : (
         <FigureLine
           label={t('accounts.incomeLine')}
@@ -254,12 +267,7 @@ export const AccountDetailList: React.FC<AccountDetailListProps> = ({
       ...inPeriod,
       {type: 'title', key: 'title:older', label: t('accounts.earlierMore', {count: view.older.length})},
       ...itemsOf(view.older, formatCalendar, figureOf),
-      {
-        type: 'close',
-        key: 'close:older',
-        label: owedTerms ? t('accounts.youOwedOn', {date: onDay}) : t('accounts.onDay', {date: onDay}),
-        figure: formatBalance(formatAmount, turn * view.period.start),
-      },
+      {type: 'close', key: 'close:older', ...startLineOf(view.period.start, owedTerms, onDay, formatAmount, t)},
     ];
   }, [view, shown, formatAmount, today, t, turn, owedTerms]);
 
@@ -281,7 +289,7 @@ export const AccountDetailList: React.FC<AccountDetailListProps> = ({
       }
       if (item.type === 'close') {
         return (
-          <View style={gs.mt6}>
+          <View style={gs.mt6} testID="account-close-older">
             <FigureLine label={item.label} figure={item.figure} bold />
           </View>
         );

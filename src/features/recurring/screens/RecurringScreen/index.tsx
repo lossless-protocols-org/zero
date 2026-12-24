@@ -10,7 +10,7 @@ import {HintDisclosure} from '../../../../ui/molecules/HintDisclosure';
 import {SectionHeader} from '../../../../ui/molecules/SectionHeader';
 import {Row} from '../../../../ui/molecules/Row';
 import {useCommitments} from '../../../../ui/hooks/useCommitments';
-import {useComingUp, useComingUpActions, type ComingUpRow} from '../../../../ui/hooks/useComingUp';
+import {moveWords, useComingUp, useComingUpActions, type ComingUpRow} from '../../../../ui/hooks/useComingUp';
 import {useThemeColors} from '../../../../ui/hooks/useThemeColors';
 import {useFabScroll} from '../../../../ui/hooks/useFabScroll';
 import {useFormatAmount} from '../../../../ui/hooks/useFormatAmount';
@@ -55,7 +55,7 @@ export const RecurringScreen = () => {
     return foldByRule(still.items.filter(item => !asked.has(`${item.ruleId}:${item.index}`)));
   }, [still.items, asks]);
   const coming = useComingUp(folded, true);
-  const {rules, rows, categoryOf, accountName, isOwedAccount} = coming;
+  const {rules, rows, categoryOf, accountName, isOwedAccount, titleOf} = coming;
   const {paid, skip} = useComingUpActions();
   const [showRules, setShowRules] = useState(true);
   // B3 (manual-2026-12 F137): "Before <date>" folds as "Everything that repeats" does.
@@ -68,17 +68,9 @@ export const RecurringScreen = () => {
   const before = formatDisplayDate(nextStart, 'dayMonth');
   const waiting = behind.length + asks.length;
 
-  /** P5-L4 (D-J): into a card or a loan, "Pay <card> bill"; between held accounts, "Move to <account>". */
-  const moveWords = (toAccount: string, paysBill: boolean): string =>
-    toAccount === ''
-      ? t(KIND_LABEL.transfer)
-      : paysBill
-        ? t('recurring.payBill', {account: toAccount})
-        : t('recurring.moveTo', {account: toAccount});
-
   /** What a row is: its category, or where a move goes. */
   const whatOf = (row: ComingUpRow<FoldedDue>): string =>
-    row.due.target === 'transfer' ? moveWords(row.toAccount, row.paysBill) : (row.category?.name ?? '');
+    row.due.target === 'transfer' ? moveWords(row.toAccount, row.paysBill, t) : (row.category?.name ?? '');
 
   const moreOf = (row: ComingUpRow<FoldedDue>): string =>
     row.due.more === 0
@@ -172,10 +164,10 @@ export const RecurringScreen = () => {
           const due = t('recurring.dueOn', {date: formatDisplayDate(ask.day, 'dayMonth')});
           const what =
             ask.target === 'transfer'
-              ? moveWords(rule ? accountName(rule.toAccountId) : '', rule ? isOwedAccount(rule.toAccountId) : false)
+              ? moveWords(rule ? accountName(rule.toAccountId) : '', rule ? isOwedAccount(rule.toAccountId) : false, t)
               : (category?.name ?? '');
-          // C30 (F121): a rule with no name (money in may have none) is called by its category.
-          const title = ask.title || (category?.name ?? '');
+          // C30 (F121): a rule with no name (money in may have none) is called by its category; a move by where it goes (B115).
+          const title = ask.title || (rule ? titleOf(rule) : '');
           const confirm = () => navigate('ConfirmRecurringScreen', {ruleId: ask.ruleId, index: ask.index});
           return (
             <DueCard
@@ -205,7 +197,7 @@ export const RecurringScreen = () => {
         })}
         {behind.map(missed => {
           const rule = ruleById.get(missed.ruleId);
-          const title = missed.title || (categoryOf(rule?.categoryId ?? '')?.name ?? '');
+          const title = missed.title || (rule ? titleOf(rule) : '');
           const line = t('recurring.missedLine', {count: missed.missed});
           return (
             <DueCard

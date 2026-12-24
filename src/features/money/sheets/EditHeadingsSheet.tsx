@@ -7,7 +7,7 @@ import {CustomInput} from '../../../ui/atoms/CustomInput';
 import {PrimaryText} from '../../../ui/atoms/PrimaryText';
 import {Icon} from '../../../ui/atoms/Icons';
 import {useThemeColors} from '../../../ui/hooks/useThemeColors';
-import {ACCOUNT_KIND_MAX, cleanAccountKind, isValidAccountKind} from '../../../domain/accounts';
+import {ACCOUNT_KIND_MAX, accountKindKey, cleanAccountKind, isValidAccountKind} from '../../../domain/accounts';
 import type {EditableHeading} from '../hooks/useEditHeadings';
 import {logRejection} from '../../../platform/errorLog';
 import {gs} from '../../../ui/globalStyles';
@@ -52,7 +52,19 @@ export const EditHeadingsSheet: React.FC<SheetProps<'edit-headings-sheet'>> = Re
         return;
       }
       if (await onRename(heading.rows, next)) {
-        setHeadings(list => list.map(h => (h.key === heading.key ? {...h, label: next} : h)));
+        setHeadings(list => {
+          // B163: renamed to another heading's word, the two are one heading on Money and Debts (they
+          // group by the word, any case), so they are one row here: that heading, with both rows' counts.
+          const same = list.find(h => h.key !== heading.key && accountKindKey(h.label) === accountKindKey(next));
+          if (!same) {
+            return list.map(h => (h.key === heading.key ? {...h, label: next} : h));
+          }
+          const rows = {
+            accountIds: [...same.rows.accountIds, ...heading.rows.accountIds],
+            debtorIds: [...same.rows.debtorIds, ...heading.rows.debtorIds],
+          };
+          return list.filter(h => h.key !== heading.key).map(h => (h.key === same.key ? {...h, rows} : h));
+        });
       }
       setEditing(null);
     },

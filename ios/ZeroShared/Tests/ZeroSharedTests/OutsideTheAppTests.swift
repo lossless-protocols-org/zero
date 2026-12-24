@@ -149,7 +149,39 @@ final class KeypadTests: XCTestCase {
     XCTAssertEqual(type(["1", ".", "2"], decimals: 0), "12")  // no point without decimals
     XCTAssertEqual(type(["4", "5", "back"]), "4")
     XCTAssertEqual(type(["4", "5", "clear"]), "")
-    XCTAssertEqual(type(Array(repeating: "9", count: 20)).count, KeypadState.maxWholeDigits)
+  }
+
+  /// B152: the keypad never holds more than the currency's largest amount (10^11, or 10^9 without
+  /// decimals), which the category button could only refuse without a word.
+  func testTypingStopsAtTheCurrencysLargestAmount() {
+    XCTAssertEqual(type(Array(repeating: "9", count: 20)), "99999999999")
+    XCTAssertEqual(type(["1"] + Array(repeating: "0", count: 14)), "100000000000")
+    XCTAssertEqual(type(["1"] + Array(repeating: "0", count: 11) + [".", "5"]), "100000000000.")
+    XCTAssertEqual(type(Array(repeating: "9", count: 20), decimals: 0), "999999999")
+    XCTAssertEqual(type(["1"] + Array(repeating: "0", count: 14), decimals: 0), "1000000000")
+  }
+
+  /// B101: what Siri, Shortcuts and the keypad may queue is what the app's amount rule saves.
+  func testAnAmountTheCurrencyCannotHoldIsRefused() {
+    XCTAssertTrue(AmountLimits.holds(12.34, decimals: 2))
+    XCTAssertTrue(AmountLimits.holds(0.01, decimals: 2))
+    XCTAssertTrue(AmountLimits.holds(1e11, decimals: 2))
+    XCTAssertFalse(AmountLimits.holds(12.345, decimals: 2))  // "₹12.35 added" was never queued
+    XCTAssertFalse(AmountLimits.holds(0.001, decimals: 2))
+    XCTAssertFalse(AmountLimits.holds(100_000_000_001, decimals: 2))
+    XCTAssertFalse(AmountLimits.holds(0, decimals: 2))
+    XCTAssertFalse(AmountLimits.holds(-5, decimals: 2))
+    XCTAssertFalse(AmountLimits.holds(.infinity, decimals: 2))
+    XCTAssertFalse(AmountLimits.holds(.nan, decimals: 2))
+    // Yen: no decimals, and 10^9 at most.
+    XCTAssertTrue(AmountLimits.holds(13, decimals: 0))
+    XCTAssertFalse(AmountLimits.holds(12.5, decimals: 0))
+    XCTAssertTrue(AmountLimits.holds(1_000_000_000, decimals: 0))
+    XCTAssertFalse(AmountLimits.holds(2_000_000_000, decimals: 0))
+    // Dinar: three decimals, and the 10^11 ceiling.
+    XCTAssertTrue(AmountLimits.holds(1.234, decimals: 3))
+    XCTAssertFalse(AmountLimits.holds(1.2345, decimals: 3))
+    XCTAssertEqual(AmountLimits.largest(decimals: 3), 1e11)
   }
 
   func testAmounts() {

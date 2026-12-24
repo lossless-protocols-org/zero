@@ -30,6 +30,7 @@ import {ChoiceChips} from '../../../../ui/molecules/ChoiceChips';
 import {CADENCE_LABEL, KIND_LABEL, REMIND_CHOICES, STEP_LABELS, scheduleText} from '../../ruleCopy';
 import {gs} from '../../../../ui/globalStyles';
 import {useDiscardGuard} from '../../../../ui/hooks/useDiscardGuard';
+import {RecordGate} from '../../../../ui/molecules/RecordGate';
 
 /** Add or edit something that repeats: what it is, how much, where, how often, from when, and a reminder. */
 export const RuleFormScreen = () => {
@@ -63,6 +64,10 @@ export const RuleFormScreen = () => {
   const accountField = (label: string, name: string, onPress: () => void) => (
     <PickerField label={label} value={name} onPress={onPress} style={gs.mb10} />
   );
+  if (form.missing) {
+    // B175: the rule was deleted behind this form: said as on every screen of a record that is gone.
+    return <RecordGate state={{status: 'missing'}}>{() => <></>}</RecordGate>;
+  }
 
   return (
     <PrimaryView colors={colors}>
@@ -235,14 +240,17 @@ export const RuleFormScreen = () => {
 
         {form.loaded ? (
           <>
-            <ListSection>
-              <Row
-                icon="repeat"
-                title={form.loaded.status === 'paused' ? t('recurring.resume') : t('recurring.pause')}
-                onPress={() => logRejection(form.togglePaused())}
-                chevron={false}
-              />
-            </ListSection>
+            {/* B168: no Pause on a rule it would not change (ended, or waiting for a category or an account). */}
+            {form.canPause ? (
+              <ListSection>
+                <Row
+                  icon="repeat"
+                  title={form.loaded.status === 'paused' ? t('recurring.resume') : t('recurring.pause')}
+                  onPress={() => logRejection(form.togglePaused())}
+                  chevron={false}
+                />
+              </ListSection>
+            ) : null}
             {/* F25: Delete last, after a gap, as a danger text button (Move, Money in, Refund alike). */}
             <View style={[gs.mt24, gs.mb20]}>
               <PrimaryButton

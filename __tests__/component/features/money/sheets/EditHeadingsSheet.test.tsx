@@ -14,6 +14,7 @@ import {EditHeadingsSheet} from '../../../../../src/features/money/sheets/EditHe
 import {renderInApp} from '../../../../harness/render';
 import {setMockTranslations} from '../../../../harness/mocks/reactI18next';
 import {setEntitlement} from '../../../../harness/mocks/entitlement';
+import en from '../../../../../src/i18n/locales/en.json';
 
 jest.mock('react-i18next', () => require('../../../../harness/mocks/reactI18next'));
 jest.mock('../../../../../src/pro/entitlementStore', () =>
@@ -111,4 +112,37 @@ it('gives the rename Done button a 48 by 48 target', async () => {
   await fireEvent.press(screen.getByText('Friends'));
   const done = screen.getByRole('button', {name: 'common.done'});
   expect(StyleSheet.flatten(done.props['style'])).toMatchObject({minHeight: 48, minWidth: 48});
+});
+
+// Audit 2026-12-24, B163: Money and Debts put two headings of one word together, so the open sheet
+// must too: it relabelled only the edited row and showed the word twice until it was opened again.
+it("B163: renaming a heading to another heading's word shows one row with both counts", async () => {
+  setEntitlement({state: 'subscribed'});
+  const onRename = jest.fn().mockResolvedValue(true);
+  await renderInApp(
+    <EditHeadingsSheet sheetId="edit-headings-sheet" payload={{headings, onRename, onNew: jest.fn()}} />,
+  );
+  await fireEvent.press(screen.getByTestId('rename-cards'));
+  await fireEvent.changeText(screen.getByDisplayValue('Cards'), ' family ');
+  await fireEvent.press(screen.getByLabelText('common.done'));
+  await act(() => Promise.resolve());
+  expect(onRename).toHaveBeenCalledWith({accountIds: ['a1', 'a2'], debtorIds: []}, 'family');
+  expect(screen.queryByText('Cards')).toBeNull();
+  expect(screen.queryByText('family')).toBeNull();
+  expect(screen.getAllByText('Family')).toHaveLength(1);
+  expect(screen.getByText('3 accounts · 1 people')).toBeTruthy();
+  // The one row left renames every row now under it.
+  await fireEvent.press(screen.getByText('Family'));
+  await fireEvent.changeText(screen.getByDisplayValue('Family'), 'Home');
+  await fireEvent.press(screen.getByLabelText('common.done'));
+  await act(() => Promise.resolve());
+  expect(onRename).toHaveBeenLastCalledWith({accountIds: ['a3', 'a1', 'a2'], debtorIds: ['p4']}, 'Home');
+});
+
+// B164: the sheet renames; it cannot reorder (people carry no stored order), so the sentence must not say so.
+it('B164: the sentences name only what can be done: no reordering', () => {
+  expect(en.debtsTab.headingsSentence).not.toMatch(/reorder/i);
+  expect(en.debtsTab.headingsSentenceFree).not.toMatch(/reorder/i);
+  expect(en.debtsTab.headingsSentence).toMatch(/changes no balance and no total/);
+  expect(en.debtsTab.headingsSentenceFree).toMatch(/changes no balance and no total/);
 });

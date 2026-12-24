@@ -51,6 +51,14 @@ it('open, offers the four choices as 48 dp chips and says what a repeat is (F21)
   expect(screen.getByText(/^transaction\.repeatNext/)).toBeTruthy();
 });
 
+// B103: a back-dated repeat whose end day has passed has no day to come: no "Next on ." with a blank day.
+it('says nothing about a next day when there is none', async () => {
+  const repeat = state({open: true, choice: 'weekly', cadence: 'weekly', next: null, endDate: '2026-12-06'});
+  await renderWithTheme(<RepeatPicker repeat={repeat} />);
+  expect(screen.queryByText(/^transaction\.repeatNext/)).toBeNull();
+  expect(screen.getByTestId('repeat-ends')).toBeTruthy();
+});
+
 it('F18: Ends is a row, "Never ›" until a day is set; tapping it picks the end', async () => {
   const repeat = state({open: true, choice: 'monthly', cadence: 'monthly', next: '2026-12-22', repeats: true});
   await renderWithTheme(<RepeatPicker repeat={repeat} />);

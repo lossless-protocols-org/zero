@@ -135,9 +135,18 @@ const allowed = (entitlement: Entitlement = getEntitlement()): boolean =>
 export const onLeave = (): Promise<BackupRunResult> =>
   allowed() && autoBackupDirtyPreference.get() ? start() : Promise.resolve('skipped');
 
+/**
+ * Whether the last backup is a day old. One "made in the future" (the clock was set back since) says
+ * nothing about its age, so it counts as old: waiting for the clock to pass it could take any time (B133).
+ */
+const lastBackupIsOld = (nowMs: number): boolean => {
+  const lastAt = autoBackupLastAtPreference.get();
+  return lastAt > nowMs || nowMs - lastAt >= DAY_MS;
+};
+
 /** On opening: back up if something changed and the last backup is a day old. @internal Exported for tests. */
 export const onOpen = (entitlement: Entitlement, nowMs: number = Date.now()): Promise<BackupRunResult> =>
-  allowed(entitlement) && autoBackupDirtyPreference.get() && nowMs - autoBackupLastAtPreference.get() >= DAY_MS
+  allowed(entitlement) && autoBackupDirtyPreference.get() && lastBackupIsOld(nowMs)
     ? start()
     : Promise.resolve('skipped');
 

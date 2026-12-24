@@ -214,7 +214,7 @@ export const useQuickAdd = (
     leave();
   }, [isValid, saving, category, userId, amount, kind, text, prefill, dispatch, name, t, formatAmount, leave]);
 
-  /** The full form, carrying what was typed (expense) or opened fresh (money in). */
+  /** The full form, carrying what was typed (expense) or opened fresh (money in: the sheet asks first, B153). */
   const moreDetails = useCallback(() => {
     if (kind === 'income') {
       leave(() => openFull('income'));

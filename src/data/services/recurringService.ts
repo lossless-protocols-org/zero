@@ -9,7 +9,6 @@ import {Category} from '../database/models/Category';
 import {assertUserId} from './assertUserId';
 import {appendErrorLog} from '../../platform/errorLog';
 import {assertExpenseEditKeepsRefunds} from './refundService';
-import {dayDateClauses} from './expenseDateRange';
 import {toCategoryKind} from './categoryKind';
 import {canTakeExpense, isOwedType, toAccountType} from '../../domain/accounts';
 import {isSpendable} from '../../domain/commitments';
@@ -37,8 +36,10 @@ import type {IsoDay} from '../../domain/types';
 /**
  * Recurring rules (3.0, plan P9): rent, a salary, an SIP. A rule makes
  * ordinary rows (expenses, money in, transfers) on the days it falls due;
- * each row carries the rule's id (`recurring_id`) and its own day, which is
- * how a run knows an occurrence was already made. Tier-blind like every
+ * each row carries the rule's id (`recurring_id`). What was already made is
+ * the rule's own count (`nextIndex`), never read back from the rows: a row may
+ * be moved to another day by the user and is then not that day's occurrence
+ * (audit 2026-12-24, B113). Tier-blind like every
  * service: whether rules run is the entitlement's (the materialiser producer,
  * src/pro/producers.ts), never asked here.
  *
@@ -50,8 +51,8 @@ import type {IsoDay} from '../../domain/types';
  *   its oldest due occurrence is offered to confirm (or skip), then the next.
  * - A rule whose category or account was archived or removed waits, paused,
  *   until the user picks again: never repaired silently.
- * - Making a row and moving the rule on are one batch; a row already there
- *   for that rule and day is not made twice.
+ * - Making a row and moving the rule on are one batch, so an occurrence the
+ *   rule has moved past is never made twice, and one it waits on was not made.
  */
 
 /** The rule a write broke. The UI maps it to copy; the forms check first. */
@@ -508,37 +509,6 @@ export const getRuleById = async (ruleId: string): Promise<RuleData | null> => {
   return rule ? toRuleData(rule, await refsOf(rule.userId)) : null;
 };
 
-/** Whether the rule already made a row for `day` (a re-run, or a crash before the rule moved on). */
-const alreadyMade = async (rule: RecurringRule, day: string): Promise<boolean> => {
-  switch (toRuleTarget(rule.target)) {
-    case 'expense':
-      return (
-        (await database
-          .get<Expense>('expenses')
-          .query(Q.where('recurring_id', rule.id), ...dayDateClauses(day))
-          .fetchCount()) > 0
-      );
-    case 'income':
-      return (
-        (await database
-          .get<Income>('incomes')
-          .query(Q.where('recurring_id', rule.id), Q.where('date', day))
-          .fetchCount()) > 0
-      );
-    case 'transfer':
-      return (
-        (await database
-          .get<Transfer>('transfers')
-          .query(Q.where('recurring_id', rule.id), Q.where('date', day))
-          .fetchCount()) > 0
-      );
-  }
-};
-
-/** The row an occurrence makes, prepared for the caller's batch; null when it is already there. */
-const prepareOccurrence = async (rule: RecurringRule, day: IsoDay, amount: number): Promise<Model | null> =>
-  (await alreadyMade(rule, day)) ? null : prepareRow(rule, day, amount);
-
 /**
  * A row of the rule, linked to it, on `day`. An expense carries a time of
  * day: `expenseTime` when given, else the morning of its day.
@@ -642,7 +612,7 @@ export const materialiseDue = async (userId: string, today: IsoDay): Promise<Mat
       // One rule that throws must not stop the others (launch item A-10): it is left where it
       // is, to be tried on the next run, and nothing of it is written.
       try {
-        const rows = await prepareDue(rule, refs, today, result);
+        const rows = prepareDue(rule, refs, today, result);
         prepared.push(...rows.models);
         result.written += rows.written;
       } catch (error) {
@@ -672,12 +642,12 @@ export const materialiseDue = async (userId: string, today: IsoDay): Promise<Mat
  * One due rule's part of a run: the rows to write (its entry, and the rule moved on), or the
  * note it adds to `result` when it is behind or asks for its amount. Nothing is written here.
  */
-const prepareDue = async (
+const prepareDue = (
   rule: RecurringRule,
   refs: Refs,
   today: IsoDay,
   result: MaterialiseResult,
-): Promise<{models: Model[]; written: number}> => {
+): {models: Model[]; written: number} => {
   const nothing = {models: [], written: 0};
   if (statusOf(rule, refs) !== 'active') {
     return nothing;
@@ -705,9 +675,8 @@ const prepareDue = async (
     });
     return nothing;
   }
-  const row = await prepareOccurrence(rule, occurrence(recurrence, index), rule.amount);
-  const advance = prepareAdvance(rule, index);
-  return row ? {models: [row, advance], written: 1} : {models: [advance], written: 0};
+  const row = prepareRow(rule, occurrence(recurrence, index), rule.amount);
+  return {models: [row, prepareAdvance(rule, index)], written: 1};
 };
 
 /**
@@ -728,16 +697,10 @@ export const catchUp = async (ruleId: string, today: IsoDay): Promise<number> =>
     if (last === undefined) {
       return;
     }
-    const prepared: Model[] = [];
-    for (const index of due) {
-      const row = await prepareOccurrence(rule, occurrence(recurrence, index), rule.amount);
-      if (row) {
-        prepared.push(row);
-        written++;
-      }
-    }
-    prepared.push(prepareAdvance(rule, last));
-    await database.batch(prepared);
+    const amount = rule.amount;
+    const rows = due.map(index => prepareRow(rule, occurrence(recurrence, index), amount));
+    await database.batch([...rows, prepareAdvance(rule, last)]);
+    written = rows.length;
   });
   return written;
 };
@@ -774,8 +737,7 @@ export const confirmOccurrence = async (ruleId: string, index: number, amount: n
       throw new RecurringRuleError('notWaiting');
     }
     const recurrence = recurrenceOf(fieldsOf(rule));
-    const row = await prepareOccurrence(rule, occurrence(recurrence, index), amount);
-    await database.batch([...(row ? [row] : []), prepareAdvance(rule, index)]);
+    await database.batch([prepareRow(rule, occurrence(recurrence, index), amount), prepareAdvance(rule, index)]);
   });
 };
 
@@ -897,6 +859,8 @@ export interface Upcoming {
   title: string;
   /** The category's stored name ('' when it has none): what an untitled rule is called (owner ruling C30). */
   categoryName: string;
+  /** A move: the stored name of the account it goes to ('' for an entry): what an untitled move is called by (B115). */
+  toAccountName: string;
   /** Null: varies. */
   amount: number | null;
   remindDaysBefore: number | null;
@@ -951,9 +915,16 @@ const paysDownDebt = (rule: RecurringRule, refs: Refs): boolean => {
 /**
  * The occurrences of the user's active rules from `fromDay` to `days` days
  * after it, soonest first. Paused rules, and rules waiting for a category or
- * an account, have none.
+ * an account, have none. `oneBeyond`: each rule with a reminder gives its
+ * first occurrence after those days too, however far (a yearly bill is
+ * months past any window, and its reminder must be planned all the same).
  */
-export const getUpcoming = async (userId: string, fromDay: IsoDay, days: number): Promise<Upcoming[]> => {
+export const getUpcoming = async (
+  userId: string,
+  fromDay: IsoDay,
+  days: number,
+  oneBeyond = false,
+): Promise<Upcoming[]> => {
   const until = shiftIsoDay(fromDay, days);
   const [rules, refs] = await Promise.all([
     database
@@ -973,7 +944,11 @@ export const getUpcoming = async (userId: string, fromDay: IsoDay, days: number)
     const paysCard = paysIntoCard(rule, refs);
     for (let index = firstIndexOnOrAfter(recurrence, rule.nextIndex, fromDay); ; index++) {
       const day = nextRunOf(recurrence, index);
-      if (day === null || compareDays(day, until) > 0) {
+      if (day === null) {
+        break;
+      }
+      const beyond = compareDays(day, until) > 0;
+      if (beyond && !(oneBeyond && rule.remindDaysBefore !== null)) {
         break;
       }
       upcoming.push({
@@ -983,12 +958,16 @@ export const getUpcoming = async (userId: string, fromDay: IsoDay, days: number)
         target: toRuleTarget(rule.target),
         title: rule.title,
         categoryName: refs.categories.get(rule.categoryId)?.name ?? '',
+        toAccountName: (rule.toAccountId === null ? undefined : refs.accounts.get(rule.toAccountId))?.name ?? '',
         amount: rule.amount,
         remindDaysBefore: rule.remindDaysBefore,
         leaves,
         paysDebt,
         paysCard,
       });
+      if (beyond) {
+        break;
+      }
     }
   }
   return upcoming.sort((a, b) => (a.day < b.day ? -1 : a.day > b.day ? 1 : a.title.localeCompare(b.title)));

@@ -198,6 +198,9 @@ describe('P5-N2: nothing to add up yet', () => {
     expect(screen.queryByTestId('empty-state')).toBeNull();
     expect(screen.queryByText('Add an account to see your net worth')).toBeNull();
     expect(screen.getByTestId('net-worth')).toBeTruthy();
+    // B159 (N-04): at exactly zero no direction is said, as Money says it: "Nothing owed, net".
+    expect(figure(en.accounts.nothingOwedNet)).toMatch(/₹0$/);
+    expect(screen.queryByLabelText(new RegExp(`^${en.accounts.youOweNet}, `))).toBeNull();
   });
 
   it('a person but no account still has a net worth (what is owed), so the card stays', async () => {

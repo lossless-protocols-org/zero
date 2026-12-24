@@ -63,9 +63,12 @@ export const RepeatPicker: React.FC<{repeat: RepeatState}> = ({repeat}) => {
       {repeat.cadence === null ? null : (
         <>
           {/* F18: what a repeat is, a line of its own; the end day is a row that opens its picker. */}
-          <PrimaryText token="meta" color={colors.secondaryText}>
-            {t('transaction.repeatNext', {date: formatDisplayDate(repeat.next ?? '', 'dayMonth')})}
-          </PrimaryText>
+          {/* Nothing to come (a back-dated repeat whose end day has passed): no "Next on" with a blank day. */}
+          {repeat.next === null ? null : (
+            <PrimaryText token="meta" color={colors.secondaryText}>
+              {t('transaction.repeatNext', {date: formatDisplayDate(repeat.next, 'dayMonth')})}
+            </PrimaryText>
+          )}
           <EntryLine
             label={t('transaction.endsLabel')}
             value={repeat.endDate === null ? t('transaction.endsNever') : formatDisplayDate(repeat.endDate, 'date')}

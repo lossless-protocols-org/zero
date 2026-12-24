@@ -769,9 +769,9 @@ const EDIT_SITES: Record<string, number> = {
   'services/headingService.ts': 2,
   'services/debtService.ts': 3,
   'services/transferService.ts': 1,
-  // updateCheckpoint; Phase 1 A1: reviseCheckpoint (balance and date, then gap and kind, in one write;
-  // checkpointService.test.ts "revising a check").
-  'services/checkpointService.ts': 3,
+  // updateCheckpoint; Phase 1 A1: reviseCheckpoint (balance, date, gap and kind in one update since
+  // B106; checkpointService.test.ts "revising a check", checkpointService.revisePreview.test.ts).
+  'services/checkpointService.ts': 2,
   'services/budgetService.ts': 1,
   // Pro data kept (law L9): folding extra income categories in, only on the user's own request.
   // Tested by __tests__/unit/data/services/incomeCategoryFold.test.ts (note and category only).

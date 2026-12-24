@@ -4,6 +4,7 @@
  *
  * Tickets: audit 2026-11-08 §3.4.
  */
+import {Alert} from 'react-native';
 import {database} from '../../../../src/data/database/database';
 import * as services from '../../../harness/services';
 import {applyPendingEntries, parsePendingEntries} from '../../../../src/features/widgets/pendingEntries';
@@ -226,4 +227,67 @@ describe("an Add again entry's account", () => {
     expect(parsePendingEntries(JSON.stringify([entry, {...entry, id: 'y', accountId: 'acc_bank'}]))).toHaveLength(2);
     expect(parsePendingEntries(JSON.stringify([{...entry, accountId: 42}]))).toEqual([]);
   });
+});
+
+/**
+ * Audit 2026-12-24 B101 (P0): Siri said "₹12.35 added to Food" for 12.345 and the app then
+ * dropped the entry without a word. What was confirmed is what is saved: an amount with more
+ * decimals than the currency has is rounded to them (half away from zero, as the confirmation
+ * was written); one that can never be saved is said out loud, never only logged.
+ */
+describe('an amount the currency cannot hold as queued (B101)', () => {
+  const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => undefined);
+  beforeEach(() => alert.mockClear());
+
+  it('too many decimals: saved rounded to the currency’s decimals, as the confirmation read', async () => {
+    const {food} = await seed();
+    mockQueue = JSON.stringify([
+      {id: 'd1', kind: 'expense', amount: 12.345, categoryId: food, title: 'Chai', date: '2026-11-06T09:15:00'},
+      {id: 'd2', kind: 'income', amount: 1.005, categoryId: 'x', title: '', date: '2026-11-06T09:15:00'},
+    ]);
+    await applyPendingEntries();
+    expect((await rows('expenses')).map(e => [e.id, Number(e.amount)])).toEqual([['d1', 12.35]]);
+    expect((await rows('incomes')).map(i => [i.id, Number(i.amount)])).toEqual([['d2', 1.01]]);
+    expect(mockRemove.mock.calls).toEqual([[['d1']], [['d2']]]);
+    expect(alert).not.toHaveBeenCalled();
+  });
+
+  it('a currency without decimals: 12.5 is saved as 13', async () => {
+    await services.deleteAllData();
+    const userId = await services.createUser('Yui', '');
+    await services.createCurrency('JPY', '¥', 'Japanese Yen', userId);
+    const food = await services.createCategory('Food', userId, 'pizza', '#111111', 'expense');
+    mockQueue = JSON.stringify([
+      {id: 'y1', kind: 'expense', amount: 12.5, categoryId: food, title: 'Tea', date: '2026-11-06T09:15:00'},
+      // Over the yen's largest amount (10^9): can never be saved.
+      {id: 'y2', kind: 'expense', amount: 2_000_000_000, categoryId: food, title: 'Car', date: '2026-11-06T09:16:00'},
+    ]);
+    await applyPendingEntries();
+    expect((await rows('expenses')).map(e => [e.id, Number(e.amount)])).toEqual([['y1', 13]]);
+    // y2 leaves the queue (or the widget counts it for ever) and the user is told, once.
+    expect(mockRemove.mock.calls).toEqual([[['y1']], [['y2']]]);
+    expect(alert.mock.calls).toEqual([['Something you added outside zero couldn’t be saved. Please add it again.']]);
+  });
+
+  it('nothing is said when everything was saved, or was only kept for later', async () => {
+    const {food} = await seed();
+    mockQueue = JSON.stringify([
+      {id: 'k1', kind: 'expense', amount: 10, categoryId: food, title: 'Tea', date: '2026-11-06T09:00:00'},
+    ]);
+    await applyPendingEntries();
+    expect(alert).not.toHaveBeenCalled();
+  });
+});
+
+/**
+ * Audit 2026-12-24 B150: a Siri "Note" longer than the Money in form allows (50) was stored
+ * uncut, so the entry could not be saved again in zero until a note never typed there was cut.
+ */
+it('cuts a money-in note to what the form allows (B150)', async () => {
+  await seed();
+  mockQueue = JSON.stringify([
+    {id: 'n1', kind: 'income', amount: 10, categoryId: 'x', title: `  ${'n'.repeat(60)} `, date: '2026-11-06T09:00:00'},
+  ]);
+  await applyPendingEntries();
+  expect((await rows('incomes')).map(i => i.note)).toEqual(['n'.repeat(50)]);
 });

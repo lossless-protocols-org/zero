@@ -38,7 +38,7 @@ export interface StillToPay {
   total: number;
   /** Every occurrence that leaves, soonest first (fixed and varying). */
   items: Due[];
-  /** The titles of the ones whose amount varies, each once, in date order. */
+  /** The title of each rule whose amount varies, once per rule (two rules may share a name), in date order. */
   varies: string[];
 }
 
@@ -50,7 +50,15 @@ export interface StillToPay {
 export const stillToPay = (upcoming: readonly Due[]): StillToPay => {
   const items = upcoming.filter(due => due.leaves);
   const units = items.reduce((sum, due) => sum + (due.amount === null ? 0 : toMoneyUnits(due.amount)), 0);
-  const varies = [...new Set(items.filter(due => due.amount === null).map(due => due.title))];
+  // B172: by rule, not by name: two rules both called "Sub" are two that vary.
+  const counted = new Set<string>();
+  const varies: string[] = [];
+  for (const due of items) {
+    if (due.amount === null && !counted.has(due.ruleId)) {
+      counted.add(due.ruleId);
+      varies.push(due.title);
+    }
+  }
   return {total: fromMoneyUnits(units), items, varies};
 };
 

@@ -4,6 +4,7 @@ import {afterInteractions} from '../../platform/afterInteractions';
 import {useTranslation} from 'react-i18next';
 import {useDialog} from '../context/DialogContext';
 import {
+  crashedSincePrompt,
   formatErrorReport,
   getErrorLog,
   getLastCrashPromptedAt,
@@ -51,7 +52,7 @@ export const CrashReportPrompt = () => {
     setLastCrashPromptedAt(fatal.timestamp);
     // A crash since the last prompt decides the wording, even if a background
     // error happened after it.
-    const crashed = entries.some(e => e.fatal && (!lastPromptedAt || e.timestamp > lastPromptedAt));
+    const crashed = crashedSincePrompt(entries, lastPromptedAt);
     // A non-fatal error that repeats every session is asked about once, not every launch.
     if (!crashed && getLastPromptedMessage() === fatal.message) {
       return;

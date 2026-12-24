@@ -49,8 +49,10 @@ export const CategoryDonut: React.FC<CategoryDonutProps> = ({
   // Selection lives here so the ring and the legend stay in step.
   const [activeSlice, setActiveSlice] = useState<string | null>(null);
   // Categories hidden from the chart (review: "the ability to turn off certain
-  // categories"). Screen-local and per visit: a hidden slice is a reading aid,
-  // not a preference, so it is not persisted.
+  // categories"). Screen-local: a hidden slice is a reading aid, not a
+  // preference, so it is not persisted. It lasts as long as this component is
+  // mounted: over month and tab changes (the tab stays mounted), until Trends
+  // takes Month's place or zero restarts (REP-113).
   const [excludedKeys, setExcludedKeys] = useState<ReadonlySet<string>>(() => new Set());
   const toggleExcluded = useCallback((key: string) => {
     setExcludedKeys(current => {

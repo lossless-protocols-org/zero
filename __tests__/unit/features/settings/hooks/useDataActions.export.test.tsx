@@ -36,6 +36,15 @@ it('a file shared from the share sheet is only said to be done', async () => {
   expect(dialogsSaid()).toEqual(['success: settings.exportSharedIos']);
 });
 
+it('a saved file over the restore limit is said to be saved, then warned about (B131)', async () => {
+  const {result} = await renderHookInApp(() => useDataActions());
+  await act(async () => result.current.onExportResult(true, 'This backup is 26.1 MB.', 'zero_v6_20261205101500.json'));
+  expect(dialogsSaid()).toEqual([
+    'success: Saved to Downloads as zero_v6_20261205101500.json.',
+    'warning: This backup is 26.1 MB.',
+  ]);
+});
+
 it('a failure says its own message, or the general one', async () => {
   const {result} = await renderHookInApp(() => useDataActions());
   await act(async () => result.current.onExportResult(false, 'No user profile was found.'));

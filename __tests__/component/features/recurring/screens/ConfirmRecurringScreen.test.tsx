@@ -9,6 +9,7 @@ import {goBack} from '../../../../../src/platform/navigationUtils';
 import {seedAccounts} from '../../../../harness/accountsSeed';
 import {seedRule} from '../../../../harness/recurringSeed';
 import {renderInApp} from '../../../../harness/render';
+import {handlerOf} from '../../../../harness/handlers';
 import * as services from '../../../../harness/services';
 import {store} from '../../../../../src/store/store';
 import {fetchCategories} from '../../../../../src/store/slices/categoryDataSlice';
@@ -75,4 +76,45 @@ it('names an untitled money-in rule by its category', async () => {
   await renderInApp(<ConfirmRecurringScreen />);
   await settle();
   expect(screen.getByText('Salary')).toBeTruthy();
+});
+
+// Audit 2026-12-24 (B116): the second of two taps in one frame is not sent, so it cannot be
+// refused as stale and reported as a failed save.
+it('two taps before the screen redraws make one entry and report no failure', async () => {
+  jest.spyOn(producers, 'rerunProducers').mockResolvedValue(undefined);
+  jest.mocked(goBack).mockClear();
+  const seed = await seedAccounts();
+  const id = await seedRule(seed, {title: 'Power', amount: null});
+  mockParams = {ruleId: id, index: 0};
+  await renderInApp(<ConfirmRecurringScreen />);
+  await settle();
+  await fireEvent.changeText(screen.getByLabelText('recurring.amountLabel'), '900');
+  const press = handlerOf(screen.getByText('transaction.addAmount'), 'onPress');
+  await act(async () => {
+    press();
+    press();
+  });
+  await settle();
+  expect(await database.get('expenses').query().fetchCount()).toBe(1);
+  expect(screen.queryByText('recurring.saveFailed')).toBeNull();
+  expect(goBack).toHaveBeenCalledTimes(1);
+});
+
+/** Audit 2026-12-24 (B115): a move with no name has no category either; it is called by where it goes. */
+it('names an untitled move by where it goes', async () => {
+  const seed = await seedAccounts();
+  mockParams = {
+    ruleId: await seedRule(seed, {
+      target: 'transfer',
+      title: '',
+      categoryId: '',
+      accountId: seed.bank,
+      toAccountId: seed.fund,
+      amount: null,
+    }),
+    index: 0,
+  };
+  await renderInApp(<ConfirmRecurringScreen />);
+  await settle();
+  expect(screen.getByText('recurring.moveTo')).toBeTruthy();
 });

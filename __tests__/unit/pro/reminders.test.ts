@@ -31,6 +31,7 @@ const item = (day: string, remindDaysBefore: number | null, index = 0): Upcoming
   target: 'expense',
   title: 'Rent',
   categoryName: 'Housing',
+  toAccountName: '',
   amount: 18000,
   remindDaysBefore,
   leaves: true,
@@ -111,4 +112,37 @@ describe('permission', () => {
     await scheduleReminders([{id: 'a', title: 'Rent', body: 'Due', fireAtMs: 5}]);
     expect(replaceAll).toHaveBeenCalledWith('[{"id":"a","title":"Rent","body":"Due","fireAtMs":5}]');
   });
+});
+
+// Audit 2026-12-24 (B115, case NOTIF-103): the app words an untitled move by where it goes, so it is told.
+it('tells the app what an untitled move needs to be worded: its target, where it goes, whether it pays a bill', () => {
+  const told: unknown[] = [];
+  planReminders(
+    [
+      {
+        ...item('2026-12-01', 0),
+        title: '',
+        target: 'transfer',
+        categoryName: '',
+        toAccountName: 'HDFC Card',
+        paysDebt: true,
+      },
+    ],
+    new Date(2026, 10, 15).getTime(),
+    said => {
+      told.push(said);
+      return {title: 'Pay HDFC Card bill', body: 'Due'};
+    },
+  );
+  expect(told).toEqual([
+    {
+      title: '',
+      categoryName: '',
+      daysBefore: 0,
+      day: '2026-12-01',
+      target: 'transfer',
+      toAccountName: 'HDFC Card',
+      paysDebt: true,
+    },
+  ]);
 });

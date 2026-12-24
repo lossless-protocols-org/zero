@@ -1,3 +1,4 @@
+import {shareBase} from './categoryShare';
 import {fromMoneyUnits, toMoneyUnits} from './money';
 import {periodFor, shiftPeriodKey, type Period} from './period';
 
@@ -265,7 +266,9 @@ export const insightsOf = (month: TrendPoint, history: readonly TrendPoint[]): I
       insights.push({
         kind: 'biggestCategory',
         categoryId: top[0],
-        percent: Math.round((top[1] / month.spent) * 100),
+        // B118: of the positive slices, the rule Reports and the PDFs use (domain/categoryShare). Against
+        // the net total, refunds in another category made this "125% of spending".
+        percent: Math.round((top[1] / shareBase(Object.values(month.byCategory))) * 100),
         spent: top[1],
       });
     }

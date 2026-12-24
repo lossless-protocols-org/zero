@@ -1,4 +1,4 @@
-import React, {useCallback, useEffect, useMemo, useState} from 'react';
+import React, {useCallback, useEffect, useMemo, useRef, useState} from 'react';
 import {useTranslation} from 'react-i18next';
 import {useRoute, type RouteProp} from '@react-navigation/native';
 import {PrimaryView} from '../../../../ui/atoms/PrimaryView';
@@ -26,6 +26,8 @@ import {formatDisplayDate} from '../../../../platform/dateFormat';
 import {goBack} from '../../../../platform/navigationUtils';
 import {appendErrorLog, logRejection} from '../../../../platform/errorLog';
 import {rerunProducers} from '../../../../pro/producers';
+import {moveWords} from '../../../../ui/hooks/useComingUp';
+import {sideOfType} from '../../../../domain/accounts';
 import type {HomeStackParamList} from '../../../../navigation/types';
 import {gs} from '../../../../ui/globalStyles';
 
@@ -48,11 +50,9 @@ const Confirm = ({rule, index}: {rule: RuleData; index: number}) => {
   const incomeCategories = useAppSelector(selectIncomeCategories);
   const category =
     expenseCategories.find(c => c.id === rule.categoryId) ?? incomeCategories.find(c => c.id === rule.categoryId);
-  // C30 (F121): a rule with no name (money in may have none) is called by its category.
-  const title = rule.title || (category ? displayCategoryName(category.name, t) : '');
-
   // CU10: the account the entry is made on (a move: both ends), named before the amount is typed.
   const [names, setNames] = useState<ReadonlyMap<string, string>>(new Map());
+  const [owedIds, setOwedIds] = useState<ReadonlySet<string>>(new Set());
   useEffect(() => {
     if (!userId) {
       return undefined;
@@ -62,6 +62,9 @@ const Confirm = ({rule, index}: {rule: RuleData; index: number}) => {
       .then(accounts => {
         if (live) {
           setNames(new Map(accounts.map(account => [account.id, displayAccountName(account.name, t)])));
+          setOwedIds(
+            new Set(accounts.filter(account => sideOfType(account.type) === 'owed').map(account => account.id)),
+          );
         }
       })
       .catch((error: unknown) => appendErrorLog(error, false));
@@ -72,23 +75,37 @@ const Confirm = ({rule, index}: {rule: RuleData; index: number}) => {
   const from = names.get(rule.accountId) ?? '';
   const to = rule.toAccountId ? (names.get(rule.toAccountId) ?? '') : '';
   const fromLine = !from ? '' : to ? t('recurring.fromTo', {from, to}) : t('recurring.fromAccount', {account: from});
+  // C30 (F121): a rule with no name (money in may have none) is called by its category; a move has
+  // none, so by where it goes (B115), as its row on Coming up is.
+  const title =
+    rule.title ||
+    (rule.target === 'transfer'
+      ? moveWords(to, owedIds.has(rule.toAccountId ?? ''), t)
+      : category
+        ? displayCategoryName(category.name, t)
+        : '');
 
+  // B116: `saving` is render state, so two taps in one frame both read it as false, and the second
+  // was refused as stale and reported as a failure. The ref holds at once; released only on a failure.
+  const savingRef = useRef(false);
   const save = useCallback(async () => {
-    if (!valid || saving) {
+    if (!valid || savingRef.current) {
       return;
     }
+    savingRef.current = true;
     setSaving(true);
     try {
       await confirmOccurrence(rule.id, index, Number(amount));
       await rerunProducers();
     } catch (error) {
       appendErrorLog(error, false);
+      savingRef.current = false;
       setSaving(false);
       await showAlert({type: 'error', message: t('recurring.saveFailed')});
       return;
     }
     goBack();
-  }, [valid, saving, rule.id, index, amount, showAlert, t]);
+  }, [valid, rule.id, index, amount, showAlert, t]);
 
   return (
     <PrimaryView colors={colors}>

@@ -179,6 +179,8 @@ export const useExistingUser = () => {
   const [unlocking, setUnlocking] = useState(false);
   // Read before anything is awaited: a second tap in the same frame must not open (and restore) twice.
   const unlockingNow = useRef(false);
+  // The same for the card: a second tap before the picker returns must not ask for a second picker (B134).
+  const pickingNow = useRef(false);
 
   // The restored user's session, as the app shell starts any session; each
   // screen then loads its own month and lists on focus.
@@ -190,6 +192,10 @@ export const useExistingUser = () => {
   };
 
   const importData = async () => {
+    if (pickingNow.current) {
+      return;
+    }
+    pickingNow.current = true;
     try {
       // A finished restore stays on screen (and Continue on) until another file is consented to (F17);
       // a failed one is cleared now, so its name and "failed" do not sit beside the new attempt.
@@ -220,13 +226,19 @@ export const useExistingUser = () => {
           allowMultiSelection: false,
         });
       } catch (pickError) {
-        if (isErrorWithCode(pickError) && pickError.code === errorCodes.OPERATION_CANCELED) {
+        // Cancelled, or the picker says one is already open: no file was chosen and nothing failed (B134).
+        if (
+          isErrorWithCode(pickError) &&
+          (pickError.code === errorCodes.OPERATION_CANCELED || pickError.code === errorCodes.IN_PROGRESS)
+        ) {
           return;
         }
         throw pickError;
       }
 
       const {0: res} = result;
+      // Another file was chosen: a locked one that waited for its passphrase is put down (B126).
+      setLocked(null);
       setIsOpening(true);
       setUploadMessage({key: 'existingUser.unlocking'});
       const loaded = await loadBackupFile(
@@ -246,7 +258,8 @@ export const useExistingUser = () => {
             maxMb: MAX_IMPORT_BYTES / (1024 * 1024),
             sizeMb:
               loaded.reason === 'tooLarge' && loaded.sizeBytes !== undefined
-                ? Math.round(loaded.sizeBytes / (1024 * 1024))
+                ? // To one decimal, rounded up: a file just over the limit must not read as the limit (B130).
+                  Math.ceil((loaded.sizeBytes * 10) / (1024 * 1024)) / 10
                 : 0,
           },
         });
@@ -262,6 +275,7 @@ export const useExistingUser = () => {
     } catch (error) {
       failed(error);
     } finally {
+      pickingNow.current = false;
       setIsOpening(false);
     }
   };

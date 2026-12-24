@@ -4,6 +4,7 @@ import {useTranslation} from 'react-i18next';
 import {nativeBilling, type Billing} from '../../pro/billing';
 import {isPro} from '../../pro/entitlement';
 import {restoreAndSay, restoreFoundNothing} from '../../pro/entitlementStore';
+import {saysNoStore} from '../../pro/schema';
 import {useDialog} from '../context/DialogContext';
 
 /**
@@ -51,6 +52,9 @@ export const useProActions = (billing: Billing = nativeBilling, closeSheet?: () 
         await showAlert({type: 'info', message: t(onHoldWords)});
       } else if (answered) {
         await showAlert({type: 'info', message: t('pro.nothingToRestore')});
+      } else if (saysNoStore(answer)) {
+        // The GitHub build: there is no store and never will be, which is not a store out of reach (B124).
+        await showAlert({type: 'info', message: t('pro.noStoreInBuild')});
       } else {
         // The store did not say: nothing was changed, and that is not the same as "nothing found".
         await showAlert({type: 'error', message: t('pro.storeUnreachable')});

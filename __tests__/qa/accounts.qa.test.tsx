@@ -448,7 +448,7 @@ describe('ACC-COUNT: Check balance and Update value (Rule 3)', () => {
     await waitFor(() => expect(hook.result.current.account).not.toBeNull());
     await act(async () => hook.result.current.setBalance('1200'));
     expect(hook.result.current.value).toBe(-1200);
-    await waitFor(() => expect(hook.result.current.preview).toEqual({derived: -1500, gap: 300}));
+    await waitFor(() => expect(hook.result.current.preview).toEqual({derived: -1500, gap: 300, madeOnItsDay: true}));
   });
 
   it('ACC-COUNT-4 two counts on one day a moment apart: the later stands, the earlier has no gap', async () => {

@@ -11,6 +11,7 @@ import {Amount} from '../../../ui/atoms/Amount';
 import {useThemeColors} from '../../../ui/hooks/useThemeColors';
 import {useLargeText} from '../../../ui/hooks/useLargeText';
 import {useFormatAmount} from '../../../ui/hooks/useFormatAmount';
+import {useFormatSpend} from '../../../ui/hooks/useFormatSpend';
 import {useMonthStartDay} from '../../../ui/hooks/useMonthStartDay';
 import {useAppSelector} from '../../../store/hooks';
 import {selectCategoryData} from '../../../store/slices/categoryDataSlice';
@@ -83,6 +84,9 @@ export const TrendsBody: React.FC<TrendsBodyProps> = ({renderHeader}) => {
   const colors = useThemeColors();
   const largeText = useLargeText();
   const formatAmount = useFormatAmount();
+  // B183: a month of net refunds says its Spent as Home and Reports do ("₹500 back"), not "-₹500".
+  const formatSpend = useFormatSpend();
+  const spentText = (point: TrendPoint): string => formatSpend(point.spent).text;
   const [length, setLength] = useState<TrendLength>(6);
   const [categoryId, setCategoryId] = useState<string | null>(null);
   const [pickedKey, setPickedKey] = useState<string | null>(null);
@@ -301,7 +305,7 @@ export const TrendsBody: React.FC<TrendsBodyProps> = ({renderHeader}) => {
     <IconButton
       icon="share-2"
       onPress={() => logRejection(sharePdf())}
-      disabled={!trends.ready || trends.empty}
+      disabled={!trends.ready || trends.failed || trends.empty}
       busy={pdf.sharing}
       accessibilityLabel={t('reports.sharePdf')}
     />
@@ -312,13 +316,13 @@ export const TrendsBody: React.FC<TrendsBodyProps> = ({renderHeader}) => {
     <>
       {renderHeader(share)}
       <ScrollView testID="trends-body" showsVerticalScrollIndicator={false} contentContainerStyle={styles.scroll}>
-        {!trends.ready ? (
-          trends.failed ? (
-            <PrimaryText token="meta" color={colors.error} accessibilityLiveRegion="polite">
-              {t('trends.loadFailed')}
-            </PrimaryText>
-          ) : null
-        ) : trends.empty || !selected || !newest ? (
+        {trends.failed ? (
+          // B184: also when an earlier read worked. Figures from before the change that asked for this
+          // read are no longer the record, and showing them said nothing had gone wrong.
+          <PrimaryText token="meta" color={colors.error} accessibilityLiveRegion="polite">
+            {t('trends.loadFailed')}
+          </PrimaryText>
+        ) : !trends.ready ? null : trends.empty || !selected || !newest ? (
           <PrimaryText token="meta" color={colors.secondaryText}>
             {t('trends.empty')}
           </PrimaryText>
@@ -360,8 +364,8 @@ export const TrendsBody: React.FC<TrendsBodyProps> = ({renderHeader}) => {
                     {figure(
                       'spent',
                       t('trends.spent'),
-                      fieldValue(t('trends.spent'), formatAmount(selected.spent)),
-                      formatAmount(selected.spent),
+                      fieldValue(t('trends.spent'), spentText(selected)),
+                      spentText(selected),
                     )}
                     {figure(
                       'kept',
@@ -422,7 +426,7 @@ export const TrendsBody: React.FC<TrendsBodyProps> = ({renderHeader}) => {
                         ? t('trends.columnLabel', {
                             month: soFar(point, formatMonthLabel(point.period)),
                             received: formatAmount(point.received),
-                            spent: formatAmount(point.spent),
+                            spent: spentText(point),
                             kept: formatBalance(formatAmount, point.kept),
                           })
                         : t('trends.barLabel', {
@@ -469,7 +473,13 @@ export const TrendsBody: React.FC<TrendsBodyProps> = ({renderHeader}) => {
               <View style={gs.mb15}>
                 <SectionHeader title={t('trends.stoodOutIn', {month: shortLabel(finished)})} />
                 {tiles.length === 0 ? (
-                  <PrimaryText token="meta">{t('trends.nothingStoodOut', {month: fullLabel(finished)})}</PrimaryText>
+                  <PrimaryText token="meta">
+                    {/* B182: a month with no spending (no entry, or refunds alone) has nothing to set
+                        against the months before it; "close to" them is only said of one that spent. */}
+                    {t(finished.spent > 0 ? 'trends.nothingStoodOut' : 'trends.nothingToCompare', {
+                      month: fullLabel(finished),
+                    })}
+                  </PrimaryText>
                 ) : (
                   <TrendTiles tiles={tiles} />
                 )}

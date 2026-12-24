@@ -309,8 +309,13 @@ public enum BackupFiles {
 
   /// Every backup of this install but the newest `keep` (at least one stays), and anything an
   /// interrupted write of this install left. Other installs' files and untagged ones never.
-  public static func toDelete(_ names: [String], keep: Int, tag: String) -> [String] {
+  /// `written`, the file this run has just written, always stays and counts as one of the `keep`,
+  /// whatever the day in its name: after the clock is set back it sorts behind the files made
+  /// while the clock ran ahead, and was deleted by the run that wrote it (B132).
+  public static func toDelete(_ names: [String], keep: Int, tag: String, written: String? = nil) -> [String] {
     let backups = names.filter { ownDay($0, tag: tag, suffix: ".zbak") != nil }.sorted(by: >)
-    return Array(backups.dropFirst(max(1, keep))) + names.filter { isLeftover($0, tag: tag) }
+    let others = backups.filter { $0 != written }
+    let kept = max(1, keep) - (others.count < backups.count ? 1 : 0)
+    return Array(others.dropFirst(kept)) + names.filter { isLeftover($0, tag: tag) }
   }
 }

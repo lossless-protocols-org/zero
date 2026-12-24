@@ -1,5 +1,5 @@
 import React, {useCallback} from 'react';
-import {View} from 'react-native';
+import {ScrollView, View} from 'react-native';
 import {useTranslation} from 'react-i18next';
 import {SheetManager} from 'react-native-actions-sheet';
 import {goBack} from '../../../../platform/navigationUtils';
@@ -26,7 +26,13 @@ export const WhatsNewScreen = () => {
 
   return (
     <PrimaryView colors={colors}>
-      <View style={[gs.flex1, gs.justifyCenter, gs.gap12]}>
+      {/* Scrolls: at the largest text on a small phone the words are taller than the screen (B121).
+          Centred while they fit; the two buttons stay under them. */}
+      <ScrollView
+        testID="whats-new-body"
+        style={gs.flex1}
+        contentContainerStyle={[gs.flexGrow, gs.justifyCenter, gs.gap12, gs.py12]}
+        showsVerticalScrollIndicator={false}>
         <Icon name="sparkles" size={32} color={colors.positive} />
         <PrimaryText token="screenTitle" weight="semibold" accessibilityRole="header">
           {t('pro.whatsNewTitle')}
@@ -38,7 +44,7 @@ export const WhatsNewScreen = () => {
         <PrimaryText token="meta" color={colors.secondaryText}>
           {t('pro.whatsNewWhere')}
         </PrimaryText>
-      </View>
+      </ScrollView>
       <View style={[gs.gap8, gs.mb20]}>
         <PrimaryButton onPress={seePro} colors={colors} buttonTitle={t('pro.whatsNewSee')} />
         <PrimaryButton onPress={done} colors={colors} buttonTitle={t('pro.whatsNewDone')} variant="ghost" />

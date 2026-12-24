@@ -1,4 +1,5 @@
-import {useCallback, useMemo, useRef, useState} from 'react';
+import {useCallback, useEffect, useMemo, useRef, useState} from 'react';
+import type {TFunction} from 'i18next';
 import {useTranslation} from 'react-i18next';
 import {useAppSelector} from '../../store/hooks';
 import {selectUserId} from '../../store/slices/userIdSlice';
@@ -15,7 +16,7 @@ import type {Due} from '../../domain/commitments';
 import {sideOfType} from '../../domain/accounts';
 import {getAccounts} from '../../data/services/accountService';
 import type {WatchedTable} from '../../data/services/tableChanges';
-import {getISODateTime, shiftIsoDay, todayIsoDay} from '../../domain/dates';
+import {getISODateTime, shiftIsoDay} from '../../domain/dates';
 import type {CategoryRef, IsoDay} from '../../domain/types';
 import {displayAccountName, displayCategoryName} from '../../i18n/displayNames';
 import {formatDisplayDate} from '../../platform/dateFormat';
@@ -24,15 +25,40 @@ import {rerunProducers} from '../../pro/producers';
 import {useDialog} from '../context/DialogContext';
 import {useUndo} from '../context/UndoContext';
 import {useFormatAmount} from './useFormatAmount';
-import {useFreshWhileFocused} from './useFreshWhileFocused';
+import {useFreshWhileFocused, useToday} from './useFreshWhileFocused';
 
 const TABLES: readonly WatchedTable[] = ['recurring_rules', 'accounts'];
 const NO_RULES: readonly RuleData[] = [];
 
+/**
+ * What a move is called (P5-L4, D-J): into a card or a loan, "Pay <card> bill"; between held
+ * accounts, "Move to <account>"; "Move" while its other end is not known. A move saved with no
+ * name has no category to be called by, so this is also its title (audit 2026-12-24, B115).
+ */
+export const moveWords = (toAccount: string, paysBill: boolean, t: TFunction): string =>
+  toAccount === ''
+    ? t('recurring.kindMove')
+    : paysBill
+      ? t('recurring.payBill', {account: toAccount})
+      : t('recurring.moveTo', {account: toAccount});
+
+/**
+ * What a reminder is called, as its row is: the rule's name, else its category (C30, F121), else,
+ * for a move, where it goes (B115). The names are the stored ones, shown translated.
+ */
+export const reminderTitle = (
+  item: {title: string; categoryName: string; target: string; toAccountName: string; paysDebt: boolean},
+  t: TFunction,
+): string =>
+  item.title ||
+  (item.target === 'transfer'
+    ? moveWords(displayAccountName(item.toAccountName, t), item.paysDebt, t)
+    : displayCategoryName(item.categoryName, t));
+
 /** One occurrence still to come, with what a row needs to show it. */
 export interface ComingUpRow<D extends Due = Due> {
   due: D;
-  /** What the row is called: the rule's title, else its category (owner ruling C30), as Home names it. */
+  /** What the row is called: the rule's title, else its category (owner ruling C30) or, for a move, where it goes. */
   title: string;
   /** The rule's category as a row draws it; undefined for a move. */
   category: CategoryRef | undefined;
@@ -101,7 +127,29 @@ export const useComingUp = <D extends Due>(due: readonly D[], enabled: boolean) 
   /** A card or a loan: a move into it pays its bill (P5-L4). */
   const isOwedAccount = useCallback((accountId: string | null): boolean => owedIds.has(accountId ?? ''), [owedIds]);
 
-  const today = todayIsoDay();
+  /** What a rule is called: its name, else its category (C30), else, for a move, where it goes (B115). */
+  const titleOf = useCallback(
+    (rule: Pick<RuleData, 'title' | 'target' | 'categoryId' | 'toAccountId'>): string =>
+      rule.title ||
+      (rule.target === 'transfer'
+        ? moveWords(accountName(rule.toAccountId), isOwedAccount(rule.toAccountId), t)
+        : (categoryOf(rule.categoryId)?.name ?? '')),
+    [accountName, isOwedAccount, categoryOf, t],
+  );
+
+  const today = useToday();
+  // Midnight with zero in front (B141): what the rules owe for the new day is made now, not only
+  // when zero next leaves and returns. Not on opening: a start and a return already run the producers.
+  const dayRef = useRef(today);
+  useEffect(() => {
+    if (dayRef.current === today) {
+      return;
+    }
+    dayRef.current = today;
+    if (enabled) {
+      void rerunProducers(); // never rejects (reconcile), which also runs one pass at a time
+    }
+  }, [today, enabled]);
   const rows = useMemo((): Array<ComingUpRow<D>> => {
     const byId = new Map(rules.map(rule => [rule.id, rule]));
     const tomorrow = shiftIsoDay(today, 1);
@@ -111,7 +159,7 @@ export const useComingUp = <D extends Due>(due: readonly D[], enabled: boolean) 
       return {
         due: item,
         // C30 (F121): categoryOf's name is already the one shown (displayCategoryName).
-        title: item.title || (category?.name ?? ''),
+        title: item.title || (rule ? titleOf(rule) : ''),
         category,
         account: rule ? accountName(rule.accountId) : '',
         toAccount: rule && item.target === 'transfer' ? accountName(rule.toAccountId) : '',
@@ -125,9 +173,9 @@ export const useComingUp = <D extends Due>(due: readonly D[], enabled: boolean) 
         actionable: rule !== undefined && rule.nextIndex === item.index && item.amount !== null,
       };
     });
-  }, [due, rules, categoryOf, accountName, isOwedAccount, today, t]);
+  }, [due, rules, categoryOf, accountName, isOwedAccount, titleOf, today, t]);
 
-  return {rules, rows, categoryOf, accountName, isOwedAccount};
+  return {rules, rows, categoryOf, accountName, isOwedAccount, titleOf};
 };
 
 /**

@@ -109,6 +109,10 @@ export const useDataActions = () => {
           type: 'success',
           message: savedAs ? t('settings.exportSavedAndroid', {fileName: savedAs}) : t('settings.exportSharedIos'),
         });
+        // B131: the file is saved, but it is bigger than this version restores. Said after the success, never instead of it.
+        if (message) {
+          await showAlert({type: 'warning', message});
+        }
       } else {
         await showAlert({
           type: 'error',

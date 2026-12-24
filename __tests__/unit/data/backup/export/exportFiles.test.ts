@@ -161,6 +161,54 @@ describe('exportJson', () => {
     expect(writeFile).not.toHaveBeenCalled();
   });
 
+  // B131 (audit 2026-12-24): a backup above what this version restores was saved with no word on it.
+  describe('a backup bigger than this version of zero restores', () => {
+    const loader =
+      require('../../../../../src/data/backup/import/loadBackupFile') as typeof import('../../../../../src/data/backup/import/loadBackupFile');
+    const warned = (deps: ReturnType<typeof makeDeps>) => ({
+      ...deps,
+      overRestoreLimitMessage: (sizeMb: number, maxMb: number) => `${sizeMb} MB, restores up to ${maxMb} MB`,
+    });
+
+    it('is still saved, and the success carries a plain warning with both sizes', async () => {
+      onAndroid();
+      // The limit made small, not the backup big: 0.0001 MB.
+      jest.replaceProperty(loader, 'MAX_IMPORT_BYTES', 105);
+      const deps = makeDeps(sample);
+      await expect(exportJson(warned(deps))).resolves.toBe('saved');
+      expect(writeFile).toHaveBeenCalledTimes(1);
+      expect(deps.calls).toEqual([true]);
+      expect(deps.details).toEqual([expect.stringMatching(/^0\.1 MB, restores up to 0\.0001\d* MB$/)]);
+    });
+
+    it('counts bytes, not characters: "₹" is three', async () => {
+      onAndroid();
+      const deps = makeDeps(sample);
+      await exportJson(deps);
+      const [, json] = writeFile.mock.calls[0] ?? [];
+      const bytes = Buffer.byteLength(String(json), 'utf8');
+      expect(bytes).toBeGreaterThan(String(json).length);
+      writeFile.mockClear();
+
+      jest.replaceProperty(loader, 'MAX_IMPORT_BYTES', bytes);
+      const atLimit = makeDeps(sample);
+      await exportJson(warned(atLimit));
+      expect(atLimit.details).toEqual([]);
+
+      jest.replaceProperty(loader, 'MAX_IMPORT_BYTES', bytes - 1);
+      const over = makeDeps(sample);
+      await exportJson(warned(over));
+      expect(over.details).toHaveLength(1);
+    });
+
+    it('a backup within the limit says nothing more', async () => {
+      onAndroid();
+      const deps = makeDeps(sample);
+      await expect(exportJson(warned(deps))).resolves.toBe('saved');
+      expect(deps.details).toEqual([]);
+    });
+  });
+
   it('refuses to export without a user row, with its own message', async () => {
     onAndroid();
     const log = jest.spyOn(errorLog, 'appendErrorLog').mockImplementation(() => undefined);

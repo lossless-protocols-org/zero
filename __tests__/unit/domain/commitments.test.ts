@@ -101,3 +101,18 @@ describe('commitmentParts', () => {
     expect(commitmentParts(all).still).toEqual(stillToPay(all));
   });
 });
+
+// Audit 2026-12-24 (B172, case CU-133): varying bills are counted by rule, not by name.
+it('counts two varying rules of one name as two, and one rule due twice as one', () => {
+  const sub = (ruleId: string, index: number): Due => ({
+    ruleId,
+    index,
+    day: `2026-12-1${index}`,
+    title: 'Sub',
+    target: 'expense',
+    amount: null,
+    leaves: true,
+  });
+  expect(stillToPay([sub('a', 0), sub('b', 0)]).varies).toEqual(['Sub', 'Sub']);
+  expect(stillToPay([sub('a', 0), sub('a', 1)]).varies).toEqual(['Sub']);
+});

@@ -65,22 +65,38 @@ it('every tile but the kept change carries the insight it shows, for its sentenc
   }
 });
 
-it('a month that spent more than came in leads with the excess; its share is still set against the usual', () => {
+it('B181 a month that spent more than came in leads with the excess; no tile says a negative share was kept', () => {
   const month = point('2026-08', 800, {received: 500, byCategory: {food: 500, fuel: 300}});
   const tiles = tilesOf(month, history);
+  // TRD-104: the excess is the one tile about money in; "-60% kept, usually 20%" said it a second time, wrongly.
   expect(tiles.map(tile => tile.kind)).toEqual([
     'spentMoreThanReceived',
-    'keptShareChange',
     'biggestCategory',
     'spendingAgainstUsual',
     'lowestSpending',
     'categoryAgainstUsual',
   ]);
   expect(tiles[0]).toMatchObject({value: 300});
-  // -300 of 500 is -60%, against a usual 20%.
-  expect(tiles[1]).toEqual({kind: 'keptShareChange', value: 80, direction: 'down', share: -60, usual: 20});
-  expect(tiles[3]).toMatchObject({value: 20, direction: 'down'});
-  expect(tiles[5]).toMatchObject({direction: 'down', categoryId: 'rent', value: 100});
+  expect(tiles[2]).toMatchObject({value: 20, direction: 'down'});
+  expect(tiles[4]).toMatchObject({direction: 'down', categoryId: 'rent', value: 100});
+});
+
+it('B181 a month that kept nothing (spent all that came in) is still set against the usual', () => {
+  const month = point('2026-08', 500, {received: 500, byCategory: {food: 500}});
+  expect(tilesOf(month, history)).toContainEqual({
+    kind: 'keptShareChange',
+    value: 20,
+    direction: 'down',
+    share: 0,
+    usual: 20,
+  });
+});
+
+it('B181 a usual below zero (earlier months that overspent) is not said as "usually -30%"', () => {
+  const overspent = [point('2026-06', 1300, {received: 1000}), point('2026-07', 1300, {received: 1000})];
+  const kinds = tilesOf(point('2026-08', 500, {received: 1000}), overspent).map(tile => tile.kind);
+  expect(kinds).toContain('keptShare');
+  expect(kinds).not.toContain('keptShareChange');
 });
 
 it('no kept change without money in, with fewer than two earlier months of money in, or when it is the same', () => {

@@ -10,7 +10,7 @@ import {
   getRefundsByExpense,
   updateRefund,
 } from '../../../data/services/refundService';
-import {createAmountSchema} from '../../../i18n/validationSchema';
+import {createAmountSchema, expenseDescriptionSchema} from '../../../i18n/validationSchema';
 import {getISODateTime, todayIsoDay} from '../../../domain/dates';
 import {refundableRemainder, netSpent} from '../../../domain/periodMath';
 import {leaveSaved} from '../../../ui/hooks/useDiscardGuard';
@@ -37,6 +37,8 @@ export const useRefundForm = (expense: ExpenseWithCategory, refundId?: string) =
   const {showAlert} = useDialog();
   const currencyCode = useAppSelector(selectCurrencyCode);
   const [refunds, setRefunds] = useState<RefundData[] | null>(null);
+  /** The refunds could not be read, or the one to edit is gone: nothing can be saved (B105). */
+  const [unreadable, setUnreadable] = useState<'failed' | 'missing' | null>(null);
   const [amount, setAmount] = useState('');
   const [date, setDate] = useState(getISODateTime());
   const [note, setNote] = useState('');
@@ -50,8 +52,13 @@ export const useRefundForm = (expense: ExpenseWithCategory, refundId?: string) =
         if (!live) {
           return;
         }
-        setRefunds(list);
         const editing = refundId ? list.find(r => r.id === refundId) : undefined;
+        if (refundId && !editing) {
+          // Deleted on another screen: opening it as a new refund would save a second one.
+          setUnreadable('missing');
+          return;
+        }
+        setRefunds(list);
         if (editing) {
           setAmount(String(editing.amount));
           setDate(editing.date);
@@ -60,8 +67,10 @@ export const useRefundForm = (expense: ExpenseWithCategory, refundId?: string) =
       })
       .catch((error: unknown) => {
         appendErrorLog(error, false);
+        // Never an empty list: with it an edit read as a new refund, and what is left as the whole
+        // expense (B105). The screen says it could not be read.
         if (live) {
-          setRefunds([]);
+          setUnreadable('failed');
         }
       });
     return () => {
@@ -130,8 +139,9 @@ export const useRefundForm = (expense: ExpenseWithCategory, refundId?: string) =
     ...(hasInteracted ? schemaIssues.map(issue => issue.message) : []),
     ...(exceeds ? [t('refund.exceedsExpense', {amount: formatAmount(remainder)})] : []),
   ];
-  // Positive and within the currency's limits (schema), and no more than is left.
-  const isValid = refunds !== null && schemaIssues.length === 0 && !exceeds;
+  // Positive and within the currency's limits (schema), and no more than is left. An old note is
+  // held to the length its field shows as wrong (B146).
+  const isValid = refunds !== null && schemaIssues.length === 0 && !exceeds && expenseDescriptionSchema.isValid(note);
 
   const messageFor = useCallback(
     (error: unknown): string => {
@@ -216,7 +226,10 @@ export const useRefundForm = (expense: ExpenseWithCategory, refundId?: string) =
     /** The amount as typed, when it can be saved (for the after-line); null otherwise (F2). */
     value: previewable ? value : null,
     loaded: refunds !== null,
+    unreadable,
     editing: Boolean(editing),
+    /** The refund being edited was saved with a note: its field stays while the note is retyped (B145). */
+    hadNote: Boolean(editing?.note),
     remainder,
     amount,
     setAmount,

@@ -1,4 +1,4 @@
-import {useCallback, useEffect, useMemo, useState} from 'react';
+import {useCallback, useEffect, useMemo, useRef, useState} from 'react';
 import {useTranslation} from 'react-i18next';
 import {SheetManager} from 'react-native-actions-sheet';
 import {useAppSelector} from '../../../store/hooks';
@@ -47,6 +47,8 @@ export const useRuleForm = (ruleId?: string, fromEntryId?: string) => {
   const expenseCategories = useAppSelector(selectActiveCategories);
   const incomeCategories = useAppSelector(selectIncomeCategories);
   const [loaded, setLoaded] = useState<RuleData | null>(null);
+  /** The rule to edit is gone (deleted behind the open form): said as any missing record (B175). */
+  const [missing, setMissing] = useState(false);
   const [accounts, setAccounts] = useState<AccountSummary[]>([]);
   /** The accounts (and an edited rule) are read: the form holds its opening values (F143). */
   const [ready, setReady] = useState(false);
@@ -87,6 +89,7 @@ export const useRuleForm = (ruleId?: string, fromEntryId?: string) => {
         }
         setAccounts(found);
         setReady(true);
+        setMissing(Boolean(ruleId) && rule === null);
         if (rule) {
           setLoaded(rule);
           setTargetState(rule.target);
@@ -154,6 +157,12 @@ export const useRuleForm = (ruleId?: string, fromEntryId?: string) => {
       } else {
         setToAccountId(null);
       }
+      // B112: a move may leave savings, an expense may not. Spent takes over only an account the
+      // picker would offer for it; otherwise the default (or the first) that can pay, or none.
+      if (next === 'expense' && !active.some(account => account.id === accountId && canPayFrom(account.type))) {
+        const paying = active.filter(account => canPayFrom(account.type));
+        setAccountId((paying.find(account => account.isDefault) ?? paying[0])?.id ?? '');
+      }
     },
     [active, accountId],
   );
@@ -182,12 +191,17 @@ export const useRuleForm = (ruleId?: string, fromEntryId?: string) => {
   // B21: an amount typed but not allowed says so under its field, as Add spent's does.
   const amountError = varies || amount.trim() === '' ? undefined : amountSchema.issues(amountValue)[0]?.message;
   const endOk = endDate === null || endDate >= startDate;
+  // B169: a rule whose category or account was archived opens with that id still set. It is not a
+  // choice the form offers, so no chip is chosen and Save stays off, with the reason, until one is.
+  const categoryOk = target === 'transfer' || categories.some(category => category.id === categoryId);
+  const isActive = (id: string | null): boolean => active.some(account => account.id === id);
+  const accountsOk = isActive(accountId) && (target !== 'transfer' || isActive(toAccountId));
   const isValid =
     (!ruleId || loaded !== null) &&
     titleOk &&
     amountOk &&
-    (target === 'transfer' ? toAccountId !== null && toAccountId !== accountId : categoryId !== '') &&
-    accountId !== '' &&
+    (target === 'transfer' ? toAccountId !== accountId : categoryOk) &&
+    accountsOk &&
     isCalendarDay(startDate) &&
     endOk &&
     interval >= 1 &&
@@ -207,9 +221,9 @@ export const useRuleForm = (ruleId?: string, fromEntryId?: string) => {
         : !varies && amount.trim() === ''
           ? t('recurring.needAmount')
           : (amountError ??
-            (target !== 'transfer' && categoryId === ''
+            (!categoryOk
               ? t('transaction.pickCategory')
-              : accountId === '' || (target === 'transfer' && toAccountId === null)
+              : !accountsOk
                 ? t('recurring.statusNeedsAccount')
                 : target === 'transfer' && toAccountId === accountId
                   ? t('accounts.sameAccount')
@@ -246,22 +260,34 @@ export const useRuleForm = (ruleId?: string, fromEntryId?: string) => {
     await readRemindersOff();
   };
 
+  /** What the form holds that the stored rule does not: an edit sends only this (L6). */
+  const patchOf = (next: RuleFields, stored: RuleData): Partial<RuleFields> => {
+    const patch: Partial<RuleFields> = {};
+    // Object.keys of a RuleFields: its own keys.
+    for (const key of Object.keys(next) as Array<keyof RuleFields>) {
+      if (next[key] !== stored[key]) {
+        // The same key on both sides of a RuleFields: the value has that key's type.
+        (patch as Record<string, unknown>)[key] = next[key];
+      }
+    }
+    return patch;
+  };
+
+  // B116, B167: `saving` is render state, so two taps in one frame both read it as false (two
+  // rules, two pauses, two leaves). The ref holds at once, for Save, Pause and Delete alike;
+  // released only when the form stays (a failure, or "no" to a question): a saved form leaves.
+  const busyRef = useRef(false);
+
   const save = async (): Promise<void> => {
-    if (!isValid || saving) {
+    if (!isValid || busyRef.current) {
       return;
     }
+    busyRef.current = true;
     setSaving(true);
     try {
       const next = fields();
       if (ruleId && loaded) {
-        const patch: Partial<RuleFields> = {};
-        for (const key of Object.keys(next) as Array<keyof RuleFields>) {
-          if (next[key] !== loaded[key]) {
-            // The same key on both sides of a RuleFields: the value has that key's type.
-            (patch as Record<string, unknown>)[key] = next[key];
-          }
-        }
-        await updateRule(ruleId, patch, todayIsoDay(), {fromEntryId});
+        await updateRule(ruleId, patchOf(next, loaded), todayIsoDay(), {fromEntryId});
       } else {
         // B4 (manual-2026-12 F144): one behaviour with the add form's Repeat (saveRepeating): a
         // back-dated First on starts there, and the days up to today are written with the rule.
@@ -278,6 +304,7 @@ export const useRuleForm = (ruleId?: string, fromEntryId?: string) => {
       if (!(error instanceof RecurringRuleError)) {
         appendErrorLog(error, false);
       }
+      busyRef.current = false;
       setSaving(false);
       await showAlert({type: 'error', message: t('recurring.saveFailed')});
       return;
@@ -286,8 +313,28 @@ export const useRuleForm = (ruleId?: string, fromEntryId?: string) => {
     leaveSaved();
   };
 
+  // B168: Pause and Resume only where they change something: a rule that has ended, or that waits
+  // for a category or an account, neither runs nor resumes by them.
+  const canPause = loaded !== null && (loaded.status === 'active' || loaded.status === 'paused');
+
   const togglePaused = async (): Promise<void> => {
-    if (!loaded) {
+    if (!loaded || !canPause || busyRef.current) {
+      return;
+    }
+    busyRef.current = true;
+    // B117: Pause leaves the form, so what was typed and not saved is asked about first, in the
+    // words Back uses (useDiscardGuard).
+    if (
+      Object.keys(patchOf(fields(), loaded)).length > 0 &&
+      !(await showDialog({
+        type: 'warning',
+        tone: 'danger',
+        message: t('dialog.discardChanges'),
+        okLabel: t('dialog.discard'),
+        cancelLabel: t('dialog.keepEditing'),
+      }))
+    ) {
+      busyRef.current = false;
       return;
     }
     try {
@@ -295,6 +342,7 @@ export const useRuleForm = (ruleId?: string, fromEntryId?: string) => {
       await rerunProducers();
     } catch (error) {
       appendErrorLog(error, false);
+      busyRef.current = false;
       await showAlert({type: 'error', message: t('recurring.saveFailed')});
       return;
     }
@@ -302,8 +350,11 @@ export const useRuleForm = (ruleId?: string, fromEntryId?: string) => {
   };
 
   const remove = async (): Promise<void> => {
+    if (!loaded || busyRef.current) {
+      return;
+    }
+    busyRef.current = true;
     if (
-      !loaded ||
       !(await showDialog({
         type: 'warning',
         tone: 'danger',
@@ -311,6 +362,7 @@ export const useRuleForm = (ruleId?: string, fromEntryId?: string) => {
         okLabel: t('recurring.deleteOk'),
       }))
     ) {
+      busyRef.current = false;
       return;
     }
     try {
@@ -318,6 +370,7 @@ export const useRuleForm = (ruleId?: string, fromEntryId?: string) => {
       await rerunProducers();
     } catch (error) {
       appendErrorLog(error, false);
+      busyRef.current = false;
       await showAlert({type: 'error', message: t('recurring.saveFailed')});
       return;
     }
@@ -327,6 +380,7 @@ export const useRuleForm = (ruleId?: string, fromEntryId?: string) => {
   return {
     isEditing: Boolean(ruleId),
     loaded,
+    missing,
     ready,
     target,
     setTarget,
@@ -359,6 +413,7 @@ export const useRuleForm = (ruleId?: string, fromEntryId?: string) => {
     isValid,
     saving,
     save,
+    canPause,
     togglePaused,
     remove,
   };

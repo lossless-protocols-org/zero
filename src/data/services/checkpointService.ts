@@ -149,8 +149,9 @@ export const getCheckpoint = async (
 /**
  * Check balance opened on a check to edit it (A1): the same check takes the
  * new count and day, in one write, and its gap is worked out again as
- * acceptCheckpoint does, against the rows as they are then. Moved to its new
- * day first, so the gap leaves this check out (a count sets its own day aside).
+ * acceptCheckpoint does, against the rows as they are then. The gap is the
+ * one previewCheckpoint showed: both read the record with this check left
+ * out (B106), so the day it is moved from never counts it.
  */
 export const reviseCheckpoint = async (
   userId: string,
@@ -166,17 +167,10 @@ export const reviseCheckpoint = async (
     }
     const base = {accountId: checkpoint.accountId, note: checkpoint.note, kind: checkpoint.kind};
     await assertCheckpointFields(userId, {...base, balance: input.balance, date: input.date, gap: 0});
-    await checkpoint.update(c => {
-      c.balance = input.balance;
-      c.date = input.date;
+    const preview = await previewIn(userId, checkpoint.accountId, input.balance, input.date, {
+      id: checkpoint.id,
+      createdAt: checkpoint.createdAt.getTime(),
     });
-    const preview = await previewIn(
-      userId,
-      checkpoint.accountId,
-      input.balance,
-      input.date,
-      checkpoint.createdAt.getTime(),
-    );
     const fields = {
       ...base,
       balance: input.balance,
@@ -186,6 +180,8 @@ export const reviseCheckpoint = async (
     };
     await assertCheckpointFields(userId, fields);
     await checkpoint.update(c => {
+      c.balance = fields.balance;
+      c.date = fields.date;
       c.gap = fields.gap;
       c.kind = fields.kind;
     });
@@ -216,6 +212,18 @@ export interface CheckpointPreview {
   gap: number;
   /** Set only when the count becomes the account's starting count. */
   starting?: true;
+  /**
+   * Set only when a check being edited would not stand (B107): another check
+   * of that day was made after it, and the one made last stands (thesis
+   * "Count"), so saving leaves the balance as that check has it.
+   */
+  setAside?: true;
+  /**
+   * Set only when the check is made on its own day (ruling A1,
+   * positions.madeAfterWindow): a row dated on that day and added after it
+   * counts after the check, so it does not close the check's gap (B108).
+   */
+  madeOnItsDay?: true;
 }
 
 /**
@@ -228,30 +236,68 @@ const madeAfterUnits = async (userId: string, accountId: string, date: IsoDay, c
   return window ? ((await afterCheckSumsAt(userId, accountId, [window]))[0] ?? 0) : 0;
 };
 
+/** The check being edited: it is left out of the record it is measured against, and keeps when it was made. */
+interface RevisedCheck {
+  id: string;
+  createdAt: number;
+}
+
+/**
+ * Whether another check of `date` was made after the edited one, so that one
+ * stands (positions.compareCheckpoints: by when made, then by id). The form's
+ * starting count sorts first of its day, so it never does.
+ */
+const isSetAside = async (accountId: string, date: IsoDay, revised: RevisedCheck): Promise<boolean> => {
+  const sameDay = await database
+    .get<Checkpoint>('checkpoints')
+    .query(Q.where('account_id', accountId), Q.where('date', date))
+    .fetch();
+  return sameDay.some(other => {
+    const made = other.createdAt.getTime();
+    return (
+      other.id !== revised.id && (made > revised.createdAt || (made === revised.createdAt && other.id > revised.id))
+    );
+  });
+};
+
+/**
+ * The one working of a check's gap, for the preview and for both saves
+ * (B106): what is shown before Save is what is kept.
+ */
 const previewIn = async (
   userId: string,
   accountId: string,
   balance: number,
   date: IsoDay,
-  revisedCreatedAt: number | null = null,
+  revised: RevisedCheck | null = null,
 ) => {
   // First: it throws when the account is not the user's.
-  const account = await getAccountBalance(userId, accountId, date);
+  const account = await getAccountBalance(userId, accountId, date, revised?.id);
+  // A new check is made now, after every check of its day; one edited keeps when it was made.
+  const flags = {
+    ...(revised && (await isSetAside(accountId, date, revised)) ? {setAside: true as const} : {}),
+    ...(madeAfterWindow({date, createdAt: revised?.createdAt ?? Date.now()}) ? {madeOnItsDay: true as const} : {}),
+  };
   const opensOn = (await getAccountById(accountId))?.openingDate ?? null;
-  if (opensOn !== null && opensOn >= date && !(await getAccountCounts(userId, accountId)).some(c => c.date < date)) {
-    return {type: account.type, derived: account.balance, gap: 0, starting: true as const};
+  if (
+    opensOn !== null &&
+    opensOn >= date &&
+    !(await getAccountCounts(userId, accountId, revised?.id)).some(c => c.date < date)
+  ) {
+    return {type: account.type, derived: account.balance, gap: 0, starting: true as const, ...flags};
   }
   // The day's own change less the gaps of its counts: the balance its entries give at the end of it.
-  const day = await getAccountPeriod(userId, accountId, shiftIsoDay(date, -1), date);
+  const day = await getAccountPeriod(userId, accountId, shiftIsoDay(date, -1), date, revised?.id);
   const fromEntries =
     toMoneyUnits(day.end) -
     toMoneyUnits(day.adjustments) -
     toMoneyUnits(day.revaluations) -
-    (await madeAfterUnits(userId, accountId, date, revisedCreatedAt));
+    (await madeAfterUnits(userId, accountId, date, revised?.createdAt ?? null));
   return {
     type: account.type,
     derived: fromMoneyUnits(fromEntries),
     gap: fromMoneyUnits(toMoneyUnits(balance) - fromEntries),
+    ...flags,
   };
 };
 
@@ -274,9 +320,22 @@ export const previewCheckpoint = async (
           .get<Checkpoint>('checkpoints')
           .query(Q.where('id', checkpointId), Q.where('user_id', userId))
           .fetch();
-  const createdAt = revised?.[0]?.createdAt.getTime() ?? null;
-  const {derived, gap, starting} = await previewIn(userId, accountId, balance, date, createdAt);
-  return starting ? {derived, gap, starting} : {derived, gap};
+  const found = revised?.[0];
+  const worked: CheckpointPreview = await previewIn(
+    userId,
+    accountId,
+    balance,
+    date,
+    found ? {id: found.id, createdAt: found.createdAt.getTime()} : null,
+  );
+  const {derived, gap, starting, setAside, madeOnItsDay} = worked;
+  return {
+    derived,
+    gap,
+    ...(starting ? {starting} : {}),
+    ...(setAside ? {setAside} : {}),
+    ...(madeOnItsDay ? {madeOnItsDay} : {}),
+  };
 };
 
 /**

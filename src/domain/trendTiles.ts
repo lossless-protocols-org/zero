@@ -20,6 +20,7 @@ export type TrendTile =
   /**
    * Points between the month's kept share and `usual`, the average kept share of the months before.
    * When it is emitted the plain `keptShare` tile is not: it leads with the same share (T5).
+   * Neither `share` nor `usual` is below zero (B181).
    */
   | {kind: 'keptShareChange'; value: number; direction: Direction; share: number; usual: number}
   /** Percent of spending that was the biggest category. */
@@ -74,10 +75,13 @@ export const trendTiles = (
   }
 
   const earlier = history.filter(point => point.received > 0);
-  if (month.received > 0 && earlier.length >= MIN_HISTORY) {
+  // B181: a month that spent more than came in kept nothing, and its tile above says by how much;
+  // "-25% kept, usually 20%" said it again as a share that was never kept.
+  if (month.received > 0 && month.kept >= 0 && earlier.length >= MIN_HISTORY) {
     const share = Math.round(keptPercent(month));
     const usual = Math.round(earlier.reduce((total, point) => total + keptPercent(point), 0) / earlier.length);
-    if (share !== usual) {
+    // A usual below zero (earlier months that overspent) is no share kept either: the plain tile stays.
+    if (share !== usual && usual >= 0) {
       // T5 (design audit 2026-12): the change leads with the share itself ("74% kept, usually
       // 16%"), so it takes the plain kept tile's place: one figure, told once.
       const plain = tiles.findIndex(tile => tile.kind === 'keptShare');

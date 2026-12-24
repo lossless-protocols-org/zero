@@ -14,6 +14,7 @@ import {seedAccounts} from '../../../../harness/accountsSeed';
 import * as accountService from '../../../../../src/data/services/accountService';
 import {createAccount} from '../../../../../src/data/services/accountService';
 import {dialogsSaid, resetDialogs} from '../../../../harness/mocks/dialogs';
+import {resetEntitlement, setEntitlement} from '../../../../harness/mocks/entitlement';
 import * as services from '../../../../harness/services';
 import {renderHookInApp} from '../../../../harness/render';
 
@@ -22,9 +23,15 @@ jest.mock('../../../../../src/platform/navigationUtils', () => ({goBack: jest.fn
 jest.mock('../../../../../src/ui/context/DialogContext', () =>
   require('../../../../harness/mocks/dialogs').dialogContextMock(),
 );
-afterEach(() => {
+jest.mock('../../../../../src/pro/entitlementStore', () =>
+  require('../../../../harness/mocks/entitlement').entitlementStoreMock(),
+);
+// The account-name rule is a Pro rule (Free shows no accounts; useDebtorForm.free.test.tsx).
+beforeEach(() => act(async () => setEntitlement({state: 'subscribed'})));
+afterEach(async () => {
   jest.restoreAllMocks();
   resetDialogs();
+  await act(async () => resetEntitlement());
 });
 
 const editAsha = async () => {

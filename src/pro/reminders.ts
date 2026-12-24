@@ -25,9 +25,15 @@ export interface Reminder {
 
 /**
  * What a reminder says. Built by the app (it has the language); never an amount, which a lock screen would show.
- * `categoryName` is the stored name, for the app to show translated when `title` is blank.
+ * `categoryName` is the stored name, for the app to show translated when `title` is blank;
+ * an untitled move has none, and is worded by where it goes (`toAccountName`, `paysDebt`; B115).
  */
-export type ReminderText = (item: {title: string; categoryName: string; daysBefore: number; day: string}) => {
+export type ReminderText = (
+  item: Pick<Upcoming, 'title' | 'categoryName' | 'target' | 'toAccountName' | 'paysDebt'> & {
+    daysBefore: number;
+    day: string;
+  },
+) => {
   title: string;
   body: string;
 };
@@ -62,6 +68,9 @@ export const planReminders = (upcoming: readonly Upcoming[], nowMs: number, text
         categoryName: item.categoryName,
         daysBefore: item.remindDaysBefore,
         day: item.day,
+        target: item.target,
+        toAccountName: item.toAccountName,
+        paysDebt: item.paysDebt,
       });
       // An untitled rule is called by its category (owner ruling C30); the stored name is the English label.
       return [

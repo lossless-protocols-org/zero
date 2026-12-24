@@ -38,12 +38,11 @@ const CategoryEntryComponent: React.FC<CategoryEntryProps> = ({editing, kind = '
     setSelectedIcon,
     selectedColor,
     setSelectedColor,
-    selectedCategories,
     selectedCategoryNames,
     toggleCategorySelection,
     filteredCategories,
     isDuplicate,
-    isValid,
+    canSave,
     save,
     kind: formKind,
     nameSchema,
@@ -138,9 +137,9 @@ const CategoryEntryComponent: React.FC<CategoryEntryProps> = ({editing, kind = '
             onPress={() => logRejection(save())}
             colors={colors}
             buttonTitle={editing ? t('common.update') : t('common.add')}
-            // A duplicate typed name blocks saving even when chips are picked:
-            // otherwise the chips would save and the typed name silently would not.
-            disabled={isDuplicate || (!isValid && selectedCategories.length === 0)}
+            // A duplicate or invalid typed name blocks saving even when chips are picked:
+            // otherwise the chips would save and the typed name silently would not (B186).
+            disabled={!canSave}
           />
         }>
         <View>

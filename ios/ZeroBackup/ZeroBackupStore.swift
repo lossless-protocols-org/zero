@@ -258,7 +258,7 @@ public final class ZeroBackupStore: NSObject {
         completion(nil, lost ? "folderLost" : "failed", "the write failed: \(failure)")
         return
       }
-      for old in BackupFiles.toDelete(names(in: folder) ?? [], keep: keep, tag: tag) {
+      for old in BackupFiles.toDelete(names(in: folder) ?? [], keep: keep, tag: tag, written: name) {
         var error: NSError?
         NSFileCoordinator().coordinate(
           writingItemAt: folder.appendingPathComponent(old), options: .forDeleting, error: &error

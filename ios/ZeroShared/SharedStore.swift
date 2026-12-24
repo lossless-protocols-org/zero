@@ -239,7 +239,9 @@ struct KeypadState: Codable, Equatable {
 
   /// `text` after one key. Leading zeros are dropped, a second point and
   /// digits past the currency's decimals are ignored, and a currency without
-  /// decimals has no point at all.
+  /// decimals has no point at all. A digit that would take the amount past
+  /// the currency's largest is ignored too (B152): the category button could
+  /// only refuse such an amount, and a widget has nowhere to say why.
   static func apply(_ key: String, to text: String, maxDecimals: Int) -> String {
     switch key {
     case "back": return String(text.dropLast())
@@ -249,11 +251,18 @@ struct KeypadState: Codable, Equatable {
       return (text.isEmpty ? "0" : text) + "."
     default:
       guard key.count == 1, let digit = key.first, digit.isASCII, digit.isNumber else { return text }
+      let next: String
       if let point = text.firstIndex(of: ".") {
-        return text[text.index(after: point)...].count < maxDecimals ? text + key : text
+        guard text[text.index(after: point)...].count < maxDecimals else { return text }
+        next = text + key
+      } else if text == "0" {
+        next = key
+      } else {
+        guard text.count < maxWholeDigits else { return text }
+        next = text + key
       }
-      if text == "0" { return key }
-      return text.count < maxWholeDigits ? text + key : text
+      let largest = Decimal(AmountLimits.largest(decimals: maxDecimals))
+      return (amount(next) ?? 0) <= largest ? next : text
     }
   }
 

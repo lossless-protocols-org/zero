@@ -64,9 +64,15 @@ object BackupFiles {
    * `keep` (by the day in its name), and anything an earlier write of this
    * install left when it did not finish. Another install's files, untagged
    * files and names that are not zero's are never in the list.
+   *
+   * `written`, the file this run has just written, always stays and counts as one of the `keep`,
+   * whatever the day in its name: after the clock is set back it sorts behind the files made
+   * while the clock ran ahead, and was deleted by the run that wrote it (B132).
    */
-  fun toDelete(names: Collection<String>, keep: Int, tag: String): List<String> {
+  fun toDelete(names: Collection<String>, keep: Int, tag: String, written: String? = null): List<String> {
     val backups = names.filter(own(tag)::matches).sortedDescending()
-    return backups.drop(maxOf(1, keep)) + names.filter(leftover(tag)::matches)
+    val others = backups.filter { it != written }
+    val kept = maxOf(1, keep) - (if (others.size < backups.size) 1 else 0)
+    return others.drop(kept) + names.filter(leftover(tag)::matches)
   }
 }

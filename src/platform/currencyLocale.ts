@@ -87,6 +87,8 @@ export const getEffectiveLocaleForCurrency = (currencyCode?: string): string => 
   return formatLocale;
 };
 
+// B192: ZMW and ZWG are not here. Both have a minor unit of 2 (ISO 4217; ICU agrees), and listed
+// with 0 they refused 12.50 kwacha.
 const CURRENCY_DECIMALS: Record<string, number> = {
   JPY: 0,
   KRW: 0,
@@ -118,8 +120,6 @@ const CURRENCY_DECIMALS: Record<string, number> = {
   TZS: 0,
   UZS: 0,
   YER: 0,
-  ZMW: 0,
-  ZWG: 0,
   AFN: 0,
   ALL: 0,
   AMD: 0,

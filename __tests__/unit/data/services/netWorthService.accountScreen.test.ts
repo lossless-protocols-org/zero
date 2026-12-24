@@ -17,6 +17,7 @@ import {acceptCheckpoint} from '../../../../src/data/services/checkpointService'
 import {createTransfer} from '../../../../src/data/services/transferService';
 import {createDebt} from '../../../../src/data/services/debtService';
 import {
+  getAccountBalance,
   getAccountCounts,
   getAccountEntries,
   getPersonBalances,
@@ -119,4 +120,52 @@ it('deletes an account nothing names; one an entry names, or the default, is ref
   await expect(deleteAccount(seed.fund)).rejects.toEqual(new AccountRuleError('inUse'));
   await expect(deleteAccount(seed.cash)).rejects.toEqual(new AccountRuleError('defaultCannotBeDeleted'));
   expect(await getAccountById(seed.fund)).not.toBeNull();
+});
+
+// Audit 2026-12-24, B156 (ruling A1): a row dated on the check's own day and made after it moves the
+// balance, so "entries since" must say so; a row of that day made before the check is inside it.
+describe('B156: entries since a check made today', () => {
+  const at = (hour: number) => new Date(2026, 10, 10, hour).getTime();
+  afterEach(() => jest.useRealTimers());
+
+  it('a move made after the value update, dated the same day, is an entry since', async () => {
+    jest.useFakeTimers({now: at(8), advanceTimers: true});
+    seed = await seedAccounts(); // again, made on the clock the test sets
+    const move = () =>
+      createTransfer(seed.userId, {
+        fromAccountId: seed.bank,
+        toAccountId: seed.fund,
+        amount: 500,
+        date: day(10),
+        note: '',
+      });
+    await move(); // 08:00, before the update: inside it
+    jest.setSystemTime(at(9));
+    await acceptCheckpoint(seed.userId, {accountId: seed.fund, balance: 9700, date: day(10), note: ''});
+    expect(await hasEntriesBetween(seed.userId, seed.fund, day(10), day(10))).toBe(false);
+    expect(await hasEntriesBetween(seed.userId, seed.fund, day(10), day(12))).toBe(false);
+    jest.setSystemTime(at(10));
+    await move();
+    expect((await getAccountBalance(seed.userId, seed.fund, day(10))).balance).toBe(10200);
+    expect(await hasEntriesBetween(seed.userId, seed.fund, day(10), day(10))).toBe(true);
+    expect(await hasEntriesBetween(seed.userId, seed.fund, day(10), day(12))).toBe(true);
+    // The other end has no check that day: nothing is "since" anything there.
+    expect(await hasEntriesBetween(seed.userId, seed.bank, day(10), day(10))).toBe(false);
+  });
+
+  it('a back-dated update holds every row of its day', async () => {
+    jest.useFakeTimers({now: at(8), advanceTimers: true});
+    seed = await seedAccounts(); // again, made on the clock the test sets
+    await acceptCheckpoint(seed.userId, {accountId: seed.fund, balance: 9700, date: day(5), note: ''});
+    jest.setSystemTime(at(10));
+    await createTransfer(seed.userId, {
+      fromAccountId: seed.bank,
+      toAccountId: seed.fund,
+      amount: 500,
+      date: day(5),
+      note: '',
+    });
+    expect((await getAccountBalance(seed.userId, seed.fund, day(10))).balance).toBe(9700);
+    expect(await hasEntriesBetween(seed.userId, seed.fund, day(5), day(10))).toBe(false);
+  });
 });

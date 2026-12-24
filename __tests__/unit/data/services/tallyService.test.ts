@@ -83,3 +83,9 @@ it('refuses a person, another user, and a name an account already has; nothing i
   expect(await debtsOf(tally)).toHaveLength(2);
   expect((await getNetWorth(seed.userId, TODAY)).accounts).toHaveLength(4);
 });
+
+// Audit 2026-12-24 (B114): a person made in 3.0 under a heading spelt like a tally kind is a person.
+it('refuses a person whose heading is a tally kind (the person icon tells them apart)', async () => {
+  const person = await services.createDebtor('Ravi', seed.userId, 'user', 'Loan', '#222222');
+  await expect(moveIt(person)).rejects.toBeInstanceOf(NotATallyError);
+});

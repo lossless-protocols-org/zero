@@ -165,6 +165,17 @@ describe('with Pro', () => {
     await settle();
     expect(screen.getByRole('button', {name: 'Settle'})).toBeDisabled();
   });
+
+  // Audit 2026-12-24 (B144, case SET-105): too much is said as it is typed, not only once the field
+  // loses focus (on Android a hidden keyboard leaves it focused), as Refund already says it.
+  it('says why Settle is off while more than stands is still being typed', async () => {
+    await show();
+    await fireEvent.changeText(screen.getByLabelText('transaction.amountLabel'), '1000.01');
+    expect(screen.getByText('That is more than stands between you (₹1,000).')).toBeTruthy();
+    expect(screen.getByRole('button', {name: 'Settle'})).toBeDisabled();
+    await fireEvent.changeText(screen.getByLabelText('transaction.amountLabel'), '1000');
+    expect(screen.queryByText(/^That is more than stands/)).toBeNull();
+  });
 });
 
 it('free: no account to choose; the default account takes it', async () => {

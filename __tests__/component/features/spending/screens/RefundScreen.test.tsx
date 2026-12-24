@@ -14,6 +14,7 @@ import {resetEntitlement, setEntitlement} from '../../../../harness/mocks/entitl
 import {setMockTranslations} from '../../../../harness/mocks/reactI18next';
 import {setStoredMonthStartDay} from '../../../../../src/pro/monthStart';
 import {createRefund} from '../../../../../src/data/services/refundService';
+import * as refundService from '../../../../../src/data/services/refundService';
 
 jest.mock('react-i18next', () => require('../../../../harness/mocks/reactI18next'));
 let mockExpenseId = '';
@@ -165,4 +166,97 @@ it('keeps the expense card on the account the expense was paid from, whatever th
   // The refund goes back to the bank: its row says so.
   await waitFor(() => expect(screen.getByText('refund.backTo')).toBeTruthy());
   await waitFor(() => expect(screen.getByLabelText(/^Zepto, Snacks, .+, Amex, ₹223$/)).toBeTruthy());
+});
+
+/**
+ * Audit 2026-12-24 B105: a failed read of the refunds set the list to empty, so an edit opened
+ * as a new refund (prefilled, "Save" on) and saving wrote a second one. A refund that cannot be
+ * read is said, with the way back; nothing can be saved over it.
+ */
+describe('the refunds cannot be read (B105)', () => {
+  afterEach(() => jest.restoreAllMocks());
+
+  it('an edit does not open as a new refund', async () => {
+    mockRefundId = await createRefund(mockExpenseId, {amount: 50, date: '2026-11-13', note: ''});
+    jest.spyOn(refundService, 'getRefundsByExpense').mockRejectedValue(new Error('disk'));
+    await renderInApp(<RefundScreen />);
+    await waitFor(() => expect(screen.getByText('common.recordLoadFailed')).toBeTruthy());
+    expect(screen.queryByText('refund.save')).toBeNull();
+    expect(screen.queryByText('refund.addTitle')).toBeNull();
+  });
+
+  it('a refund deleted elsewhere does not open as a new one either', async () => {
+    mockRefundId = 'gone';
+    await renderInApp(<RefundScreen />);
+    await waitFor(() => expect(screen.getByText('common.recordMissing')).toBeTruthy());
+    expect(screen.queryByText('refund.save')).toBeNull();
+  });
+});
+
+/**
+ * Audit 2026-12-24 B145 (REF-113), B146 (REF-114): an old refund's note field went away with its
+ * last letter, and a note over 50 letters was shown as wrong and saved all the same.
+ */
+describe('an old refund’s note', () => {
+  beforeEach(async () => {
+    mockRefundId = await createRefund(mockExpenseId, {amount: 50, date: '2026-11-13', note: 'Wrong size'});
+  });
+
+  it('the field stays when the note is cleared, so a new one can be typed (B145)', async () => {
+    await renderInApp(<RefundScreen />);
+    const note = await screen.findByDisplayValue('Wrong size');
+    await fireEvent.changeText(note, '');
+    expect(screen.getByPlaceholderText('refund.notePlaceholder')).toBeTruthy();
+    await fireEvent.changeText(screen.getByPlaceholderText('refund.notePlaceholder'), 'Late');
+    expect(screen.getByDisplayValue('Late')).toBeTruthy();
+  });
+
+  it('a note over 50 letters turns "Update" off (B146)', async () => {
+    await renderInApp(<RefundScreen />);
+    const note = await screen.findByDisplayValue('Wrong size');
+    expect(screen.getByRole('button', {name: 'common.update'})).toBeEnabled();
+    await fireEvent.changeText(note, 'n'.repeat(51));
+    expect(screen.getByRole('button', {name: 'common.update'})).toBeDisabled();
+    await fireEvent.changeText(screen.getByDisplayValue('n'.repeat(51)), 'n'.repeat(50));
+    expect(screen.getByRole('button', {name: 'common.update'})).toBeEnabled();
+  });
+});
+
+/**
+ * Audit 2026-12-24 B148 (REF-106): money back dated in another year read "Snacks in December
+ * falls by …", which is this year's December to any reader. Another year is named.
+ */
+describe('the after-line names the year of a month that is not in this one (B148)', () => {
+  const thisYear = new Date().getFullYear();
+
+  it('another year: the month with its year; this year: the month alone', async () => {
+    // An expense two years back, and money back on it the same day.
+    mockExpenseId = await services.createExpense(
+      seed.userId,
+      'Boots',
+      900,
+      '',
+      seed.snacks,
+      `${thisYear - 2}-12-28T10:00:00`,
+    );
+    mockRefundId = await createRefund(mockExpenseId, {amount: 100, date: `${thisYear - 2}-12-28T10:00:00`, note: ''});
+    await renderInApp(<RefundScreen />);
+    await waitFor(() =>
+      expect(screen.getByText(new RegExp(`^Snacks in December ${thisYear - 2} falls by ₹100\\.`))).toBeTruthy(),
+    );
+  });
+
+  it('this year: the month alone, as before', async () => {
+    mockExpenseId = await services.createExpense(
+      seed.userId,
+      'Boots',
+      900,
+      '',
+      seed.snacks,
+      `${thisYear}-01-01T00:00:00`,
+    );
+    mockRefundId = await createRefund(mockExpenseId, {amount: 100, date: `${thisYear}-01-01T00:00:00`, note: ''});
+    await renderInApp(<RefundScreen />);
+    await waitFor(() => expect(screen.getByText(/^Snacks in January falls by ₹100\./)).toBeTruthy());
+  });
 });

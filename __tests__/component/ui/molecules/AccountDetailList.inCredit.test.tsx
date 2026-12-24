@@ -79,3 +79,26 @@ it('N-79 a card owed on when the month began still says "You owed on"', async ()
   expect(within(table).getByText(/^You owed on /)).toBeTruthy();
   expect(within(table).getByText(/^[^−-]*1,500$/)).toBeTruthy();
 });
+
+// Audit 2026-12-24, B160: "Earlier entries" closes with what was there when the period began, the
+// same line the table opens with. It always read "You owed on" with a minus for a card in credit.
+describe('B160: the line that closes the earlier entries says what the table says', () => {
+  const earlier: ShownEntry = {
+    entry: {kind: 'expense', id: 'e0', date: '2026-11-15', amount: 50, label: 'Food', note: ''},
+    effect: -50,
+  };
+  const closeLine = () => screen.getByTestId('account-close-older');
+
+  it('a card in credit: "Owed you on", the amount with no sign', async () => {
+    await show({...card(300), older: [earlier]});
+    expect(within(closeLine()).getByText(/^Owed you on /)).toBeTruthy();
+    expect(within(closeLine()).queryByText(/^You owed on /)).toBeNull();
+    expect(within(closeLine()).getByText(/^[^−-]*300$/)).toBeTruthy();
+  });
+
+  it('a card owed on: still "You owed on", the amount with no sign', async () => {
+    await show({...card(-1500), older: [earlier]});
+    expect(within(closeLine()).getByText(/^You owed on /)).toBeTruthy();
+    expect(within(closeLine()).getByText(/^[^−-]*1,500$/)).toBeTruthy();
+  });
+});

@@ -38,7 +38,38 @@ export interface ReportMeta {
 }
 
 /**
- * The newest fatal entry the user has not been asked about yet, or null.
+ * The entries logged since the user was last asked about one (`lastPromptedAt` is that entry's
+ * timestamp); all of them when nobody was asked yet.
+ *
+ * By the log's order, not by the clock (B190): the log is appended in order, so what follows the
+ * asked entry is new even when the phone's date was set back and its time is earlier. When no
+ * entry carries that timestamp the asked one is gone (the log keeps twenty, or was cleared) or
+ * happened again (a repeat is counted on its entry, which takes the new time), so everything
+ * still in the log was logged since.
+ * @internal test
+ */
+export const entriesSincePrompt = (entries: ErrorLogEntry[], lastPromptedAt: string | null): ErrorLogEntry[] => {
+  if (!lastPromptedAt) {
+    return entries;
+  }
+  const asked = entries.map(entry => entry.timestamp).lastIndexOf(lastPromptedAt);
+  return asked === -1 ? entries : entries.slice(asked + 1);
+};
+
+/**
+ * Whether zero crashed since the user was last asked: it decides the wording of the question.
+ * By the log's order while the asked entry is still in the log (B190). When it is not (a repeat
+ * gave it a new time), by the clock, so a crash already asked about is not counted again.
+ */
+export const crashedSincePrompt = (entries: ErrorLogEntry[], lastPromptedAt: string | null): boolean => {
+  if (lastPromptedAt && !entries.some(entry => entry.timestamp === lastPromptedAt)) {
+    return entries.some(entry => entry.fatal && entry.timestamp > lastPromptedAt);
+  }
+  return entriesSincePrompt(entries, lastPromptedAt).some(entry => entry.fatal);
+};
+
+/**
+ * The last fatal entry logged that the user has not been asked about yet, or null.
  *
  * Play Console strips the message from every React Native JS crash, and this
  * app ships no crash reporter by design — so the only copy of a fatal error's
@@ -47,21 +78,10 @@ export interface ReportMeta {
  * developer: the user taps Share or Not now, and either way the same crash is
  * never asked about twice (`lastPromptedAt`). Pure, so it is unit-testable.
  */
-export const getUnreportedFatal = (entries: ErrorLogEntry[], lastPromptedAt: string | null): ErrorLogEntry | null => {
-  let newest: ErrorLogEntry | null = null;
-  for (const entry of entries) {
-    if (!entry.fatal && !entry.unhandled) {
-      continue;
-    }
-    if (lastPromptedAt && entry.timestamp <= lastPromptedAt) {
-      continue;
-    }
-    if (!newest || entry.timestamp > newest.timestamp) {
-      newest = entry;
-    }
-  }
-  return newest;
-};
+export const getUnreportedFatal = (entries: ErrorLogEntry[], lastPromptedAt: string | null): ErrorLogEntry | null =>
+  entriesSincePrompt(entries, lastPromptedAt)
+    .filter(entry => entry.fatal || entry.unhandled)
+    .at(-1) ?? null;
 
 /**
  * Plain-text report for the OS share sheet. The stack keeps its minified

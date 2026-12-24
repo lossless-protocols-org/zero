@@ -17,8 +17,7 @@ import {
 import {createDebt, getDebtById, updateDebtById} from '../../../data/services/debtService';
 import {createAmountSchema, expenseDescriptionSchema} from '../../../i18n/validationSchema';
 import {displayAccountName} from '../../../i18n/displayNames';
-import {getISODateTime, isIsoDay, shiftIsoDay, toDayKey, todayIsoDay} from '../../../domain/dates';
-import {firstIndexOnOrAfter, occurrence, type Cadence} from '../../../domain/recurrence';
+import {getISODateTime, isIsoDay, toDayKey, todayIsoDay} from '../../../domain/dates';
 import {sideOfType, type AccountSide} from '../../../domain/accounts';
 import {BORROW, LEND, isBorrowType} from '../../../domain/debtType';
 import {fromMoneyUnits, toMoneyUnits} from '../../../domain/money';
@@ -103,16 +102,6 @@ const accountKey = (id: string | undefined) => (id ? `a:${id}` : undefined);
 const personKey = (id: string | undefined) => (id ? `p:${id}` : undefined);
 
 /**
- * The next day a repeating move makes its own entry after this one: one step
- * after its day, or, for a back-dated move, the first one after `today` (the
- * ones in between are made when it is saved, MOVE-1).
- */
-export const nextRepeatOf = (day: string, cadence: Cadence, today: string): string => {
-  const recurrence = {cadence, interval: 1, startDate: day, endDate: null};
-  return occurrence(recurrence, firstIndexOnOrAfter(recurrence, 1, shiftIsoDay(today, 1)));
-};
-
-/**
  * The one Move form (board a-move; the lead's decision 2026-11-22): From and
  * To list every open account on Money and Debts and every person. Account to
  * account is a transfer; account to person a lend through the account;
@@ -158,30 +147,39 @@ export const useTransferForm = (transferId?: string, start: TransferStart = {}) 
         if (!live) {
           return;
         }
+        // The open accounts: what a new move starts from and may choose.
         const accounts = worth.accounts.filter(account => account.active);
+        // B109: an edit also keeps its own ends, closed or not, so the form opens whole and a typo
+        // in an old move can be fixed without choosing another account. B166: and so with people:
+        // one switched off (only an old backup can) is offered to their own debt alone, as Debts lists none.
+        const ownAccounts = new Set([transfer?.fromAccountId, transfer?.toAccountId, debt?.accountId]);
         const next: MoveEnd[] = [
-          ...accounts.map(account => ({
-            key: `a:${account.accountId}`,
-            kind: 'account' as const,
-            id: account.accountId,
-            name: account.name,
-            icon: account.icon,
-            color: account.color,
-            side: sideOfType(account.type),
-            loan: account.type === 'loan',
-            balance: account.balance,
-          })),
-          ...people.map(person => ({
-            key: `p:${person.debtorId}`,
-            kind: 'person' as const,
-            id: person.debtorId,
-            name: person.name,
-            icon: person.icon,
-            color: person.color,
-            side: 'owed' as const,
-            loan: false,
-            balance: person.balance,
-          })),
+          ...worth.accounts
+            .filter(account => account.active || ownAccounts.has(account.accountId))
+            .map(account => ({
+              key: `a:${account.accountId}`,
+              kind: 'account' as const,
+              id: account.accountId,
+              name: account.name,
+              icon: account.icon,
+              color: account.color,
+              side: sideOfType(account.type),
+              loan: account.type === 'loan',
+              balance: account.balance,
+            })),
+          ...people
+            .filter(person => person.active || person.debtorId === debt?.debtorId)
+            .map(person => ({
+              key: `p:${person.debtorId}`,
+              kind: 'person' as const,
+              id: person.debtorId,
+              name: person.name,
+              icon: person.icon,
+              color: person.color,
+              side: 'owed' as const,
+              loan: false,
+              balance: person.balance,
+            })),
         ];
         setEnds(next);
         setLoaded(true);

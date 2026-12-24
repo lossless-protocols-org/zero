@@ -1,3 +1,4 @@
+import {observeTables} from '../data/services/tableChanges';
 import {getAllUsers} from '../data/services/userService';
 import {getUpcoming, materialiseDue} from '../data/services/recurringService';
 import {todayIsoDay} from '../domain/dates';
@@ -19,9 +20,19 @@ import {setRecurringState} from './recurringState';
  *   pending (none after a certain end of Pro); without it, none are.
  *
  * Both are safe to run any number of times with the same entitlement.
+ *
+ * They also follow the two tables a write can change them through without a
+ * rule action (audit 2026-12-24, B140): `categories` (an archived category
+ * stops its rules; a renamed one renames an untitled rule's reminder) and
+ * `recurring_rules` (deleting the entry a Paid made reopens the bill). Such a
+ * write starts one pass, with Pro only; the materialiser's own writes do not.
  */
 
-/** How far ahead reminders are planned: the longest reminder (30 days) and a month of occurrences after it. */
+/**
+ * How far ahead reminders are planned: the longest reminder (30 days) and a month of occurrences
+ * after it. Each rule's first occurrence past that is planned too (B171): a yearly bill is further
+ * off than any window worth walking day by day, and zero may not be opened again before it.
+ */
 const REMINDER_HORIZON_DAYS = 62;
 
 /**
@@ -37,6 +48,9 @@ const certainEndOf = (entitlement: Entitlement): number | null =>
 const userIdNow = async (): Promise<string | null> => (await getAllUsers())[0]?.id ?? null;
 
 let started = false;
+
+/** True while the materialiser writes: its own rows and rule moves must not start another pass. */
+let making = false;
 
 /** Rows the rules made for each user since `takeRowsMadeByRules` last asked for that user. */
 const madeByRules = new Map<string, number>();
@@ -70,7 +84,10 @@ export const startRecurringProducers = (text: ReminderText): void => {
         setRecurringState({behind: [], asks: []});
         return;
       }
-      const {behind, asks, written} = await materialiseDue(userId, todayIsoDay());
+      making = true;
+      const {behind, asks, written} = await materialiseDue(userId, todayIsoDay()).finally(() => {
+        making = false;
+      });
       if (written > 0) {
         madeByRules.set(userId, (madeByRules.get(userId) ?? 0) + written);
       }
@@ -85,11 +102,24 @@ export const startRecurringProducers = (text: ReminderText): void => {
         await scheduleReminders([]);
         return;
       }
-      const upcoming = await getUpcoming(userId, todayIsoDay(), REMINDER_HORIZON_DAYS);
+      const upcoming = await getUpcoming(userId, todayIsoDay(), REMINDER_HORIZON_DAYS, true);
       const endsAtMs = certainEndOf(entitlement);
       const planned = planReminders(upcoming, Date.now(), text);
       await scheduleReminders(endsAtMs === null ? planned : planned.filter(reminder => reminder.fireAtMs <= endsAtMs));
     },
+  });
+  let first = true;
+  observeTables(['categories', 'recurring_rules']).subscribe(() => {
+    // The first emission is the subscription itself, not a change.
+    if (first) {
+      first = false;
+      return;
+    }
+    // Without Pro nothing is made or pending, and no write changes that. `reconcile` never rejects,
+    // and folds the writes that land during a pass into one more pass.
+    if (!making && isPro(getEntitlement().state)) {
+      void rerunProducers();
+    }
   });
 };
 

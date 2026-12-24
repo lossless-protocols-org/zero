@@ -28,7 +28,11 @@ it('editing a check made before a move of its day finds the gap against the bala
   });
   jest.setSystemTime(at(11));
   // The count was 4,900 at 09:00: 100 less than the 5,000 there was then.
-  expect(await previewCheckpoint(seed.userId, seed.bank, 4900, D, id)).toEqual({derived: 5000, gap: -100});
+  expect(await previewCheckpoint(seed.userId, seed.bank, 4900, D, id)).toEqual({
+    derived: 5000,
+    gap: -100,
+    madeOnItsDay: true,
+  });
   expect(await reviseCheckpoint(seed.userId, id, {balance: 4900, date: D})).toEqual({gap: -100});
   expect((await getAccountCounts(seed.userId, seed.bank)).map(c => c.gap)).toEqual([-100]);
   expect((await getAccountBalance(seed.userId, seed.bank, D)).balance).toBe(3900);

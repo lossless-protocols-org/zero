@@ -7,10 +7,12 @@ import type {Income} from '../database/models/Income';
 import {assertUserId} from './assertUserId';
 import {isUsersActiveAccount, resolveDefaultAccount} from './accountService';
 import {isUsersCategoryOfKind} from './categoryKind';
+import {dayRangeClauses} from './expenseDateRange';
 import {BORROW, LEND, isBorrowType} from '../../domain/debtType';
 import {personBalanceUnits} from '../../domain/accounts';
 import {toMoneyUnits} from '../../domain/money';
-import {toDayKey} from '../../domain/dates';
+import {todayIsoDay, toDayKey} from '../../domain/dates';
+import type {IsoDay} from '../../domain/types';
 
 /** The rule a settle-up broke. The form checks first; this is the backstop. */
 export type SettleRule = 'amountNotPositive' | 'moreThanStands' | 'nothingToSettle' | 'notACategory' | 'notAnAccount';
@@ -60,8 +62,14 @@ export interface SettleInput {
  * Refused (SettleRuleError, nothing written) when nothing stands between
  * you, when the amount is not above zero or is more than stands, or when the
  * account or category is not one the user can use.
+ * What stands is counted to the end of `today`, as the person's screen and
+ * the settle form count it: a row dated later is not part of it yet.
  */
-export const settlePerson = async (userId: string, input: SettleInput): Promise<void> => {
+export const settlePerson = async (
+  userId: string,
+  input: SettleInput,
+  today: IsoDay = todayIsoDay(),
+): Promise<void> => {
   assertUserId(userId, 'debt');
   const units = Number.isFinite(input.amount) ? toMoneyUnits(input.amount) : 0;
   if (units <= 0) {
@@ -71,7 +79,8 @@ export const settlePerson = async (userId: string, input: SettleInput): Promise<
     const person = await database.get<Debtor>('debtors').find(input.debtorId);
     const rows = await database
       .get<Debt>('debts')
-      .query(Q.where('user_id', userId), Q.where('debtor_id', person.id))
+      // The same day limit the person's balance is read with (netWorthService), so the two agree.
+      .query(Q.where('user_id', userId), Q.where('debtor_id', person.id), ...dayRangeClauses(null, today))
       .fetch();
     // Above zero they owe you; below zero you owe them (design §2.1 PersonBalance).
     const stands = personBalanceUnits(

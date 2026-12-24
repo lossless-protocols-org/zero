@@ -70,6 +70,16 @@ it('REC-4 a paused rule, nothing due this month: the Coming up heading is still 
   expect(navigate).toHaveBeenLastCalledWith('RecurringScreen');
 });
 
+// Audit 2026-12-24 B147 (HOME-122): with nothing due the row draws no amount, and a screen reader said "…, ₹0".
+it('with nothing due this month the row is spoken without a made-up amount', async () => {
+  const gym = await seedRule(seed, {title: 'Gym', startDate: '2099-01-01'});
+  await setRulePaused(gym, true);
+  await renderInApp(<HomeScreen />);
+  await settle();
+  await settle();
+  expect(heading()).toHaveProp('accessibilityLabel', 'home.comingUpHeading');
+});
+
 it('with no rule at all, Home shows no Coming up heading', async () => {
   await renderInApp(<HomeScreen />);
   await settle();

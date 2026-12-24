@@ -291,7 +291,8 @@ export const UpgradeSheet: React.FC<SheetProps<'upgrade-sheet'>> = ({sheetId}) =
             {t('pro.unavailable')}
           </PrimaryText>
         ) : null}
-        {state.phase === 'empty' ? (
+        {/* Not to someone who holds a plan: nothing is sold to them, so a store with no prices is no news (B122). */}
+        {state.phase === 'empty' && !owned && !onHold ? (
           <View style={[gs.gap8, styles.section]}>
             <PrimaryText token="meta" color={colors.secondaryText}>
               {t('pro.noProducts')}

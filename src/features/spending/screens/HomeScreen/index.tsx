@@ -192,7 +192,12 @@ export const HomeScreen = () => {
               title={t('home.comingUpHeading')}
               value={comingUp.total > 0 ? formatAmount(comingUp.total) : undefined}
               onPress={openComingUp}
-              accessibilityLabel={t('home.comingUpButton', {amount: formatAmount(comingUp.total)})}
+              // Spoken as drawn: with nothing due there is no amount, so none is read out (B147).
+              accessibilityLabel={
+                comingUp.total > 0
+                  ? t('home.comingUpButton', {amount: formatAmount(comingUp.total)})
+                  : t('home.comingUpHeading')
+              }
               accessibilityHint={t('home.comingUpHint')}
               testID="home-coming-up"
             />

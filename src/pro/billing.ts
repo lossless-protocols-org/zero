@@ -4,6 +4,7 @@ import {
   parsePurchaseOutcome,
   parseStoreAnswer,
   parseStoreProducts,
+  NO_STORE_REASON,
   type PurchaseOutcome,
   type StoreAnswer,
   type StoreProduct,
@@ -31,11 +32,16 @@ export interface Billing {
   onChange: (listener: () => void) => () => void;
 }
 
-/** Whether this build has a store to buy Pro from (not the foss flavour, not jest). */
+/**
+ * Whether this build has a billing module. Every iOS and Android build has one: the foss flavour
+ * registers a twin that answers every question "noStore" (android/app/src/foss BillingModule.kt), so
+ * this alone does not say Pro can be bought. False only in jest. A screen that must not claim a
+ * store also reads the store's last answer (`saysNoStore`, src/pro/schema.ts; B120).
+ */
 export const storeInBuild: boolean = NativeBilling != null;
 
 /** A build with no store module (the foss flavour, jest): not "nothing owned", but "nobody to ask". */
-const NO_STORE: StoreAnswer = {kind: 'unknown', reason: 'noStore'};
+const NO_STORE: StoreAnswer = {kind: 'unknown', reason: NO_STORE_REASON};
 
 /**
  * A `Billing` over the native module, or over nothing when there is none.

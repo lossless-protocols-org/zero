@@ -48,6 +48,14 @@ it('restore with a store that cannot say reports that, not "nothing found"', asy
   expect(said()).toEqual(['error: pro.storeUnreachable']);
 });
 
+// B124 (audit 2026-12-24): the GitHub build has no store; "could not be reached" read like a network fault.
+it('restore on a build with no store says there is no store, not that it could not be reached', async () => {
+  nextStoreAnswer({}, {kind: 'unknown', reason: 'noStore'});
+  const {result} = await renderHook(() => useProActions(createFakeBilling()));
+  await act(() => result.current.restore());
+  expect(said()).toEqual(['info: pro.noStoreInBuild']);
+});
+
 it('restore on the App Store that synced and found no purchase says nothing was found, not "unreachable" (M5)', async () => {
   // What an App Review tester who never bought sees.
   nextStoreAnswer({}, {kind: 'unknown', reason: 'noPurchases'});

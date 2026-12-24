@@ -113,7 +113,10 @@ describe('materialiseDue', () => {
     expect(await getRuleById(id)).toMatchObject({nextRun: '2026-12-01'});
   });
 
-  it('a row already there for the day is not made again, and the rule still moves on (a crash between the two)', async () => {
+  // Audit 2026-12-24 (B113): what was made is the rule's own count, not the rows found on a day.
+  // The row and the rule's move are one batch, so no crash leaves one without the other; a row of
+  // the rule on the due day is one the user moved there (recurringService.movedEntry.test.ts).
+  it('a row of the rule already on the day does not stand in for the occurrence the rule still waits on', async () => {
     const id = await createRule(seed.userId, rent(), d('2026-11-01'));
     await database.write(async () => {
       await database.get('expenses').create(e => {
@@ -129,9 +132,12 @@ describe('materialiseDue', () => {
         });
       });
     });
-    expect((await materialiseDue(seed.userId, d('2026-11-01'))).written).toBe(0);
-    expect((await raw('expenses')).filter(e => e['recurring_id'] === id)).toHaveLength(1);
+    expect((await materialiseDue(seed.userId, d('2026-11-01'))).written).toBe(1);
+    expect((await raw('expenses')).filter(e => e['recurring_id'] === id)).toHaveLength(2);
     expect(await getRuleById(id)).toMatchObject({nextRun: '2026-12-01'});
+    // Any number of runs still make it once.
+    expect((await materialiseDue(seed.userId, d('2026-11-01'))).written).toBe(0);
+    expect((await raw('expenses')).filter(e => e['recurring_id'] === id)).toHaveLength(2);
   });
 
   it('a rule more than one behind is asked about, not filled', async () => {
@@ -261,6 +267,20 @@ describe('deleteRule and getUpcoming', () => {
     ]);
     await setRulePaused(gym, true);
     expect((await getUpcoming(seed.userId, d('2026-11-02'), 40)).map(u => u.day)).toEqual(['2026-12-01']);
+  });
+
+  // Audit 2026-12-24 (B115, NOTIF-103): an untitled move is worded by where it goes, so the name is told.
+  it('names the account a move goes to, and none for an entry', async () => {
+    await createRule(seed.userId, rent({remindDaysBefore: 1}), d('2026-11-01'));
+    await createRule(
+      seed.userId,
+      rent({target: 'transfer', title: '', categoryId: '', toAccountId: seed.card, startDate: '2026-11-02'}),
+      d('2026-11-01'),
+    );
+    expect((await getUpcoming(seed.userId, d('2026-11-01'), 1)).map(u => [u.target, u.toAccountName])).toEqual([
+      ['expense', ''],
+      ['transfer', 'Amex'],
+    ]);
   });
 });
 

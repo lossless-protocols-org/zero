@@ -111,6 +111,23 @@ final class BackupFormatTests: XCTestCase {
     XCTAssertEqual(BackupFiles.toDelete(names, keep: 0, tag: "a1b2").filter(BackupFiles.isBackup).count, 2)
   }
 
+  /// B132 (audit 2026-12-24): with the clock set back, today's file sorts after the files made while
+  /// it ran ahead. It was written and deleted in the same run, while the screen said "Backed up".
+  func testTheFileJustWrittenIsNeverDeleted() {
+    let ahead = (1...7).map { "zero-backup-2027-01-0\($0)-a1b2.zbak" }
+    let today = "zero-backup-2026-12-25-a1b2.zbak"
+    let deleted = BackupFiles.toDelete(ahead + [today], keep: 7, tag: "a1b2", written: today)
+    XCTAssertFalse(deleted.contains(today))
+    // Still `keep` files in all: the one that goes is the oldest of the others.
+    XCTAssertEqual(deleted, ["zero-backup-2027-01-01-a1b2.zbak"])
+    XCTAssertEqual(BackupFiles.toDelete(ahead + [today], keep: 1, tag: "a1b2", written: today), ahead.reversed())
+    // With the clock right the file just written is the newest, and nothing changes.
+    let names = ["zero-backup-2026-12-23-a1b2.zbak", "zero-backup-2026-12-24-a1b2.zbak", today]
+    XCTAssertEqual(
+      BackupFiles.toDelete(names, keep: 2, tag: "a1b2", written: today),
+      BackupFiles.toDelete(names, keep: 2, tag: "a1b2"))
+  }
+
   func testToDeleteNeverListsABackupWrittenByAnotherInstall() {
     let names = [
       "zero-backup-2026-11-01-c3d4.zbak", "zero-backup-2026-11-02-c3d4.zbak", "zero-backup-2026-11-03-c3d4.partial",

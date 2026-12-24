@@ -11,6 +11,7 @@ import currencies from '../../../assets/jsons/currencies.json';
 import {formatAmountWithSymbol, isCurrencySymbolSuffix} from '../../../src/platform/numberFormat';
 import {getCurrencyDecimals, getEffectiveLocaleForCurrency} from '../../../src/platform/currencyLocale';
 import {invalidateLocaleCache, setLocaleOverride} from '../../../src/platform/locale';
+import {createAmountSchema} from '../../../src/i18n/validationSchema';
 import {resetLocalizeMock, setMockCountry, setMockLocales} from '../../harness/mocks/localize';
 
 /** Codes ISO 4217 retired; existing users' stored rows are unaffected, but
@@ -94,6 +95,25 @@ describe('users whose STORED currency was retired keep working', () => {
   it('getCurrencyDecimals falls back to 2 for unknown/retired codes', () => {
     expect(getCurrencyDecimals('HRK')).toBe(2);
     expect(getCurrencyDecimals('BGN')).toBe(2);
+  });
+});
+
+// B192 (STG-110): the kwacha has 100 ngwee and the Zimbabwe Gold 100 cents (ISO 4217 minor unit 2,
+// and what ICU reports for both). They were listed with none, so 12.50 could not be entered.
+describe('ZMW and ZWG have two decimals', () => {
+  it.each(['ZMW', 'ZWG'])('%s holds 12.50: two decimals by the table, by Intl, and by the amount rules', code => {
+    expect(getCurrencyDecimals(code)).toBe(2);
+    expect(
+      new Intl.NumberFormat('en', {style: 'currency', currency: code}).resolvedOptions().maximumFractionDigits,
+    ).toBe(2);
+    expect(createAmountSchema(code).issues(12.5)).toEqual([]);
+    expect(formatAmountWithSymbol(12.5, code, 'en-US')).toContain('12.50');
+  });
+
+  it.each(['ZMW', 'ZWG'])('%s whole amounts entered before read as they did', code => {
+    expect(createAmountSchema(code).issues(1250)).toEqual([]);
+    expect(formatAmountWithSymbol(1250, code, 'en-US')).toContain('1,250');
+    expect(formatAmountWithSymbol(1250, code, 'en-US')).not.toContain('.');
   });
 });
 

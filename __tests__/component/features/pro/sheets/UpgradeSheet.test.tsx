@@ -417,6 +417,20 @@ it('a store that returns nothing is said plainly, with a way to ask again', asyn
   await waitFor(() => expect(screen.getByRole('button', {name: 'pro.startTrial, pro.yearly'})).toBeTruthy());
 });
 
+// B122 (audit 2026-12-24): with nothing to sell them, an owner offline was still told the store did not answer.
+it.each(['subscribed', 'trial', 'grace', 'onHold'] as const)(
+  'a %s user whose store returns nothing is not told so: there is nothing to buy',
+  async state => {
+    billing.products = [];
+    await act(async () => setEntitlement({state, productId: 'zero_pro_monthly'}));
+    await open();
+    expect(screen.getByText(state === 'onHold' ? 'pro.onHoldTitle' : 'pro.youHave')).toBeTruthy();
+    expect(screen.queryByText('pro.noProducts')).toBeNull();
+    expect(screen.queryByRole('button', {name: 'pro.tryAgain'})).toBeNull();
+    expect(screen.getByRole('button', {name: 'pro.restore'})).toBeTruthy();
+  },
+);
+
 it.each(['trial', 'subscribed', 'grace'] as const)('a %s user is offered no second plan', async state => {
   await act(async () => setEntitlement({state, productId: 'zero_pro_monthly'}));
   await open();

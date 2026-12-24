@@ -184,6 +184,7 @@ export const AccountFormScreen = () => {
                   onChangeText={form.setBalance}
                   label={form.balanceLabel}
                   allowNegative={form.side === 'held'}
+                  error={form.balanceError}
                   returnKeyType="done"
                 />
               </View>

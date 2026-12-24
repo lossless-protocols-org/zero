@@ -100,8 +100,8 @@ export const madeAfterWindow = (
 
 /**
  * Ruling A1 for one row ('YYYY-MM-DD…' date, epoch-ms `createdAt`): does it count after the check?
- * The app reads it through isInsideCount; exported as the oracle the SQL twin is proved against.
- * @internal
+ * The app reads it through isInsideCount and netWorthService.hasEntriesBetween; it is also the
+ * oracle the SQL twin is proved against.
  */
 export const countsAfterCheck = (
   check: Pick<CheckpointPoint, 'date' | 'createdAt' | 'madeAt'>,

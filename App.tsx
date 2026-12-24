@@ -1,5 +1,5 @@
 import {i18n} from './src/i18n';
-import {displayCategoryName} from './src/i18n/displayNames';
+import {reminderTitle} from './src/ui/hooks/useComingUp';
 import React, {useEffect, useRef, useState} from 'react';
 import {NavigationContainer, type NavigationState, type PartialState} from '@react-navigation/native';
 import {currentNavigationState, setNavigationRef} from './src/platform/navigationUtils';
@@ -202,7 +202,9 @@ const App = () => {
         return;
       }
       if (failure) {
-        appendErrorLog(failure, true);
+        // B189: not `fatal`. zero did not close, it shows the error page; a fatal entry made the next
+        // good start say "zero closed unexpectedly last time". Unhandled, so that start still asks.
+        appendErrorLog(failure, false, {unhandled: true});
         setDbError(failure);
         setInitState('db-failed');
         return;
@@ -229,9 +231,9 @@ const App = () => {
   // Recurring entries and reminders (3.0) follow it too: registered before the first sync tells them.
   useEffect(() => {
     if (initState === 'ready') {
-      startRecurringProducers(({title, categoryName, daysBefore, day}) => ({
-        // C30, F121: an untitled rule is called by its category, translated as on screen.
-        title: title || displayCategoryName(categoryName, i18n.t),
+      startRecurringProducers(({daysBefore, day, ...rule}) => ({
+        // C30, F121, B115: an untitled rule is called as its row is: by its category, or where it moves to.
+        title: reminderTitle(rule, i18n.t),
         body:
           daysBefore === 0
             ? i18n.t('recurring.reminderToday')

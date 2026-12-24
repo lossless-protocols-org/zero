@@ -183,7 +183,7 @@ class BackupFolder(private val context: Context) {
     }
     aside?.let { DocumentsContract.deleteDocument(resolver, it) }
     val after = children(tree)
-    for (name in BackupFiles.toDelete(after.keys, keep, tag)) {
+    for (name in BackupFiles.toDelete(after.keys, keep, tag, finalName)) {
       after[name]?.let {
         try {
           DocumentsContract.deleteDocument(resolver, it)

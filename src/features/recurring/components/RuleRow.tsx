@@ -45,8 +45,6 @@ export const RuleRow: React.FC<RuleRowProps> = ({rule, category, toAccount, pays
           date: formatDisplayDate(rule.nextRun, rule.nextRun.startsWith(`${thisYear()}-`) ? 'dayMonth' : 'date'),
         })
       : '';
-  // C30 (F121): a rule with no name (money in may have none) is called by its category.
-  const title = rule.title || (category?.name ?? '');
   const what =
     rule.target !== 'transfer'
       ? (category?.name ?? '')
@@ -55,6 +53,9 @@ export const RuleRow: React.FC<RuleRowProps> = ({rule, category, toAccount, pays
         : paysBill
           ? t('recurring.payBill', {account: toAccount})
           : t('recurring.moveTo', {account: toAccount});
+  // C30 (F121): a rule with no name (money in may have none) is called by its category; a move
+  // has none, so by where it goes (B115).
+  const title = rule.title || what;
   const detail = [what, how, next].filter(Boolean).join(' · ');
   const amount = rule.amount === null ? undefined : formatAmount(rule.amount);
   return (

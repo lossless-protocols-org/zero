@@ -4,6 +4,7 @@ import {
   clearErrorLog,
   formatErrorReport,
   getErrorLog,
+  entriesSincePrompt,
   getUnreportedFatal,
   MAILTO_BODY_MAX_CHARS,
   MAX_STACK_CHARS,
@@ -20,11 +21,12 @@ const entry = (overrides: Partial<ErrorLogEntry>): ErrorLogEntry => ({
 });
 
 describe('getUnreportedFatal', () => {
-  it('returns the newest fatal when nothing has been asked about yet', () => {
+  it('returns the last fatal logged when nothing has been asked about yet', () => {
     const older = entry({timestamp: '2026-10-17T09:00:00.000Z'});
     const newer = entry({timestamp: '2026-10-18T10:00:00.000Z'});
     expect(getUnreportedFatal([older, newer], null)).toBe(newer);
-    expect(getUnreportedFatal([newer, older], null)).toBe(newer);
+    // B190: by the log's order (it is appended in order), not by times a clock set back can reverse.
+    expect(getUnreportedFatal([newer, older], null)).toBe(older);
   });
 
   it('ignores non-fatal entries', () => {
@@ -46,6 +48,39 @@ describe('getUnreportedFatal', () => {
 
   it('returns null for an empty log', () => {
     expect(getUnreportedFatal([], null)).toBeNull();
+  });
+
+  // B190 (ERRS-005): the log is written in order, and the phone's clock is not to be trusted.
+  describe('with the phone clock set back', () => {
+    const asked = entry({timestamp: '2026-12-06T10:00:00.000Z', message: 'first crash'});
+
+    it('asks about a crash logged after the one last asked about, though its time is earlier', () => {
+      const setBack = entry({timestamp: '2026-12-01T09:00:00.000Z', message: 'second crash'});
+      expect(getUnreportedFatal([asked, setBack], asked.timestamp)).toBe(setBack);
+      // Once asked, it is not asked again, and the older one does not come back.
+      expect(getUnreportedFatal([asked, setBack], setBack.timestamp)).toBeNull();
+    });
+
+    it('asks about the same crash happening again (its entry is counted up and takes the new, earlier time)', () => {
+      const again = {...asked, timestamp: '2026-12-01T09:00:00.000Z', repeats: 1};
+      expect(getUnreportedFatal([again], asked.timestamp)).toBe(again);
+      expect(getUnreportedFatal([again], again.timestamp)).toBeNull();
+    });
+
+    it('does not ask about an error logged after it that is neither fatal nor unhandled', () => {
+      const quiet = entry({timestamp: '2026-12-01T09:00:00.000Z', fatal: false});
+      expect(getUnreportedFatal([asked, quiet], asked.timestamp)).toBeNull();
+    });
+  });
+
+  it('entriesSincePrompt: everything without a prompt, what was logged after the asked entry with one', () => {
+    const first = entry({timestamp: '2026-10-17T09:00:00.000Z'});
+    const second = entry({timestamp: '2026-10-18T10:00:00.000Z'});
+    const third = entry({timestamp: '2026-10-16T08:00:00.000Z', fatal: false});
+    expect(entriesSincePrompt([first, second, third], null)).toEqual([first, second, third]);
+    expect(entriesSincePrompt([first, second, third], second.timestamp)).toEqual([third]);
+    // The asked entry is gone (the log keeps twenty, or was cleared): all of it was logged since.
+    expect(entriesSincePrompt([first, third], second.timestamp)).toEqual([first, third]);
   });
 });
 

@@ -137,12 +137,15 @@ export const useSettleForm = ({debtorId}: SettleTarget) => {
   const amountSchema = useMemo(() => createAmountSchema(currencyCode), [currencyCode]);
   const value = Number(amount);
   const tooMuch = Number.isFinite(value) && toMoneyUnits(value) > toMoneyUnits(stands);
-  const issues = [
-    ...amountSchema.issues(value).map(issue => issue.message),
+  const schemaIssues = amountSchema.issues(value).map(issue => issue.message);
+  // B144: too much is said as it is typed, as Refund says it: Settle turns off at once, and on
+  // Android a hidden keyboard leaves the field focused, so waiting for blur left it off with no
+  // reason. The schema's own issues (empty, zero) still wait for the field to lose focus.
+  const amountErrors = [
+    ...(hasInteracted ? schemaIssues : []),
     ...(tooMuch ? [t('debtsTab.moreThanStands', {amount: formatAmount(stands)})] : []),
   ];
-  const amountErrors = hasInteracted ? issues : [];
-  const valid = person !== null && stands > 0 && issues.length === 0;
+  const valid = person !== null && stands > 0 && schemaIssues.length === 0 && !tooMuch;
 
   /** The person's balance after this, as the thesis signs it: towards zero by the amount. */
   const personAfter = valid

@@ -1,5 +1,6 @@
 import type {DebtType} from './types';
 import {fromMoneyUnits, toMoneyUnits} from './money';
+import {PERSON_ICON} from './people';
 
 /**
  * Debt rows carry a free-text `type`. The app writes exactly 'Borrow' or
@@ -47,4 +48,15 @@ export const netDebt = (rows: ReadonlyArray<DebtRow>): number =>
  */
 const TALLY_KINDS: ReadonlySet<string> = new Set(['Credit Card', 'Emi', 'Loan', 'Other']);
 
+/** @internal Used by isTally; tests check the kinds alone. */
 export const isTallyKind = (type: string): boolean => TALLY_KINDS.has(type);
+
+/**
+ * Whether a debtor row is one of those tallies (audit 2026-12-24, B114). The kind alone does not
+ * say: a 3.0 heading is the owner's own word, stored in the same `type`, and may be spelled
+ * "Other" or "Loan". The row's icon keeps the two apart: 2.8 stored the kind's own icon with a
+ * tally (or none, in older data), and 3.0 stores the person icon with every person it adds and
+ * never changes an icon on an edit.
+ */
+export const isTally = (debtor: {type: string; icon?: string | null}): boolean =>
+  isTallyKind(debtor.type) && debtor.icon !== PERSON_ICON;

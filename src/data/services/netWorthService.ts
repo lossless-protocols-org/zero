@@ -31,6 +31,7 @@ import {
   isFormStartingCount,
   isInsideCount,
   isLegacyStamp,
+  countsAfterCheck,
   madeAfterWindow,
   standingOf,
   startOfLocalDay,
@@ -187,13 +188,13 @@ const listedCountsOf = (
  * like any Check balance, so a count dated earlier cannot unseat it, and S7
  * names its day. It sorts before every Check balance of its own day (one made
  * on that day was made after the account), so such a check stands over it.
+ * `without`: a check left out, as Check balance reads the record a check
+ * being edited is measured against (the check is not part of its own record).
  */
-const checkpointsOf = async (userId: string, account: Account): Promise<CheckpointPoint[]> => {
-  const rows = await rowsOf<RawCheckpointRow>(
-    'checkpoints',
-    Q.where('user_id', userId),
-    Q.where('account_id', account.id),
-  );
+const checkpointsOf = async (userId: string, account: Account, without?: string): Promise<CheckpointPoint[]> => {
+  const rows = (
+    await rowsOf<RawCheckpointRow>('checkpoints', Q.where('user_id', userId), Q.where('account_id', account.id))
+  ).filter(row => row.id !== without);
   const points: CheckpointPoint[] = rows.map(row => ({
     id: row.id,
     date: row.date,
@@ -266,8 +267,9 @@ const balanceUnitsOf = async (
   userId: string,
   account: Account,
   asOf: string,
+  without?: string,
 ): Promise<{units: number; anchorDate: string | null}> => {
-  const ordered = await checkpointsOf(userId, account);
+  const ordered = await checkpointsOf(userId, account, without);
   const anchorDate = anchorOn(ordered, asOf)?.date ?? null;
   const flows = await flowsAt(userId, account.id, anchorDate, [asOf]);
   return {units: balanceOn(ordered, await openingOf(userId, account, ordered), flows, asOf), anchorDate};
@@ -290,8 +292,16 @@ const toAccountBalance = (account: Account, units: number, anchorDate: string | 
   kind: account.kind ?? '',
 });
 
-/** One account's balance at the end of `asOf`. Throws when the account is not the user's. */
-export const getAccountBalance = async (userId: string, accountId: string, asOf: string): Promise<AccountBalance> => {
+/**
+ * One account's balance at the end of `asOf`. Throws when the account is not the user's.
+ * `withoutCheck`: as if that check were not there (checkpointsOf).
+ */
+export const getAccountBalance = async (
+  userId: string,
+  accountId: string,
+  asOf: string,
+  withoutCheck?: string,
+): Promise<AccountBalance> => {
   const [account] = await database
     .get<Account>('accounts')
     .query(Q.where('id', accountId), Q.where('user_id', userId))
@@ -299,7 +309,7 @@ export const getAccountBalance = async (userId: string, accountId: string, asOf:
   if (!account) {
     throw new Error(`No account ${accountId} for this user`);
   }
-  const {units, anchorDate} = await balanceUnitsOf(userId, account, asOf);
+  const {units, anchorDate} = await balanceUnitsOf(userId, account, asOf, withoutCheck);
   return toAccountBalance(account, units, anchorDate);
 };
 
@@ -485,12 +495,14 @@ export const articulate = async (userId: string, from: string, to: string): Prom
 /**
  * One account over the days after `after` (null: since the start) up to
  * `to` (thesis F7): both end balances and the five parts of the change.
+ * `withoutCheck`: as if that check were not there (checkpointsOf).
  */
 export const getAccountPeriod = async (
   userId: string,
   accountId: string,
   after: string | null,
   to: string,
+  withoutCheck?: string,
 ): Promise<AccountPeriod> => {
   const [account] = await database
     .get<Account>('accounts')
@@ -499,7 +511,7 @@ export const getAccountPeriod = async (
   if (!account) {
     throw new Error(`No account ${accountId} for this user`);
   }
-  const ordered = await checkpointsOf(userId, account);
+  const ordered = await checkpointsOf(userId, account, withoutCheck);
   const opening = await openingOf(userId, account, ordered);
   const windowAfter = after === null ? null : (anchorOn(ordered, after)?.date ?? null);
   const inPeriod = ordered.filter(c => (after === null || c.date > after) && c.date <= to).map(c => c.date);
@@ -822,10 +834,15 @@ const accountOf = async (userId: string, accountId: string): Promise<Account> =>
  * Every standing count of one account, oldest first, each with the gap it
  * finds today (a count set aside by a later one on its day has none and is
  * left out). The account screen's "it matched" and its count rows read this.
+ * `withoutCheck`: as if that check were not there (checkpointsOf).
  */
-export const getAccountCounts = async (userId: string, accountId: string): Promise<AccountCount[]> => {
+export const getAccountCounts = async (
+  userId: string,
+  accountId: string,
+  withoutCheck?: string,
+): Promise<AccountCount[]> => {
   const account = await accountOf(userId, accountId);
-  const {standing, listed} = listedCountsOf(await checkpointsOf(userId, account));
+  const {standing, listed} = listedCountsOf(await checkpointsOf(userId, account, withoutCheck));
   if (listed.length === 0) {
     return [];
   }
@@ -891,10 +908,52 @@ export const hasEntriesUpTo = async (userId: string, accountId: string, upTo: st
   return counts.some(count => count > 0);
 };
 
+/** The account's rows of every kind in a day range, as queries (hasEntriesBetween). */
+const entryQueriesOf = (userId: string, accountId: string, range: Clause[]) => [
+  ...ENTRY_TABLES.map(table =>
+    database.get(table).query(Q.where('user_id', userId), Q.where('account_id', accountId), ...range),
+  ),
+  database
+    .get('transfers')
+    .query(
+      Q.where('user_id', userId),
+      Q.or(Q.where('from_account_id', accountId), Q.where('to_account_id', accountId)),
+      ...range,
+    ),
+  database.get('debts').query(Q.where('user_id', userId), Q.where('account_id', accountId), ...range),
+];
+
 /**
- * Whether any entry on the account is dated after `after` and on or before
+ * B156 (ruling A1): whether a row dated on `day` counts after the account's
+ * standing count of that day (made that day, with the row made after it).
+ * Such a row moves the balance, so it is an entry since the count.
+ */
+const hasEntriesAfterCheckOn = async (userId: string, accountId: string, day: string): Promise<boolean> => {
+  const [account] = await database
+    .get<Account>('accounts')
+    .query(Q.where('id', accountId), Q.where('user_id', userId))
+    .fetch();
+  if (!account) {
+    return false;
+  }
+  const check = standingOf(await checkpointsOf(userId, account)).find(c => c.date === day);
+  if (!check || madeAfterWindow(check) === null) {
+    return false;
+  }
+  const rows = await Promise.all(
+    entryQueriesOf(userId, accountId, dayRangeClauses(shiftIsoDay(day, -1), day)).map(
+      // unsafeFetchRaw is typed any[]; every one of these tables has `date` and `created_at` (schema.ts).
+      query => query.unsafeFetchRaw() as Promise<Array<{date: string; created_at: number}>>,
+    ),
+  );
+  return rows.flat().some(row => countsAfterCheck(check, {date: row.date, createdAt: row.created_at}));
+};
+
+/**
+ * Whether any entry on the account follows its count of day `after`, up to
  * `upTo` (thesis S7: a priced balance says when entries follow its last
- * count). Counts only; reads no amount.
+ * count): one dated after that day, or dated on it and counting after the
+ * count (ruling A1, B156). Counts only; reads no amount.
  */
 export const hasEntriesBetween = async (
   userId: string,
@@ -902,31 +961,18 @@ export const hasEntriesBetween = async (
   after: string,
   upTo: string,
 ): Promise<boolean> => {
-  if (after >= upTo) {
+  if (after > upTo) {
     return false;
   }
-  const range = dayRangeClauses(after, upTo);
-  const counts = await Promise.all([
-    ...ENTRY_TABLES.map(table =>
-      database
-        .get(table)
-        .query(Q.where('user_id', userId), Q.where('account_id', accountId), ...range)
-        .fetchCount(),
-    ),
-    database
-      .get('transfers')
-      .query(
-        Q.where('user_id', userId),
-        Q.or(Q.where('from_account_id', accountId), Q.where('to_account_id', accountId)),
-        ...range,
-      )
-      .fetchCount(),
-    database
-      .get('debts')
-      .query(Q.where('user_id', userId), Q.where('account_id', accountId), ...range)
-      .fetchCount(),
-  ]);
-  return counts.some(count => count > 0);
+  if (after < upTo) {
+    const counts = await Promise.all(
+      entryQueriesOf(userId, accountId, dayRangeClauses(after, upTo)).map(query => query.fetchCount()),
+    );
+    if (counts.some(count => count > 0)) {
+      return true;
+    }
+  }
+  return hasEntriesAfterCheckOn(userId, accountId, after);
 };
 
 /** A person (a `debtors` row) as an account: their balance at the end of a day. Above zero they owe you. */
@@ -938,6 +984,8 @@ export interface PersonBalance {
   balance: number;
   icon: string;
   color: string;
+  /** False for a person switched off (`debtor_status`): no screen does it, an old backup can (B166). */
+  active: boolean;
 }
 
 interface RawDebtorRow {
@@ -946,6 +994,8 @@ interface RawDebtorRow {
   type: string;
   icon: string | null;
   color: string;
+  /** A boolean column: SQLite hands back 0 or 1, LokiJS (jest) a boolean. */
+  debtor_status: boolean | number;
 }
 
 const debtUnits = (row: RawDebtRow) => ({
@@ -973,6 +1023,7 @@ export const getPersonBalances = async (userId: string, asOf: string): Promise<P
     balance: fromMoneyUnits(personBalanceUnits(rowsBy.get(d.id) ?? [])),
     icon: d.icon ?? '',
     color: d.color,
+    active: Boolean(d.debtor_status),
   }));
 };
 

@@ -3,9 +3,9 @@ import {useTranslation} from 'react-i18next';
 import type {ParseKeys} from 'i18next';
 import {SheetManager} from 'react-native-actions-sheet';
 import {createRule, type RuleFields} from '../../data/services/recurringService';
-import {formatDate, todayIsoDay} from '../../domain/dates';
+import {formatDate, shiftIsoDay, todayIsoDay} from '../../domain/dates';
 import type {IsoDay} from '../../domain/types';
-import {occurrence, type Cadence, type Recurrence} from '../../domain/recurrence';
+import {firstIndexOnOrAfter, occurrence, type Cadence, type Recurrence} from '../../domain/recurrence';
 import {formatDisplayDate, getWeekdayNames} from '../../platform/dateFormat';
 import {rerunProducers} from '../../pro/producers';
 import {useProFeature} from './useProFeature';
@@ -44,6 +44,17 @@ const recurrenceOf = (cadence: Cadence, day: IsoDay, endDate: IsoDay | null): Re
   startDate: day,
   endDate,
 });
+
+/**
+ * The next day a repeating entry makes its own entry after this one: one step
+ * after its day, or, for a back-dated entry, the first one after `today` (the
+ * ones in between are made when it is saved: saveRepeating, MOVE-1). Spent,
+ * Money in and the Move form all say this day (B103).
+ */
+export const nextRepeatOf = (day: string, cadence: Cadence, today: string): IsoDay => {
+  const recurrence = {cadence, interval: 1, startDate: day, endDate: null};
+  return occurrence(recurrence, firstIndexOnOrAfter(recurrence, 1, shiftIsoDay(today, 1)));
+};
 
 /**
  * The Repeat row of the add forms (Spent and Money in; canvas 2026-11-21,
@@ -92,29 +103,34 @@ export const useRepeat = (day: IsoDay) => {
     }
   }, [choice, t]);
 
-  /** The day after the entry's own: the rule's second occurrence. Null when it does not repeat or ends first. */
+  /**
+   * The next day still to come (B103): the rule's second occurrence, or for a back-dated entry the
+   * first one after today (the ones up to today are made on Save). Null when it does not repeat or
+   * ends first.
+   */
   const next = useMemo((): IsoDay | null => {
     if (cadence === null) {
       return null;
     }
-    const second = occurrence(recurrenceOf(cadence, day, endDate), 1);
-    return endDate !== null && second > endDate ? null : second;
+    const upcoming = nextRepeatOf(day, cadence, todayIsoDay());
+    return endDate !== null && upcoming > endDate ? null : upcoming;
   }, [cadence, day, endDate]);
 
   /**
-   * The "Ends" row (F18): picks the last day, from the next occurrence on.
-   * With one set, the picker opens on it and offers "No end date" to clear it.
+   * The "Ends" row (F18): picks the last day, from the rule's second occurrence on (a back-dated
+   * repeat may end before today). With one set, the picker opens on it and offers "No end date"
+   * to clear it.
    */
   const pickEnd = useCallback(() => {
     void SheetManager.show('date-picker-sheet', {
       payload: {
         selectedDate: endDate === null ? undefined : `${endDate}T00:00:00`,
-        minDate: new Date(`${next ?? day}T00:00:00`),
+        minDate: new Date(`${cadence === null ? day : occurrence(recurrenceOf(cadence, day, null), 1)}T00:00:00`),
         onSelect: (date: Date) => setEndDate(formatDate(date) as IsoDay), // formatDate's default shape is YYYY-MM-DD
         ...(endDate === null ? {} : {clearLabel: t('transaction.noEndDate'), onClear: () => setEndDate(null)}),
       },
     });
-  }, [endDate, next, day, t]);
+  }, [endDate, cadence, day, t]);
 
   return {
     shown,

@@ -74,3 +74,26 @@ it('Paid names what it recorded, and Undo takes the entry back and waits on that
   const [after] = await getRules(seed.userId);
   expect(after?.nextIndex).toBe(0);
 });
+
+/** Audit 2026-12-24 (B115, case CU-109): a move may have no name and has no category to be called by. */
+it('calls an untitled move by where it goes, on its row and for its rule', async () => {
+  const seed = await seedAccounts();
+  const today = todayIsoDay();
+  const move = {target: 'transfer', title: '', categoryId: '', amount: 500, startDate: today} as const;
+  const toFund = await seedRule(seed, {...move, accountId: seed.bank, toAccountId: seed.fund}, today);
+  const toCard = await seedRule(seed, {...move, accountId: seed.bank, toAccountId: seed.card}, today);
+  const due = (ruleId: string): Due => ({
+    ruleId,
+    index: 0,
+    day: today,
+    title: '',
+    target: 'transfer',
+    amount: 500,
+    leaves: true,
+  });
+  const {result} = await renderHookInApp(() => useComingUp([due(toFund), due(toCard)], true));
+  await waitFor(() => expect(result.current.rules).toHaveLength(2));
+  expect(result.current.rows.map(row => row.title)).toEqual(['recurring.moveTo', 'recurring.payBill']);
+  const rule = result.current.rules.find(found => found.id === toFund);
+  expect(rule && result.current.titleOf(rule)).toBe('recurring.moveTo');
+});

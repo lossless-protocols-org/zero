@@ -233,3 +233,18 @@ it('says nothing on the Reminder field when reminders were never asked for', asy
   await fireEvent.press(screen.getByText('recurring.remindSameDay'));
   expect(screen.queryByText('recurring.permissionOff')).toBeNull();
 });
+
+// Audit 2026-12-24 (B175, B168): a rule deleted behind its form says so; an ended rule offers no Pause.
+it('a rule that no longer exists says so in place of an empty form', async () => {
+  await show({ruleId: 'gone'});
+  expect(screen.getByText('common.recordMissing')).toBeTruthy();
+  expect(screen.queryByText('common.update')).toBeNull();
+});
+
+it('an ended rule has no Pause, only Delete', async () => {
+  const id = await seedRule(seed, {cadence: 'everyNDays', endDate: '2026-11-01'}, '2026-11-02');
+  await show({ruleId: id});
+  expect(screen.getByText('recurring.delete')).toBeTruthy();
+  expect(screen.queryByText('recurring.pause')).toBeNull();
+  expect(screen.queryByText('recurring.resume')).toBeNull();
+});
