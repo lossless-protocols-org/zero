@@ -57,6 +57,12 @@ interface CustomBottomSheetProps {
   indicatorStyle?: StyleProp<ViewStyle>;
   onOpen?: () => void;
   onClose?: () => void;
+  /**
+   * The part of the sheet in sight, in percent, as it moves (the library's `onChange`); 100 is the
+   * sheet at rest. The library's scroll view undoes a scroll asked for while the sheet is not at
+   * rest, so a sheet that scrolls its own body asks again at 100 (S-004). Keep it stable.
+   */
+  onPositionChange?: (percent: number) => void;
 }
 
 function CustomBottomSheetComponent({
@@ -73,6 +79,7 @@ function CustomBottomSheetComponent({
   indicatorStyle,
   onOpen,
   onClose,
+  onPositionChange,
 }: Readonly<CustomBottomSheetProps>) {
   const colors = useThemeColors();
   const safeAreaInsets = useSafeAreaInsets();
@@ -156,6 +163,7 @@ function CustomBottomSheetComponent({
       CustomHeaderComponent={renderHeader}
       onOpen={handleOpen}
       onClose={handleClose}
+      onChange={onPositionChange}
       enableGesturesInScrollView={true}
       drawUnderStatusBar={true}
       safeAreaInsets={safeAreaInsets}

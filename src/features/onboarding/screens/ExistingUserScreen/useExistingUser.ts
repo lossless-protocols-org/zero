@@ -60,7 +60,7 @@ interface SyncStats {
   rejectedTransfers: number;
   rejectedRefunds: number;
   rejectedRules: number;
-  /** A-08: a second budget for one month, or one whose category is not in the file. */
+  /** A-08: a second budget for one month, one whose category is not in the file, or (E-003) one of a kind zero does not have. */
   rejectedBudgets: number;
   reassignedToDefaultAccount: number;
   /** W7: entries the restored rules came due for since the backup, made as the restore ended (Pro). */

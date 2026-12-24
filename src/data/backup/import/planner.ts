@@ -44,9 +44,10 @@
  *   total is right either way.
  * - v6: a transfer whose two ends are the same account moves nothing; it is
  *   left out and counted in `rejectedTransfers`.
- * - a category budget whose category is not in the file, and a second budget
- *   for the same month, type and category, are left out and counted in
- *   `rejectedBudgets` (launch item A-08); the first of a pair is kept.
+ * - a category budget whose category is not in the file, a second budget
+ *   for the same month, type and category, and a budget that is neither
+ *   'monthly' nor 'category' (E-003: no screen shows one) are left out and
+ *   counted in `rejectedBudgets` (launch item A-08); the first of a pair is kept.
  * - a debt that names no account (every file before v6) is stored on the
  *   default account, as every debt write is (audit 2026-11-29 H1): changing
  *   the default later moves nothing.
@@ -420,6 +421,12 @@ export const buildImportPlan = (data: ExportData, now: number = Date.now()): Imp
   const budgetsByKey = new Map<string, PlannedBudget>();
   for (const budget of data.budgets) {
     const isCategoryBudget = budget.budgetType === 'category';
+    // E-003: the file's reader takes any text here, and zero has two kinds. Another kind would be
+    // stored, counted under "Budgets" and shown nowhere; it is left out, counted, and said.
+    if (!isCategoryBudget && budget.budgetType !== 'monthly') {
+      rejectedBudgets++;
+      continue;
+    }
     const categoryName = isCategoryBudget ? budget.category?.name : undefined;
     // A category budget without a category (or whose category is not in the
     // file) has nothing to attach to; leave it out, counted, rather than import an orphan.

@@ -127,6 +127,10 @@ export const BudgetSheet: React.FC<SheetProps<'budget-sheet'>> = React.memo(prop
   // S-004: the field takes focus as the sheet opens, and the number pad then shrinks the body. With
   // a few rows of chips above it the field was left below the fold, under Save, and the amount was
   // typed unseen. Whenever the body's room or the field's place changes, the body shows the field.
+  // Second attempt: the library's scroll view puts a scroll back while the sheet is not at rest
+  // (opening, or shifting for the pad: its use-worklet-scrollable.js), and on the iPhone the
+  // layouts come while it still moves, so the scroll asked for here was undone. The sheet says when
+  // it is at rest (100), and the body shows the field again then.
   const bodyRef = useRef<React.ElementRef<typeof ScrollView>>(null);
   const bodyHeight = useRef(0);
   const fieldBottom = useRef(0);
@@ -139,6 +143,14 @@ export const BudgetSheet: React.FC<SheetProps<'budget-sheet'>> = React.memo(prop
     ({nativeEvent: {layout}}: LayoutChangeEvent) => {
       bodyHeight.current = layout.height;
       showField();
+    },
+    [showField],
+  );
+  const handlePosition = useCallback(
+    (percent: number) => {
+      if (percent === 100) {
+        showField();
+      }
     },
     [showField],
   );
@@ -208,6 +220,7 @@ export const BudgetSheet: React.FC<SheetProps<'budget-sheet'>> = React.memo(prop
         },
       }}
       onClose={handleClose}
+      onPositionChange={handlePosition}
       gestureEnabled>
       {/* F95c (I-014): with the number pad up the sheet is held to the room above it. The body scrolls
           and gives way; Save and Remove sit under it, so they stay above the pad. */}

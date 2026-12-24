@@ -21,14 +21,16 @@ jest.mock('react-native-actions-sheet', () => {
     children,
     onOpen,
     onClose,
+    onChange,
   }: {
     CustomHeaderComponent?: unknown;
     children?: unknown;
     onOpen?: () => void;
     onClose?: () => void;
+    onChange?: (position: number) => void;
   }) => (
-    // The library's open and close, kept as props the suite can call.
-    <MockView testID="mock-sheet" onOpen={onOpen} onClose={onClose}>
+    // The library's open, close and position report, kept as props the suite can call.
+    <MockView testID="mock-sheet" onOpen={onOpen} onClose={onClose} onChange={onChange}>
       {/* The sheet passes a rendered header element (or null / undefined) and its children: both are nodes. */}
       {CustomHeaderComponent as React.ReactNode}
       {children as React.ReactNode}
@@ -104,4 +106,15 @@ it('says it is up from its open until its Modal has gone, and runs the caller’
   expect(getAnySheetShown()).toBe(false);
   expect(onOpen).toHaveBeenCalledTimes(1);
   expect(onClose).toHaveBeenCalledTimes(1);
+});
+
+it('hands the sheet’s position to a sheet that asks for it (S-004: 100 is the sheet at rest)', async () => {
+  const onPositionChange = jest.fn();
+  await renderWithTheme(
+    <CustomBottomSheet sheetId="budget-sheet" header={{title: 'Budget'}} onPositionChange={onPositionChange}>
+      <View />
+    </CustomBottomSheet>,
+  );
+  await fireEvent(screen.getByTestId('mock-sheet'), 'change', 100);
+  expect(onPositionChange).toHaveBeenCalledWith(100);
 });

@@ -2,6 +2,10 @@
  * Launch item A-08 (finding F-DATA-04): a restore counts every budget it leaves out.
  * The planner used to drop two kinds of budget with no count: a category budget whose category
  * is not in the file, and a second budget for the same month, type and category.
+ *
+ * E-003 (run 2026-12-25): a budget of a kind zero does not have ("weekly"; the file's reader takes
+ * any text) was planned and counted under "Budgets", then shown nowhere. It is left out and
+ * counted with the others. zero has only ever written 'monthly' and 'category'.
  */
 import {buildImportPlan} from '../../../../../src/data/backup/import/planner';
 import type {ExportData} from '../../../../../src/data/backup/export/validate';
@@ -23,7 +27,7 @@ const dataWith = (budgets: Budget[]): ExportData => ({
   recurring: [],
 });
 
-const overall = (month: string, amount: number): Budget => ({amount, month, budgetType: 'overall'});
+const overall = (month: string, amount: number): Budget => ({amount, month, budgetType: 'monthly'});
 const forCategory = (month: string, amount: number, name?: string): Budget => ({
   amount,
   month,
@@ -59,15 +63,29 @@ describe('buildImportPlan: budgets left out are counted', () => {
       ]),
     );
     expect(plan.budgets.map(budget => [budget.month, budget.budgetType, budget.amount])).toEqual([
-      ['2026-10', 'overall', 500],
+      ['2026-10', 'monthly', 500],
       ['2026-10', 'category', 90],
       ['2026-11', 'category', 40],
     ]);
     expect(plan.stats).toMatchObject({budgets: 3, rejectedBudgets: 2});
   });
 
+  it('counts a budget of a kind zero does not have, and plans only the ones it can show', () => {
+    const plan = buildImportPlan(
+      dataWith([
+        overall('2026-12', 10000),
+        forCategory('2026-12', 3000, 'Food'),
+        {amount: 500, month: '2026-12', budgetType: 'weekly'},
+        {amount: 700, month: '2026-12', budgetType: ''},
+      ]),
+    );
+    expect(plan.budgets.map(budget => budget.budgetType)).toEqual(['monthly', 'category']);
+    expect(plan.stats).toMatchObject({budgets: 2, rejectedBudgets: 2});
+  });
+
   it('every budget in the file is either planned or counted as left out', () => {
     const budgets = [
+      {amount: 500, month: '2026-10', budgetType: 'weekly'},
       overall('2026-10', 500),
       overall('2026-10', 900),
       forCategory('2026-10', 70, 'Gone'),
