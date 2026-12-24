@@ -4,6 +4,7 @@
  * the background, and only one set of listeners however often the root mounts.
  */
 import {AppState, type AppStateStatus} from 'react-native';
+import {throughEmptyAnswer} from '../../harness/emptyAnswer';
 import {createFakeBilling, fakeRecord} from '../../harness/fakeBilling';
 
 interface Loaded {
@@ -73,9 +74,13 @@ it('asks again each time the app returns to the foreground, and not on the way o
   expect(billing.calls).toHaveLength(1);
   expect(store.getEntitlement().state).toBe('subscribed');
 
-  appBecomes('active');
+  await throughEmptyAnswer(async () => {
+    appBecomes('active');
+    await settled();
+  });
   await settled();
-  expect(billing.calls).toHaveLength(2);
+  // The start, the return, and the second question an empty answer needs before Pro ends.
+  expect(billing.calls).toHaveLength(3);
   expect(store.getEntitlement().state).toBe('expired');
 });
 

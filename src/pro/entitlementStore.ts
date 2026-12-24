@@ -2,7 +2,7 @@ import {appendErrorLog} from '../platform/errorLog';
 import {createMmkvPreference} from '../platform/mmkvPreference';
 import {StorageService} from '../platform/storage';
 import type {Billing} from './billing';
-import {NO_ENTITLEMENT, reduce} from './entitlement';
+import {isPro, NO_ENTITLEMENT, reduce} from './entitlement';
 import {reconcile} from './reconcile';
 import {parseEntitlement, type Entitlement, type StoreAnswer} from './schema';
 
@@ -75,6 +75,15 @@ export const STORE_ANSWER_TIMEOUT_MS = 30_000;
  * @internal Read outside this file only by its tests.
  */
 export const RESTORE_TIMEOUT_MS = 5 * 60_000;
+
+/**
+ * How long to wait before asking again when the store says "no purchases" to someone who has Pro.
+ * For a few seconds after the Play Store's data is cleared, Google Play answers with an empty list
+ * while a subscription is active, and that looks exactly like one that has ended. On a Moto g84
+ * (2026-12-24) every question asked 8 s or more after the clearing was answered properly.
+ * @internal Read outside this file only by its tests.
+ */
+export const EMPTY_ANSWER_RECHECK_MS = 15_000;
 
 const TIMED_OUT: StoreAnswer = {kind: 'unknown', reason: 'timeout'};
 
@@ -153,11 +162,25 @@ const summarise = (answer: StoreAnswer): LastStoreAnswer =>
     ? {kind: 'known', records: answer.entitlements.length}
     : {kind: 'unknown', reason: answer.reason};
 
+/**
+ * The store's answer, asked for a second time when it would take Pro away by naming no purchase
+ * at all. The second answer stands, whatever it is: "nothing" again ends Pro, and "cannot say"
+ * changes nothing (L3).
+ */
+const answerToActOn = async (ask: () => Promise<StoreAnswer>, timeoutMs: number): Promise<StoreAnswer> => {
+  const first = await answerWithin(ask, timeoutMs);
+  if (first.kind === 'unknown' || first.entitlements.length > 0 || !isPro(stored.get().state)) {
+    return first;
+  }
+  await new Promise<void>(resolve => setTimeout(resolve, EMPTY_ANSWER_RECHECK_MS));
+  return answerWithin(ask, timeoutMs);
+};
+
 const decide = (ask: () => Promise<StoreAnswer>, now: () => number, timeoutMs: number): Promise<Decided> => {
   const decided = queue.then(async (): Promise<Decided> => {
     let said: LastStoreAnswer | null = null;
     try {
-      const answer = await answerWithin(ask, timeoutMs);
+      const answer = await answerToActOn(ask, timeoutMs);
       said = summarise(answer);
       lastAnswer = said;
       const last = stored.get();

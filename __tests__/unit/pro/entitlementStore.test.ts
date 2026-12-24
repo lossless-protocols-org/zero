@@ -4,6 +4,7 @@
  * nothing, and every refresh reconciles, changed or not. Each test loads the
  * modules afresh, as a cold start does.
  */
+import {throughEmptyAnswer} from '../../harness/emptyAnswer';
 import {createFakeBilling, fakeRecord} from '../../harness/fakeBilling';
 import {getEntitlement} from '../../../src/pro/entitlementStore';
 import type {Entitlement, StoreAnswer} from '../../../src/pro/schema';
@@ -99,13 +100,13 @@ it('keeps Pro when the store cannot say, however long that lasts', async () => {
   expect(storedOn(app)).toEqual(before);
 });
 
-it('ends Pro only when the store answers without it, and records when', async () => {
+it('ends Pro only when the store answers without it (twice: entitlementStore.emptyAnswer), and records when', async () => {
   const app = coldStart();
   const billing = createFakeBilling();
   billing.owns(fakeRecord('zero_pro'));
   await app.store.refreshEntitlement(billing, () => NOW);
   billing.owns();
-  expect(await app.store.refreshEntitlement(billing, () => NOW + DAY)).toMatchObject({
+  expect(await throughEmptyAnswer(() => app.store.refreshEntitlement(billing, () => NOW + DAY))).toMatchObject({
     state: 'expired',
     endedAtMs: NOW + DAY,
   });
@@ -216,7 +217,8 @@ it('keeps the entitlement, logs, and still reconciles if the store breaks its pr
   expect(told).toEqual(['subscribed']);
   // And the queue is not stuck behind the failure.
   billing.owns();
-  expect((await app.store.refreshEntitlement(billing, () => NOW + 2 * DAY)).state).toBe('expired');
+  const ended = await throughEmptyAnswer(() => app.store.refreshEntitlement(billing, () => NOW + 2 * DAY));
+  expect(ended.state).toBe('expired');
 });
 
 it('remembers what the store last said, as a count or a reason, for Diagnostics', async () => {
@@ -244,7 +246,7 @@ it('uses the clock when no time is given', async () => {
   await app.store.refreshEntitlement(billing);
   billing.owns();
   const before = Date.now();
-  const ended = (await app.store.refreshEntitlement(billing)).endedAtMs ?? 0;
+  const ended = (await throughEmptyAnswer(() => app.store.refreshEntitlement(billing))).endedAtMs ?? 0;
   expect(ended).toBeGreaterThanOrEqual(before);
   expect(ended).toBeLessThanOrEqual(Date.now());
 });
@@ -320,7 +322,7 @@ it('tells its listeners of each new decision, and not of an answer that changes 
   expect(heard).toHaveBeenCalledTimes(1);
   stop();
   billing.owns();
-  await app.store.refreshEntitlement(billing, () => NOW);
+  await throughEmptyAnswer(() => app.store.refreshEntitlement(billing, () => NOW));
   expect(heard).toHaveBeenCalledTimes(1);
 });
 
@@ -334,7 +336,7 @@ describe('a payment that was still clearing, on a later run (B-01)', () => {
       billing.owns(fakeRecord('zero_pro_monthly'));
       await first.store.refreshEntitlement(billing, () => NOW - 40 * DAY);
       billing.owns();
-      await first.store.refreshEntitlement(billing, () => NOW - 30 * DAY);
+      await throughEmptyAnswer(() => first.store.refreshEntitlement(billing, () => NOW - 30 * DAY));
     }
     billing.owns(fakeRecord('zero_pro_yearly', 'pending'));
     const waiting = await first.store.refreshEntitlement(billing, () => NOW);

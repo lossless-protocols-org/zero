@@ -3,6 +3,7 @@
  * upgrade at once; a downgrade only when no Pro screen is open, so nobody is
  * thrown out of a form. A cold start is always safe.
  */
+import {throughEmptyAnswer} from '../../harness/emptyAnswer';
 import {createFakeBilling, fakeRecord, type FakeBilling} from '../../harness/fakeBilling';
 
 interface Loaded {
@@ -108,7 +109,7 @@ it('Pro coming back while a downgrade waits cancels it', async () => {
   await store.refreshEntitlement(billing);
   gate.setProScreenOpen(true);
   billing.owns();
-  await store.refreshEntitlement(billing);
+  await throughEmptyAnswer(() => store.refreshEntitlement(billing));
   billing.owns(YEARLY);
   await store.refreshEntitlement(billing);
   gate.setProScreenOpen(false);
