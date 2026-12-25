@@ -122,3 +122,17 @@ it('groups the restored counts', async () => {
   expect(screen.getByText('1,200')).toBeTruthy();
   expect(screen.queryByText('1200')).toBeNull();
 });
+
+// E-004 (25 Dec run, IMP-098): a row was two texts ("Spent", then "1,200"), so TalkBack and VoiceOver stopped
+// on the bare number. A row is one stop that says its name and its count, as a figure line does.
+it('reads each restored row as one stop, its name and its count together', async () => {
+  fileText = JSON.stringify(seedBackup(1200));
+  await renderInApp(<ExistingUserScreen />);
+  await chooseFile();
+  expect(await screen.findByText('existingUser.allDone', {}, {timeout: 4000})).toBeTruthy();
+
+  const spent = screen.getByLabelText('existingUser.restoreSpent, 1,200');
+  expect(spent.props['accessible']).toBe(true);
+  // A row with no count says its name alone, never a count that is not shown.
+  expect(screen.getByLabelText('existingUser.syncProfile').props['accessible']).toBe(true);
+});

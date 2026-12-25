@@ -40,8 +40,16 @@ const SyncStatusItem = memo(
       }
     }, [status, colors]);
 
+    // Grouped the reader's way ("20,005"), as the kept-data dialog (A-480, I-450).
+    const shownCount = status === 'done' && count !== undefined && count > 0 ? formatNumber(count) : undefined;
+
     return (
-      <View style={[gs.rowCenter, gs.py10, gs.borderBottom05, {borderBottomColor: colors.secondaryAccent}]}>
+      // One stop that says the name and its count ("Categories, 4"), as a figure line does: apart,
+      // TalkBack and VoiceOver stopped on the bare number (E-004).
+      <View
+        accessible
+        accessibilityLabel={[label, shownCount].filter(Boolean).join(', ')}
+        style={[gs.rowCenter, gs.py10, gs.borderBottom05, {borderBottomColor: colors.secondaryAccent}]}>
         {statusIcon}
         <PrimaryText
           token="meta"
@@ -49,10 +57,9 @@ const SyncStatusItem = memo(
           color={status === 'done' ? colors.primaryText : colors.secondaryText}>
           {label}
         </PrimaryText>
-        {status === 'done' && count !== undefined && count > 0 && (
+        {shownCount !== undefined && (
           <PrimaryText token="meta" color={colors.secondaryText} variant="number">
-            {/* Grouped the reader's way ("20,005"), as the kept-data dialog (A-480, I-450). */}
-            {formatNumber(count)}
+            {shownCount}
           </PrimaryText>
         )}
       </View>
