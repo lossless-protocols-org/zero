@@ -3,9 +3,9 @@ import Foundation
 import WidgetKit
 
 // Adding to zero without opening it (2.8). Compiled into the app AND the
-// widget extension: Siri, Spotlight, Shortcuts and the Action Button run these
-// in zero's process; the widget's buttons and the Control Center controls run
-// them in the extension. Neither can reach zero's database, which only its
+// widget extension, except the App Shortcuts' intents (app only, below): Siri,
+// Spotlight, Shortcuts and the Action Button run those in zero's process; the
+// widget's buttons and the Control Center controls run theirs in the extension. Neither can reach zero's database, which only its
 // JavaScript writes: an entry is queued in the App Group and the widget
 // redrawn with it at once; the app saves it through its normal services the
 // next time it runs (src/widgets/pendingEntries.ts). Until then it can be
@@ -77,15 +77,13 @@ enum ZeroIntentError: Error, CustomLocalizedStringResourceConvertible {
 /// Queues entries and words what happened, for every intent below.
 @available(iOS 17.0, *)
 enum ZeroEntries {
-  /// zero's ceiling for an amount: the same 10^11 major units as createAmountSchema's MAX_MAJOR_UNITS
-  /// (lower per currency there; the app re-checks every queued entry before saving).
-  static let maxAmount = 1e11
-
   /// Queues an entry; returns what the user is told ("₹120 added to Food").
   @discardableResult
-  static func add(_ kind: PendingEntry.Kind, amount: Double, categoryId: String, title: String) throws -> String {
+  static func add(
+    _ kind: PendingEntry.Kind, amount: Double, categoryId: String, title: String, accountId: String? = nil
+  ) throws -> String {
     guard let snapshot = SharedStore.snapshot(), snapshot.ready else { throw ZeroIntentError.notReady }
-    guard amount.isFinite, amount > 0, amount <= maxAmount else { throw ZeroIntentError.badAmount }
+    guard canSave(amount, snapshot) else { throw ZeroIntentError.badAmount }
     let money = format(amount, snapshot)
     let categoryName = snapshot.categories?.first(where: { $0.id == categoryId })?.name ?? ""
     let name = kind == .income ? snapshot.labels.addIncome : (title.isEmpty ? categoryName : title)
@@ -94,12 +92,33 @@ enum ZeroEntries {
     SharedStore.enqueue(
       PendingEntry(
         id: UUID().uuidString.lowercased(), kind: kind, amount: amount, categoryId: categoryId, title: title,
-        date: PendingEntry.localDateTime(Date())),
+        date: PendingEntry.localDateTime(Date()), accountId: accountId),
       label: label)
     WidgetCenter.shared.reloadAllTimelines()
     return kind == .income
       ? WidgetSnapshot.fill(String(localized: "quickadd_added_income"), [money])
       : WidgetSnapshot.fill(String(localized: "quickadd_added"), [money, categoryName])
+  }
+
+  /// Whether the app can save `amount` as it is in the user's currency: within its largest amount and
+  /// with no more decimals than it has ("12.345" in rupees, "12.5" in yen are refused, as the app's own
+  /// amount field refuses them). Saying "₹12.35 added" for 12.345 named an amount that was never
+  /// queued (B101). Before the money rules are there only zero's ceiling is known; the app rounds
+  /// such an entry to the currency's decimals when it saves it.
+  static func canSave(_ amount: Double, _ snapshot: WidgetSnapshot) -> Bool {
+    guard let decimals = snapshot.money?.maxDecimals else {
+      return amount.isFinite && amount > 0 && amount <= AmountLimits.ceiling
+    }
+    return AmountLimits.holds(amount, decimals: decimals)
+  }
+
+  /// Adds the last expense once more; returns what the user is told.
+  @discardableResult
+  static func repeatLast() throws -> String {
+    guard let last = SharedStore.snapshot()?.last else { throw ZeroIntentError.nothingToRepeat }
+    return try add(
+      .expense, amount: last.amount, categoryId: last.categoryId,
+      title: last.title == last.categoryName ? "" : last.title, accountId: last.accountId)
   }
 
   /// Takes back the last entry made outside the app; returns what the user is told.
@@ -118,7 +137,14 @@ enum ZeroEntries {
   }
 }
 
-// MARK: - Siri, Spotlight, Shortcuts, the Action Button, controls
+// MARK: - Siri, Spotlight, Shortcuts, the Action Button (the app only)
+
+// Not compiled into the widget (ZERO_WIDGET is its condition; launch item D-03).
+// An App Shortcut's intent in the extension's metadata too makes linkd run it
+// there whenever the app is not running, and the extension has no
+// AppShortcutsProvider: "Unable to run App Shortcut". In the app alone, the
+// system launches zero in the background to run it.
+#if !ZERO_WIDGET
 
 @available(iOS 17.0, *)
 struct AddExpenseIntent: AppIntent {
@@ -177,11 +203,7 @@ struct RepeatLastExpenseIntent: AppIntent {
   static let description = IntentDescription("intents_repeat_last_description")
 
   func perform() async throws -> some IntentResult & ProvidesDialog {
-    guard let last = SharedStore.snapshot()?.last else { throw ZeroIntentError.nothingToRepeat }
-    let said = try ZeroEntries.add(
-      .expense, amount: last.amount, categoryId: last.categoryId,
-      title: last.title == last.categoryName ? "" : last.title)
-    return .result(dialog: IntentDialog(stringLiteral: said))
+    .result(dialog: IntentDialog(stringLiteral: try ZeroEntries.repeatLast()))
   }
 }
 
@@ -209,7 +231,23 @@ struct SpendingIntent: AppIntent {
   }
 }
 
+#endif
+
 // MARK: - Widget and snippet buttons (not offered to Siri or Shortcuts)
+
+/// The Control Center "Repeat last" control's action: Repeat last, run in the
+/// widget extension. Its own type because RepeatLastExpenseIntent is an App
+/// Shortcut and so is kept out of the extension (see above).
+@available(iOS 17.0, *)
+struct RepeatLastControlIntent: AppIntent {
+  static let title: LocalizedStringResource = "intents_repeat_last"
+  static let isDiscoverable = false
+
+  func perform() async throws -> some IntentResult {
+    try ZeroEntries.repeatLast()
+    return .result()
+  }
+}
 
 /// Adds an "add again" entry once more.
 @available(iOS 17.0, *)
@@ -220,6 +258,8 @@ struct AddAgainIntent: AppIntent {
   @Parameter(title: "intents_what_for") var title: String
   @Parameter(title: "intents_amount") var amount: Double
   @Parameter(title: "intents_category") var categoryId: String
+  /// The account it was paid from (F34); nil: the default.
+  @Parameter(title: "intents_again") var accountId: String?
 
   init() {}
 
@@ -228,10 +268,11 @@ struct AddAgainIntent: AppIntent {
     title = again.title == again.categoryName ? "" : again.title
     amount = again.amount
     categoryId = again.categoryId
+    accountId = again.accountId
   }
 
   func perform() async throws -> some IntentResult {
-    try ZeroEntries.add(.expense, amount: amount, categoryId: categoryId, title: title)
+    try ZeroEntries.add(.expense, amount: amount, categoryId: categoryId, title: title, accountId: accountId)
     return .result()
   }
 }

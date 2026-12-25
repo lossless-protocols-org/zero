@@ -7,7 +7,11 @@ import {getExpenseRowsSince} from '../../data/services/expenseService';
 import {getMonthAndDaySummary, observeSummaryInputs} from '../../data/services/periodSummaryService';
 import {resolveBudget} from '../../domain/budgetMath';
 import {formatDate} from '../../domain/dates';
-import {getMonthNames} from '../../platform/dateFormat';
+import {formatMonthLabel, getMonthNames} from '../../platform/dateFormat';
+import {DEFAULT_MONTH_START_DAY, monthIndexOfKey, periodFor, periodKeyOf, shiftPeriodKey} from '../../domain/period';
+import {capsOf} from '../../pro/features';
+import {getAppliedPro, subscribeAppliedPro} from '../../pro/proGate';
+import {effectiveMonthStartDay, subscribeMonthStartDay} from '../../pro/monthStart';
 import {formatAmountWithSymbol, formatCurrency} from '../../platform/numberFormat';
 import {moneyFormatSpec, type MoneyFormatSpec} from '../../platform/moneyFormatSpec';
 import {getFormatLocale} from '../../platform/locale';
@@ -26,6 +30,12 @@ import {
 import {afterInteractions} from '../../platform/afterInteractions';
 import {onTimeToInteractive} from '../../platform/startupMarker';
 import {displayCategoryName} from '../../i18n/displayNames';
+import {primaryIncomeCategory} from '../../domain/incomeCategories';
+import {getDueThrough} from '../../data/services/recurringService';
+import {observeTables} from '../../data/services/tableChanges';
+import {billsInBudget} from '../../domain/commitments';
+import {isIsoDay} from '../../domain/dates';
+import {lastDayOf} from '../../domain/period';
 
 /**
  * Keeps the home-screen widget in step with the data (2.8). The only module
@@ -59,16 +69,20 @@ const computeSnapshot = async (now: Date): Promise<WidgetSnapshot> => {
   if (!user) {
     return setupSnapshot(locale, now.getTime());
   }
-  const monthKey = formatDate(now, 'YYYY-MM');
+  // The month it is now, as the user's month start day cuts it (P11; the 1st without Pro). Worked
+  // out from the user row read here, so the widget never depends on a screen having loaded it.
+  const monthStartDay = effectiveMonthStartDay(user.monthStartDay, capsOf(getAppliedPro()));
+  const monthKey = periodKeyOf(now, monthStartDay);
+  const period = periodFor(monthKey, monthStartDay);
   const todayKey = formatDate(now, 'YYYY-MM-DD');
   // "Add again" looks back over this month and the one before; the quick chips over 90 days.
   // One raw read from the earlier of the two covers both (audit 2026-11-08 §8.1: it used to be
   // a 90-day scan plus two month reads that each joined every category).
-  const againStart = `${formatDate(new Date(now.getFullYear(), now.getMonth() - 1, 1), 'YYYY-MM')}-01`;
+  const againStart = periodFor(shiftPeriodKey(monthKey, -1), monthStartDay).start;
   const quickStart = quickWindowStart(now);
   const since = againStart < quickStart ? againStart : quickStart;
   const [summary, budgets, currency, expenseCategories, incomeCategories, rows] = await Promise.all([
-    getMonthAndDaySummary(user.id, monthKey, todayKey),
+    getMonthAndDaySummary(user.id, period, todayKey),
     getBudgetsByMonth(user.id, monthKey),
     getCurrencyByUserId(user.id),
     getAllCategoriesByUserId(user.id, 'expense'),
@@ -76,17 +90,23 @@ const computeSnapshot = async (now: Date): Promise<WidgetSnapshot> => {
     getExpenseRowsSince(user.id, since),
   ]);
   const {month, day: today} = summary;
+  const overall = resolveBudget(
+    budgets.filter(b => b.budgetType === 'monthly'),
+    monthKey,
+  );
+  // Home's "Free" (WID-1): with Pro and a budget, bills still due before the month ends are
+  // already promised. Read exactly as Home's useCommitments reads them.
+  const billsStillDue =
+    overall && capsOf(getAppliedPro()).has('recurring') && isIsoDay(todayKey)
+      ? billsInBudget(await getDueThrough(user.id, todayKey, lastDayOf(period)))
+      : 0;
   const quick = rankQuickCategories(
     expenseCategories,
     rows.filter(row => row.date >= quickStart).map(row => row.categoryId),
   );
   // This month and the one before, nothing later.
-  const recent = rows.filter(row => row.date >= againStart && row.date.slice(0, 7) <= monthKey);
+  const recent = rows.filter(row => row.date >= againStart && row.date < period.next);
   const active = new Set(quick.map(category => category.id));
-  const overall = resolveBudget(
-    budgets.filter(b => b.budgetType === 'monthly'),
-    monthKey,
-  );
   const money = (amount: number): string =>
     currency?.code
       ? formatAmountWithSymbol(amount, currency.code)
@@ -97,14 +117,21 @@ const computeSnapshot = async (now: Date): Promise<WidgetSnapshot> => {
     {
       monthKey,
       todayKey,
-      monthLabel: getMonthNames()[now.getMonth()] ?? monthKey,
+      monthStartDay,
+      // The month's name, or its days when it does not start on the 1st ("7 Nov – 6 Dec").
+      monthLabel:
+        monthStartDay === DEFAULT_MONTH_START_DAY
+          ? (getMonthNames()[monthIndexOfKey(monthKey)] ?? monthKey)
+          : formatMonthLabel(period),
       locale,
       spentMonth: month.spent,
       spentToday: today.spent,
       received: month.received,
       budget: overall?.amount ?? null,
+      billsStillDue,
       quick: quick.map(category => ({id: category.id, name: name(category)})),
-      incomeCategoryId: incomeCategories.find(c => c.categoryStatus !== false)?.id ?? null,
+      // The one money lands in (domain/incomeCategories), as the app's own forms choose it.
+      incomeCategoryId: primaryIncomeCategory(incomeCategories)?.id ?? null,
       again: pickAgain(recent, active),
       last: pickLast(recent, active),
       money: moneyRules(currency?.code || 'USD'),
@@ -118,6 +145,8 @@ const computeSnapshot = async (now: Date): Promise<WidgetSnapshot> => {
       addExpense: t('widget.addExpense'),
       addIncome: t('widget.addIncome'),
       hidden: t('widget.hidden'),
+      hiddenSummary: t('widget.summaryHidden', {month: '%@'}),
+      hiddenIncome: t('widget.incomeHidden'),
       left: amount => t('widget.left', {amount}),
       over: amount => t('widget.over', {amount}),
       incomeLine: (received, kept, keptText) =>
@@ -159,7 +188,8 @@ const FIRST_PUBLISH_FALLBACK_MS = 3000;
  * Starts keeping the widget current; returns the stop function. Publishes
  * once the app is interactive (the language, currency or day may have changed
  * while it was closed), then on every change to a watched table, on return to
- * the foreground, on a language change and on the amounts setting.
+ * the foreground, on a language change, on the amounts setting, when the
+ * day months start on changes, and when Pro starts or ends.
  *
  * The first publish waits for Home's first rows and then for idle: with JSI
  * SQLite every query runs synchronously on the JS thread, and the snapshot's
@@ -173,6 +203,16 @@ export const startWidgetPublisher = (): (() => void) => {
   }
   let timer: ReturnType<typeof setTimeout> | null = null;
   let started = false;
+  // Out of the foreground, timers do not run: a publish left on one waits for the app to come back, and the
+  // widget keeps counting a delete the undo strip committed on the way out (A-482). Then it goes at once.
+  let away = false;
+  const publishNow = (): void => {
+    if (timer) {
+      clearTimeout(timer);
+      timer = null;
+    }
+    void publishWidgetSnapshot();
+  };
   // Entries made outside the app (iOS) are saved first; their writes then
   // schedule a publish through the table watch like any other change, and the
   // focused screen reads them like any other write (useFreshWhileFocused).
@@ -182,6 +222,10 @@ export const startWidgetPublisher = (): (() => void) => {
   const schedule = (): void => {
     if (!started) {
       return; // the first publish is the start-up one, below
+    }
+    if (away) {
+      publishNow();
+      return;
     }
     if (timer) {
       clearTimeout(timer);
@@ -204,14 +248,24 @@ export const startWidgetPublisher = (): (() => void) => {
   };
   const changes = observeSummaryInputs().subscribe(afterFirst());
   const categories = observeCategoryChanges().subscribe(afterFirst());
+  // A rule paused, skipped or edited changes the bills still due, so the widget's "left" (WID-1).
+  const rules = observeTables(['recurring_rules']).subscribe(afterFirst());
   const appState = AppState.addEventListener('change', state => {
+    away = state !== 'active';
     if (state === 'active' && started) {
       catchUp();
+    } else if (away && timer) {
+      publishNow();
     }
   });
   const onLanguage = (): void => schedule();
   i18n.on('languageChanged', onLanguage);
   const unsubscribeAmounts = widgetAmountsPreference.subscribe(schedule);
+  // P11: another month start day (or Pro turning on or off) makes "this month" other days.
+  const unsubscribeMonthStart = subscribeMonthStartDay(schedule);
+  // Pro on or off changes what the widget may show (bills still due, M11), with no data written.
+  // The applied value, as computeSnapshot reads it: a downgrade waits while a Pro screen is open.
+  const unsubscribePro = subscribeAppliedPro(schedule);
 
   let idle: {cancel: () => void} | null = null;
   let fallback: ReturnType<typeof setTimeout> | null = null;
@@ -226,7 +280,14 @@ export const startWidgetPublisher = (): (() => void) => {
     stopWaiting();
     idle = afterInteractions(() => {
       started = true;
-      catchUp();
+      // Launched in the background (an App Shortcut run while zero was not running, D-03): the intent runs
+      // after start-up, so saving the queue now left "Undo last entry" nothing to take back. Out of the
+      // foreground the queue stays queued, as when the app is suspended; coming back saves it (above).
+      if (AppState.currentState === 'active') {
+        catchUp();
+      } else {
+        publishNow();
+      }
     });
   };
   fallback = setTimeout(begin, FIRST_PUBLISH_FALLBACK_MS);
@@ -244,8 +305,11 @@ export const startWidgetPublisher = (): (() => void) => {
     idle?.cancel();
     changes.unsubscribe();
     categories.unsubscribe();
+    rules.unsubscribe();
     appState.remove();
     i18n.off('languageChanged', onLanguage);
     unsubscribeAmounts();
+    unsubscribeMonthStart();
+    unsubscribePro();
   };
 };

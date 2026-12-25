@@ -7,7 +7,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Add expense"
+            "value": "Add spent"
           }
         }
       }
@@ -161,7 +161,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Add expense"
+            "value": "Add spent"
           }
         }
       }
@@ -271,7 +271,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Repeat last expense"
+            "value": "Repeat last spent"
           }
         }
       }
@@ -282,7 +282,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Adds your last expense once more, without opening zero."
+            "value": "Adds your last entry once more, without opening zero."
           }
         }
       }
@@ -403,7 +403,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Add expense"
+            "value": "Add spent"
           }
         }
       }

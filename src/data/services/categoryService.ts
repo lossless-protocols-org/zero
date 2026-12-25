@@ -2,13 +2,19 @@ import {Q} from '@nozbe/watermelondb';
 import {nanoid} from 'nanoid';
 import {database} from '../database/database';
 import {Category} from '../database/models/Category';
+import type {Expense} from '../database/models/Expense';
+import type {Income} from '../database/models/Income';
+import type {RecurringRule} from '../database/models/RecurringRule';
+import type {Budget} from '../database/models/Budget';
 import {sanitizeString, DEFAULTS} from '../../domain/sanitize';
 import {assertUserId} from './assertUserId';
 import type {CategoryData, CategoryKind} from '../../domain/types';
-import {FREE_INCOME_CATEGORIES} from '../../domain/freeTier';
 import {getExpenseRowsSince} from './expenseService';
 import {CATEGORY_SORT_STEP, sortOrderAt} from '../../domain/categoryOrder';
 import {toCategoryKind} from './categoryKind';
+import {noteMergedCategory} from '../../platform/widgetPreferences';
+import {parseBudgetMonth, resolveBudget} from '../../domain/budgetMath';
+import {formatDate, shiftIsoDay} from '../../domain/dates';
 import {
   DEFAULT_INCOME_CATEGORY_COLOR,
   DEFAULT_INCOME_CATEGORY_ICON,
@@ -44,22 +50,38 @@ const sameName = (a: string, b: string): boolean => a.trim().toLowerCase() === b
  * Throws `duplicateName` when another ACTIVE category of the user and kind
  * already has this name. Backups and the Reports donut key categories by name,
  * so two active "Fuel"s would merge there (B2); the form refuses it first,
- * this makes it a rule (audit 2026-11-08 §4.3). Archived ones are not in the
- * way: the user cannot see them. Must run inside a writer.
+ * this makes it a rule (audit 2026-11-08 §4.3). Must run inside a writer.
+ *
+ * With `archivedToo` (a new category, or a change of name), also throws
+ * `nameArchived` when an ARCHIVED one has the name, carrying its id (launch
+ * item A-05): a backup names a category by name alone, so on restore the
+ * archived one's entries, budgets and rules would move to the new one, with
+ * every category figure changed and no word. The screen offers to bring the
+ * archived one back instead. An active clash is reported first.
  */
-const assertNameFree = async (userId: string, kind: CategoryKind, name: string, exceptId?: string): Promise<void> => {
-  const active = await database
-    .get<Category>('categories')
-    .query(Q.where('user_id', userId), Q.where('kind', kind), Q.where('category_status', true))
-    .fetch();
-  if (active.some(c => c.id !== exceptId && sameName(c.name, name))) {
+const assertNameFree = async (
+  userId: string,
+  kind: CategoryKind,
+  name: string,
+  {exceptId, archivedToo}: {exceptId?: string; archivedToo: boolean},
+): Promise<void> => {
+  const others = (
+    await database.get<Category>('categories').query(Q.where('user_id', userId), Q.where('kind', kind)).fetch()
+  ).filter(c => c.id !== exceptId && sameName(c.name, name));
+  if (others.some(c => c.categoryStatus)) {
     throw new CategoryRuleError('duplicateName');
+  }
+  const [archived] = others;
+  if (archivedToo && archived) {
+    throw new CategoryRuleError('nameArchived', archived.id);
   }
 };
 
 /**
- * Creates a new category. Refuses a name an active category of the same kind
- * already has, and a second income category on Free (CategoryRuleError).
+ * Creates a new category. Refuses a name another category of the same kind
+ * already has (CategoryRuleError): 'duplicateName' for an active one,
+ * 'nameArchived' (with its id) for an archived one. Tier-blind (3.0, law L1): how many income
+ * categories a tier may add is the Categories screen's to decide, not the data's.
  */
 export const createCategory = async (
   name: string,
@@ -71,17 +93,7 @@ export const createCategory = async (
   assertUserId(userId, 'category');
   const id = nanoid(24);
   await database.write(async () => {
-    // Free has one income category (domain/freeTier): checked in the same writer as the create.
-    if (kind === 'income') {
-      const incomeCount = await database
-        .get<Category>('categories')
-        .query(Q.where('user_id', userId), Q.where('kind', 'income'))
-        .fetchCount();
-      if (incomeCount >= FREE_INCOME_CATEGORIES) {
-        throw new CategoryRuleError('incomeCategoryLimit');
-      }
-    }
-    await assertNameFree(userId, kind, name);
+    await assertNameFree(userId, kind, name, {archivedToo: true});
     const sortOrder = await nextSortOrder(userId, kind);
     await database.get<Category>('categories').create(cat => {
       cat._raw.id = id;
@@ -99,20 +111,25 @@ export const createCategory = async (
 };
 
 /** The rule a category write broke. */
-type CategoryRule = 'lastIncomeCategory' | 'incomeCategoryLimit' | 'duplicateName';
+type CategoryRule = 'lastIncomeCategory' | 'duplicateName' | 'nameArchived' | 'notMergeable' | 'inUse';
 
 export class CategoryRuleError extends Error {
   readonly rule: CategoryRule;
-  constructor(rule: CategoryRule) {
+  /** With 'nameArchived': the archived category that holds the name, for `unarchiveCategory`. */
+  readonly archivedCategoryId?: string;
+  constructor(rule: CategoryRule, archivedCategoryId?: string) {
     super(`Category rule broken: ${rule}`);
     this.name = 'CategoryRuleError';
     this.rule = rule;
+    this.archivedCategoryId = archivedCategoryId;
   }
 }
 
 /**
- * Soft deletes a category by ID (sets categoryStatus to false). The last
- * active income category cannot go: money in always needs somewhere to land.
+ * Archives a category (sets categoryStatus to false): it leaves the pickers,
+ * and every entry and plan that names it stays, with its figures. A used one
+ * may be archived as in 2.8 (M14b); `unarchiveCategory` brings it back. The
+ * last active income category cannot go: money in always needs somewhere to land.
  */
 export const softDeleteCategoryById = async (categoryId: string): Promise<void> => {
   await database.write(async () => {
@@ -130,6 +147,165 @@ export const softDeleteCategoryById = async (categoryId: string): Promise<void> 
       cat.categoryStatus = false;
     });
   });
+};
+
+/**
+ * Brings an archived category back (M14b): active again, in its old place,
+ * with every entry and plan that still names it. Refuses while an active
+ * category of its kind has its name (CategoryRuleError 'duplicateName'): two
+ * active ones of one name would merge in Reports and backups (B2). An active
+ * category is left as it is. Another ARCHIVED category of the name (data from
+ * before A-05) is not in the way: bringing one back makes that clash no worse.
+ */
+export const unarchiveCategory = async (categoryId: string): Promise<void> => {
+  await database.write(async () => {
+    const category = await database.get<Category>('categories').find(categoryId);
+    if (category.categoryStatus) {
+      return;
+    }
+    await assertNameFree(category.userId, toCategoryKind(category.kind), category.name, {
+      exceptId: category.id,
+      archivedToo: false,
+    });
+    await category.update(cat => {
+      cat.categoryStatus = true;
+    });
+  });
+};
+
+/**
+ * The tables whose rows name a category: entries (expenses, money in) and
+ * plans (repeating rules, budgets). Every `category_id` column in the schema;
+ * a test holds this list to it. Refunds name their expense, so they follow it.
+ * @internal test
+ */
+export const CATEGORY_USERS = ['expenses', 'incomes', 'recurring_rules', 'budgets'] as const;
+
+/**
+ * How many entries and plans name this category (thesis P7: a name may be
+ * removed only when nothing names it). Refunds name their expense, not a
+ * category, so they follow it.
+ */
+export const countCategoryUses = async (categoryId: string): Promise<number> => {
+  const counts = await Promise.all(
+    CATEGORY_USERS.map(table => database.get(table).query(Q.where('category_id', categoryId)).fetchCount()),
+  );
+  return counts.reduce((sum, count) => sum + count, 0);
+};
+
+/**
+ * Deletes a category for good, only when nothing names it (thesis P7; owner
+ * C20, 2026-12-08): Delete on an unused category removes it, so Archived,
+ * which lists every archived category, never shows one the user deleted.
+ * Refused, with nothing written, when an entry or plan names it ('inUse':
+ * merge or archive it instead) or when it is the last active income category.
+ * A widget entry still queued for it lands in the first category still there
+ * (features/widgets/pendingEntries, "a category deleted since the entry was made").
+ */
+export const deleteUnusedCategoryById = async (categoryId: string): Promise<void> => {
+  await database.write(async () => {
+    const category = await database.get<Category>('categories').find(categoryId);
+    if (toCategoryKind(category.kind) === 'income' && category.categoryStatus) {
+      const activeIncome = await database
+        .get<Category>('categories')
+        .query(Q.where('user_id', category.userId), Q.where('kind', 'income'), Q.where('category_status', true))
+        .fetchCount();
+      if (activeIncome <= 1) {
+        throw new CategoryRuleError('lastIncomeCategory');
+      }
+    }
+    if ((await countCategoryUses(categoryId)) > 0) {
+      throw new CategoryRuleError('inUse');
+    }
+    await category.destroyPermanently();
+  });
+};
+
+/**
+ * For a merge: says whether one of the merged category's budget rows must go
+ * because the remaining category already had a budget where that row starts
+ * (thesis section 4, "Merging": the remaining category's budget stays).
+ * - Same stored key (month or repeating start): two rows would compete; the
+ *   remaining category's row stays.
+ * - A month row: goes when the remaining category had a budget in force that
+ *   month (a month row or a repeating one).
+ * - A repeating row from month S: goes when the remaining category had a
+ *   repeating budget in force at S, because moved over it would win from S
+ *   on (a later start beats an earlier one). Kept otherwise: the remaining
+ *   category's own later repeating rows still win from their start.
+ */
+const intoBudgetWins = (intoBudgets: readonly Budget[]): ((month: string) => boolean) => {
+  const intoRows = intoBudgets.map(budget => ({amount: budget.amount, monthKey: parseBudgetMonth(budget.month)}));
+  const intoRepeating = intoRows.filter(row => row.monthKey.kind === 'recurring');
+  const intoStored = new Set(intoBudgets.map(budget => budget.month));
+  return month => {
+    if (intoStored.has(month)) {
+      return true;
+    }
+    const key = parseBudgetMonth(month);
+    return key.kind === 'month'
+      ? resolveBudget(intoRows, key.yearMonth) !== null
+      : resolveBudget(intoRepeating, key.start) !== null;
+  };
+};
+
+/**
+ * Merges two categories of one kind (thesis section 4, "Merging"): every
+ * entry and plan that named `fromId` names `intoId`, `fromId` no longer
+ * exists, and `intoId` is active again (merging removes any closing mark).
+ * Only the totals of the two names change (thesis section 8). A month that
+ * the remaining category had a budget for keeps it, a repeating one
+ * included (see `intoBudgetWins`); the merged one's plan for that month goes. One writer:
+ * all or nothing. Refuses two categories of different users or kinds, or one
+ * category twice (CategoryRuleError 'notMergeable').
+ */
+export const mergeCategories = async (fromId: string, intoId: string): Promise<void> => {
+  await database.write(async () => {
+    const categories = database.get<Category>('categories');
+    const [from] = await categories.query(Q.where('id', fromId)).fetch();
+    const [into] = await categories.query(Q.where('id', intoId)).fetch();
+    if (!from || !into || from.id === into.id || from.userId !== into.userId || from.kind !== into.kind) {
+      throw new CategoryRuleError('notMergeable');
+    }
+    if (!into.categoryStatus) {
+      // Made active again: it must not become a second active category of that name.
+      await assertNameFree(into.userId, toCategoryKind(into.kind), into.name, {
+        exceptId: into.id,
+        archivedToo: false,
+      });
+    }
+    const naming = Q.where('category_id', from.id);
+    const [expenses, incomes, rules, budgets, intoBudgets] = await Promise.all([
+      database.get<Expense>('expenses').query(naming).fetch(),
+      database.get<Income>('incomes').query(naming).fetch(),
+      database.get<RecurringRule>('recurring_rules').query(naming).fetch(),
+      database.get<Budget>('budgets').query(naming).fetch(),
+      database.get<Budget>('budgets').query(Q.where('category_id', into.id)).fetch(),
+    ]);
+    const keepsIntoBudget = intoBudgetWins(intoBudgets);
+    const moved = [...expenses, ...incomes, ...rules].map(row =>
+      row.prepareUpdate(r => {
+        r.categoryId = into.id;
+      }),
+    );
+    const budgetOps = budgets.map(budget =>
+      keepsIntoBudget(budget.month)
+        ? budget.prepareDestroyPermanently()
+        : budget.prepareUpdate(b => {
+            b.categoryId = into.id;
+          }),
+    );
+    await database.batch(
+      ...moved,
+      ...budgetOps,
+      into.prepareUpdate(c => {
+        c.categoryStatus = true;
+      }),
+      from.prepareDestroyPermanently(),
+    );
+  });
+  // A widget entry queued for the merged-away category follows it (pendingEntries).
+  noteMergedCategory(fromId, intoId);
 };
 
 /**
@@ -218,7 +394,13 @@ export const reorderCategories = async (
 };
 
 /**
- * Updates a category by ID
+ * Updates a category by ID. A change of name is refused when another category
+ * of the kind has the new one (CategoryRuleError): 'duplicateName' for an
+ * active one, 'nameArchived' for an archived one (A-05), whether the renamed
+ * category is itself active or archived. A category keeping its own name (an
+ * icon or colour edit, a change of case) is held only to the active-name rule,
+ * and only while it is active, as before: data from before A-05 may already
+ * hold an active and an archived category of one name, and both stay editable.
  */
 export const updateCategoryById = async (
   categoryId: string,
@@ -228,8 +410,14 @@ export const updateCategoryById = async (
 ): Promise<void> => {
   await database.write(async () => {
     const category = await database.get<Category>('categories').find(categoryId);
-    if (newName !== undefined && category.categoryStatus !== false) {
-      await assertNameFree(category.userId, toCategoryKind(category.kind), newName, category.id);
+    if (newName !== undefined) {
+      const renamed = !sameName(category.name, newName);
+      if (renamed || category.categoryStatus !== false) {
+        await assertNameFree(category.userId, toCategoryKind(category.kind), newName, {
+          exceptId: category.id,
+          archivedToo: renamed,
+        });
+      }
     }
     await category.update(cat => {
       if (newName !== undefined) {
@@ -269,8 +457,7 @@ const QUICK_WINDOW_DAYS = 90;
 
 /** The first day ('YYYY-MM-DD', local) of the quick-category window ending at `now`. */
 export const quickWindowStart = (now: Date): string => {
-  const since = new Date(now.getTime() - QUICK_WINDOW_DAYS * 86_400_000);
-  return `${since.getFullYear()}-${String(since.getMonth() + 1).padStart(2, '0')}-${String(since.getDate()).padStart(2, '0')}`;
+  return shiftIsoDay(formatDate(now), -QUICK_WINDOW_DAYS);
 };
 
 /**

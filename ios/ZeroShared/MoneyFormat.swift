@@ -23,8 +23,11 @@ struct MoneyFormat: Codable, Equatable {
   /// `amount` ≥ 0, as the app writes it: whole amounts without decimals,
   /// others with the currency's (at most 2, or all 3 for three-decimal ones).
   func format(_ amount: Decimal) -> String {
-    let isWhole = amount == amount.rounded(scale: 0)
-    let places = maxDecimals == 3 ? 3 : (isWhole ? 0 : min(2, maxDecimals))
+    let shown = min(2, maxDecimals)
+    // Whole or not is decided after rounding to the shown decimals (F89): 499.9997 reads 500, not 500.00.
+    let rounded = abs(amount).rounded(scale: shown)
+    let isWhole = rounded == rounded.rounded(scale: 0)
+    let places = maxDecimals == 3 ? 3 : (isWhole ? 0 : shown)
     let fixed = abs(amount).rounded(scale: places)
     let plain = NSDecimalNumber(decimal: fixed).description(withLocale: Locale(identifier: "en_US_POSIX"))
     let pieces = plain.split(separator: ".", maxSplits: 1).map(String.init)
@@ -73,6 +76,32 @@ extension MoneyFormat {
       return glyphs[d]
     })
     return prefix + number + suffix
+  }
+}
+
+/// What one amount may be in a currency with `decimals` decimals, as the app's
+/// own rule has it (createAmountSchema / getAmountLimits in
+/// src/i18n/validationSchema.ts, largestAmount in src/domain/amountExpression.ts):
+/// at least one minor unit, at most 10^(9+decimals) and never above 10^11, and
+/// no more decimals than the currency has. Siri, Shortcuts and the widget
+/// keypad refuse what the app would refuse, so nothing is said to be added
+/// that the app cannot save as it was said (audit 2026-12-24 B101).
+enum AmountLimits {
+  /// zero's ceiling for any amount: 10^11 major units (MAX_MAJOR_UNITS).
+  static let ceiling: Double = 1e11
+
+  /// The largest amount a currency with `decimals` decimals may hold.
+  static func largest(decimals: Int) -> Double {
+    min(pow(10, Double(9 + max(decimals, 0))), ceiling)
+  }
+
+  /// True when `amount` can be saved as it is. The decimals test is the app's
+  /// (hasAtMostDecimals), with its tolerance for a Double's last bits.
+  static func holds(_ amount: Double, decimals: Int) -> Bool {
+    let factor = pow(10, Double(max(decimals, 0)))
+    guard amount.isFinite, amount >= 1 / factor, amount <= largest(decimals: decimals) else { return false }
+    let scaled = amount * factor
+    return abs(scaled - scaled.rounded()) < 1e-6
   }
 }
 

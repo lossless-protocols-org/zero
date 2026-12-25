@@ -80,7 +80,7 @@ struct MoneyInControl: ControlWidget {
 struct RepeatLastControl: ControlWidget {
   var body: some ControlWidgetConfiguration {
     StaticControlConfiguration(kind: "ZeroRepeatLastControl") {
-      ControlWidgetButton(action: RepeatLastExpenseIntent()) {
+      ControlWidgetButton(action: RepeatLastControlIntent()) {
         Label("intents_repeat_last", systemImage: "arrow.clockwise.circle")
       }
     }

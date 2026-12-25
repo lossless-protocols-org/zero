@@ -32,7 +32,7 @@ export const useBudgetActions = (yearMonth: string, monthLabel: string) => {
   const {t} = useTranslation();
   const dispatch = useAppDispatch();
   const userId = useAppSelector(selectUserId);
-  const {showDialog} = useDialog();
+  const {showChoice} = useDialog();
 
   const reportFailure = useReportFailure('settings.budgetSaveFailed');
 
@@ -74,14 +74,21 @@ export const useBudgetActions = (yearMonth: string, monthLabel: string) => {
       }
       let everyMonth = false;
       if (isRecurring) {
-        // OK = from this month on; Cancel / backdrop = this month only — the
-        // smaller change is the one a stray tap should land on.
-        everyMonth = await showDialog({
+        // Two options and a Cancel (F11, B4). Cancel and a dismiss (backdrop,
+        // back) remove nothing: a stray tap is not a choice.
+        const choice = await showChoice({
           type: 'warning',
           message: t('sheets.removeRecurringPrompt', {month: monthLabel}),
-          okLabel: t('sheets.removeFromThisMonth'),
-          cancelLabel: t('sheets.removeThisMonthOnly'),
+          options: [
+            {key: 'month', label: t('sheets.removeThisMonthOnly')},
+            {key: 'onward', label: t('sheets.removeFromMonth', {month: monthLabel})},
+          ],
+          cancelLabel: t('common.cancel'),
         });
+        if (choice === null) {
+          return;
+        }
+        everyMonth = choice === 'onward';
       }
       try {
         if (everyMonth) {
@@ -95,7 +102,7 @@ export const useBudgetActions = (yearMonth: string, monthLabel: string) => {
       }
       void dispatch(fetchBudgetsByMonth(yearMonth));
     },
-    [userId, yearMonth, monthLabel, dispatch, showDialog, t, reportFailure],
+    [userId, yearMonth, monthLabel, dispatch, showChoice, t, reportFailure],
   );
 
   return {handleBudgetSave, handleBudgetRemove};

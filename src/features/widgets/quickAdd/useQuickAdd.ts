@@ -1,24 +1,30 @@
 import {useCallback, useEffect, useMemo, useState} from 'react';
 import {AccessibilityInfo, Alert, Platform, ToastAndroid} from 'react-native';
 import {useTranslation} from 'react-i18next';
+import type {TFunction} from 'i18next';
 import {useAppDispatch, useAppSelector} from '../../../store/hooks';
 import {selectUserId} from '../../../store/slices/userIdSlice';
 import {selectCurrencyCode} from '../../../store/slices/currencyDataSlice';
 import {fetchExpensesByMonth} from '../../../store/slices/expenseDataSlice';
 import {fetchIncomesByMonth} from '../../../store/slices/incomeDataSlice';
 import {fetchCategories} from '../../../store/slices/categoryDataSlice';
-import {createExpense} from '../../../data/services/expenseService';
+import {createExpense, getExpenseAccountId} from '../../../data/services/expenseService';
+import {EntryAccountError, getAccountById} from '../../../data/services/accountService';
 import type {CategoryData} from '../../../domain/types';
 import {getAllCategoriesByUserId, getQuickCategories} from '../../../data/services/categoryService';
 import {createIncome} from '../../../data/services/incomeService';
 import {ensureYearInCache} from '../../../data/services/availableYearsCache';
 import {createAmountSchema, expenseDescriptionSchema} from '../../../i18n/validationSchema';
-import {displayCategoryName} from '../../../i18n/displayNames';
+import {displayAccountName, displayCategoryName} from '../../../i18n/displayNames';
 import {formatDate, getISODateTime, isIsoDay, toDayKey} from '../../../domain/dates';
 import {appendErrorLog} from '../../../platform/errorLog';
 import {setQuickAddDraft} from '../../../ui/quickAddDraft';
 import {publishWidgetSnapshot} from '../publish';
 import {useFormatAmount} from '../../../ui/hooks/useFormatAmount';
+import {capsOf} from '../../../pro/features';
+import {getAppliedPro} from '../../../pro/proGate';
+import {projectIncomeCategories} from '../../../pro/projection';
+import {monthKeyOf} from '../../../pro/monthStart';
 
 export type QuickAddKind = 'expense' | 'income';
 
@@ -38,6 +44,18 @@ const tell = (message: string, failed: boolean): void => {
   }
 };
 
+/** The name of the account a saved expense is on, as shown; null when it cannot be read (logged). */
+const movedToName = async (expenseId: string, t: TFunction): Promise<string | null> => {
+  try {
+    const accountId = await getExpenseAccountId(expenseId);
+    const account = accountId === null ? null : await getAccountById(accountId);
+    return account ? displayAccountName(account.name, t) : null;
+  } catch (error) {
+    appendErrorLog(error, false);
+    return null;
+  }
+};
+
 /** An expense title is 1–25 characters (expenseSchema); a blank one takes the category's name. */
 const TITLE_MAX = 25;
 
@@ -53,7 +71,16 @@ const TITLE_MAX = 25;
 export interface QuickAddPrefill {
   amount: string;
   text: string;
+  /** The account the repeated entry was paid from: the copy is saved there too (F34). */
+  accountId?: string;
 }
+
+/**
+ * What "Add again" fills the sheet with, from a link's or the launch options' strings: nothing
+ * without an amount; an account only when one is named (F34).
+ */
+export const prefillOf = (amount?: string, title?: string, accountId?: string): QuickAddPrefill | undefined =>
+  amount ? {amount, text: title ?? '', ...(accountId ? {accountId} : {})} : undefined;
 
 export const useQuickAdd = (
   kind: QuickAddKind,
@@ -73,7 +100,10 @@ export const useQuickAdd = (
   const [categories, setCategories] = useState<CategoryData[] | null>(null);
   const [categoryId, setCategoryId] = useState(initialCategoryId);
   const [amount, setAmount] = useState(prefill?.amount ?? '');
-  const [text, setText] = useState(prefill?.text ?? '');
+  // An "add again" title longer than a title can be would turn Save off with no reason shown: cut it.
+  const [text, setText] = useState(() =>
+    kind === 'expense' ? (prefill?.text ?? '').slice(0, TITLE_MAX) : (prefill?.text ?? ''),
+  );
   const [saving, setSaving] = useState(false);
 
   // The user and currency come from the session the sheet's root starts (bootstrapSession).
@@ -86,7 +116,11 @@ export const useQuickAdd = (
     const load = kind === 'income' ? getAllCategoriesByUserId(userId, 'income') : getQuickCategories(userId);
     load
       .then(list => {
-        const active = list.filter(c => c.categoryStatus !== false);
+        // Income chips as this tier lists them: one without Pro (src/pro/projection.ts).
+        const active =
+          kind === 'income'
+            ? projectIncomeCategories(list, capsOf(getAppliedPro())).listed
+            : list.filter(c => c.categoryStatus !== false);
         setCategories(active);
         // A chip that no longer exists (deleted since the widget drew it) falls back to the first.
         setCategoryId(current => (active.some(c => c.id === current) ? current : (active[0]?.id ?? '')));
@@ -99,6 +133,8 @@ export const useQuickAdd = (
 
   const amountSchema = useMemo(() => createAmountSchema(currencyCode), [currencyCode]);
   const category = categories?.find(c => c.id === categoryId);
+  // B21 (manual-2026-12 F37): a typed amount Save refuses says why under its field; none before typing.
+  const amountError = amount.trim() === '' ? undefined : amountSchema.issues(Number(amount))[0]?.message;
   const isValid =
     amountSchema.isValid(Number(amount)) &&
     !!category &&
@@ -114,6 +150,8 @@ export const useQuickAdd = (
     setSaving(true);
     const value = Number(amount);
     const now = getISODateTime();
+    /** The copy an "add again" saved on the default account, its own being unusable now. */
+    let movedId: string | null = null;
     try {
       if (kind === 'income') {
         const day = toDayKey(now);
@@ -121,12 +159,25 @@ export const useQuickAdd = (
           throw new Error(`quick add: not a day: ${day}`);
         }
         await createIncome(userId, {categoryId: category.id, amount: value, date: day, note: text.trim()});
-        await dispatch(fetchIncomesByMonth(formatDate(now, 'YYYY-MM')));
+        await dispatch(fetchIncomesByMonth(monthKeyOf(now)));
       } else {
         const title = (text.trim() || name(category)).slice(0, TITLE_MAX);
-        await createExpense(userId, title, value, '', category.id, now);
+        const accountId = prefill?.accountId || undefined;
+        try {
+          await createExpense(userId, title, value, '', category.id, now, {accountId});
+        } catch (error) {
+          // The repeated entry's account was archived or deleted since: the default takes the copy.
+          if (!(accountId && error instanceof EntryAccountError)) {
+            throw error;
+          }
+          movedId = await createExpense(userId, title, value, '', category.id, now);
+          appendErrorLog(
+            new Error('add again: its account can no longer be paid from; saved on the default account'),
+            false,
+          );
+        }
         ensureYearInCache(userId, Number.parseInt(formatDate(now, 'YYYY'), 10));
-        await dispatch(fetchExpensesByMonth(formatDate(now, 'YYYY-MM')));
+        await dispatch(fetchExpensesByMonth(monthKeyOf(now)));
       }
     } catch (error) {
       appendErrorLog(error, false);
@@ -137,6 +188,23 @@ export const useQuickAdd = (
     // The app's own publisher may not be running (the sheet opened on its own): redraw now.
     await publishWidgetSnapshot();
     const shown = formatAmount(value);
+    if (movedId !== null) {
+      // Not where the person meant it to go: said out loud. Android: a long toast, which outlives the
+      // window. iOS: an alert over the still sheet, which leaves once it is read (one shown while the
+      // sheet goes away can freeze the app, I-038). Either way the sheet closes as usual.
+      const account = await movedToName(movedId, t);
+      const message =
+        account === null
+          ? t('quickAdd.added', {amount: shown, category: name(category)})
+          : t('quickAdd.addedOnOther', {amount: shown, category: name(category), account});
+      if (Platform.OS === 'android') {
+        tell(message, true);
+        leave();
+      } else {
+        Alert.alert(message, undefined, [{text: t('common.ok'), onPress: () => leave()}], {cancelable: false});
+      }
+      return;
+    }
     tell(
       kind === 'income'
         ? t('quickAdd.addedIncome', {amount: shown})
@@ -144,18 +212,19 @@ export const useQuickAdd = (
       false,
     );
     leave();
-  }, [isValid, saving, category, userId, amount, kind, text, dispatch, name, t, formatAmount, leave]);
+  }, [isValid, saving, category, userId, amount, kind, text, prefill, dispatch, name, t, formatAmount, leave]);
 
-  /** The full form, carrying what was typed (expense) or opened fresh (money in). */
+  /** The full form, carrying what was typed (expense) or opened fresh (money in: the sheet asks first, B153). */
   const moreDetails = useCallback(() => {
     if (kind === 'income') {
       leave(() => openFull('income'));
       return;
     }
-    setQuickAddDraft({title: text.trim().slice(0, TITLE_MAX), amount, categoryId});
+    const accountId = prefill?.accountId;
+    setQuickAddDraft({title: text.trim().slice(0, TITLE_MAX), amount, categoryId, ...(accountId ? {accountId} : {})});
     void dispatch(fetchCategories());
     leave(() => openFull('expense'));
-  }, [kind, text, amount, categoryId, dispatch, leave, openFull]);
+  }, [kind, text, amount, categoryId, prefill, dispatch, leave, openFull]);
 
   return {
     userId,
@@ -164,6 +233,7 @@ export const useQuickAdd = (
     setCategoryId,
     amount,
     setAmount,
+    amountError,
     text,
     setText,
     saving,

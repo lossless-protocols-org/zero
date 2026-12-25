@@ -16,3 +16,32 @@ export const fromMoneyUnits = (units: number): number => units / MONEY_SCALE;
 /** Sum of the `amount` field of every row, without float drift. The only way money is added. */
 export const sumAmounts = (rows: ReadonlyArray<{amount: number}>): number =>
   fromMoneyUnits(rows.reduce((sum, row) => sum + toMoneyUnits(row.amount), 0));
+
+/**
+ * An amount shared out over `days`, rounded half away from zero at the
+ * currency's `decimals` (F90, B16). Done in integers: the amount's money
+ * units divided by days and by the scale left over, with the remainder
+ * deciding the half, so 2,319.99 ÷ 6 is 386.67 (a float divide gives
+ * 386.66499…, which a formatter prints as 386.66). No days gives 0.
+ */
+export const amountPerDay = (amount: number, days: number, decimals: number): number => {
+  if (!(days >= 1)) {
+    return 0;
+  }
+  const units = Math.abs(toMoneyUnits(amount));
+  const places = Math.min(Math.max(Math.trunc(decimals), 0), 4);
+  const divisor = Math.trunc(days) * 10 ** (4 - places);
+  let whole = Math.floor(units / divisor);
+  let rest = units - whole * divisor;
+  // A float quotient can land one off near a whole number; the remainder puts it right.
+  if (rest < 0) {
+    whole -= 1;
+    rest += divisor;
+  } else if (rest >= divisor) {
+    whole += 1;
+    rest -= divisor;
+  }
+  const rounded = 2 * rest >= divisor ? whole + 1 : whole;
+  const value = rounded / 10 ** places;
+  return amount < 0 ? -value : value;
+};

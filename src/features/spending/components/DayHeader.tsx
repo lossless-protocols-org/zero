@@ -1,8 +1,6 @@
-import {View} from 'react-native';
 import React, {memo} from 'react';
 import type {ThemeColors} from '../../../ui/hooks/useThemeColors';
-import {PrimaryText} from '../../../ui/atoms/PrimaryText';
-import {Amount} from '../../../ui/atoms/Amount';
+import {SectionHeader} from '../../../ui/molecules/SectionHeader';
 import {gs} from '../../../ui/globalStyles';
 
 /**
@@ -17,14 +15,20 @@ export const DayHeader: React.FC<{
   isBack: boolean;
   colors: ThemeColors;
   edgeToEdge: boolean;
-}> = memo(({label, spend, isBack, colors, edgeToEdge}) => (
-  <View style={[gs.rowBetweenCenter, gs.mb8, gs.mt15, edgeToEdge && gs.px16]}>
-    <PrimaryText size={12} weight="semibold" color={colors.secondaryText}>
-      {label}
-    </PrimaryText>
-    {/* A day whose refunds outweigh its spending reads as money back, not a minus sign. */}
-    <Amount size={12} color={isBack ? colors.accentGreen : colors.secondaryText}>
-      {spend}
-    </Amount>
-  </View>
+  /** Said in words where the figures read badly ("Today, spent ₹52, money in ₹2", H16). */
+  accessibilityLabel?: string;
+  /** The day, `YYYY-MM-DD`: what `onPress` is called with. */
+  date?: string;
+  /** The header opens its day (owner ruling C25). */
+  onPress?: (date: string) => void;
+}> = memo(({label, spend, isBack, colors, edgeToEdge, accessibilityLabel, date, onPress}) => (
+  // A day whose refunds outweigh its spending reads as money back, not a minus sign.
+  <SectionHeader
+    title={label}
+    trailing={spend}
+    trailingColor={isBack ? colors.positive : colors.primaryText}
+    style={edgeToEdge ? gs.px16 : undefined}
+    accessibilityLabel={accessibilityLabel}
+    onPress={onPress && date ? () => onPress(date) : undefined}
+  />
 ));

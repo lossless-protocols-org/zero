@@ -73,9 +73,13 @@ describe('importAllData at scale', () => {
       'categories',
       'debtors',
       'currencies',
+      'accounts',
       'expenses',
+      'recurring',
       'incomes',
       'debts',
+      'transfers',
+      'checkpoints',
       'budgets',
       'writing',
       'committed',
@@ -109,6 +113,6 @@ describe('importAllData at scale', () => {
     for (let i = 1; i < ticksAtPhase.length; i++) {
       expect(ticksAtPhase[i]).toBeGreaterThan(ticksAtPhase[i - 1] ?? Number.NaN);
     }
-    expect(ticksAtPhase).toHaveLength(10);
+    expect(ticksAtPhase).toHaveLength(14);
   });
 });

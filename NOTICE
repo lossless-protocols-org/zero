@@ -44,3 +44,22 @@ icon, the logo and the store artwork, wherever they appear in this repository
 
 If you distribute a modified version of this program, give it a different name
 and different artwork, so that nobody can take it for zero.
+
+
+Distribution through app stores
+-------------------------------
+
+Lossless Protocols, as the copyright holder, publishes zero on Google Play and
+on Apple's App Store. This notice grants no additional permission to anyone
+else to distribute zero, or a work based on it, through Apple's App Store or
+any other store whose terms add restrictions the GNU General Public License
+does not allow. Anyone else may distribute zero only on the terms of the
+GNU General Public License, version 3 or later, with the permission above.
+
+
+Contributions
+-------------
+
+Lossless Protocols can keep publishing zero on the app stores only while it
+holds the rights to every line of it, so outside code contributions are not
+accepted. Bug reports and ideas are welcome; see CONTRIBUTING.md.

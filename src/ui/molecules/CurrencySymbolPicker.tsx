@@ -1,10 +1,12 @@
-import {TouchableOpacity, View, type StyleProp, type ViewStyle} from 'react-native';
+import {TouchableOpacity, View, useWindowDimensions, type StyleProp, type ViewStyle} from 'react-native';
 import React, {useCallback, memo} from 'react';
+import {useTranslation} from 'react-i18next';
 import {useThemeColors} from '../hooks/useThemeColors';
 import {PrimaryText} from '../atoms/PrimaryText';
 import {FlashList, type FlashListProps} from '@shopify/flash-list';
 import {gs} from '../globalStyles';
-import {hexToRgba} from '../colorUtils';
+import {useLargeText} from '../hooks/useLargeText';
+import {STACK_FROM} from './Row';
 
 interface Currency {
   code: string;
@@ -16,6 +18,8 @@ interface CurrencySymbolPickerProps {
   filteredCurrencies?: Array<Currency>;
   selectedCurrency?: Partial<Currency> | null;
   handleCurrencySelect: (currency: Currency) => void;
+  /** The search typed: a search that finds nothing says so, naming it (F07, ruling C1). */
+  query?: string;
   /**
    * Pass true wherever the grid is the scrolling element (the onboarding
    * screen, and the Settings sheet with the sheet's ScrollView as
@@ -42,6 +46,7 @@ const CurrencySymbolPickerComponent: React.FC<CurrencySymbolPickerProps> = ({
   filteredCurrencies,
   selectedCurrency,
   handleCurrencySelect,
+  query = '',
   scrollEnabled = false,
   renderScrollComponent,
   keyboardShouldPersistTaps,
@@ -49,6 +54,13 @@ const CurrencySymbolPickerComponent: React.FC<CurrencySymbolPickerProps> = ({
   style,
 }) => {
   const colors = useThemeColors();
+  const {t} = useTranslation();
+  // S-016: three tiles across leave a name about 100 wide; at the largest sizes every name broke
+  // inside its words and was cut off. The app's two steps: two columns from 1.3× (useLargeText),
+  // one currency a line from 2× (where a Row stacks too).
+  const largeText = useLargeText();
+  const {fontScale} = useWindowDimensions();
+  const columns = !largeText ? 3 : fontScale >= STACK_FROM ? 1 : 2;
 
   const renderCurrencyItem = useCallback(
     ({item: currency}: {item: Currency}) => {
@@ -70,19 +82,21 @@ const CurrencySymbolPickerComponent: React.FC<CurrencySymbolPickerProps> = ({
               gs.p8,
               gs.justifyEvenly,
               {
-                backgroundColor: isSelected ? hexToRgba(colors.accentGreen, 0.25) : colors.secondaryAccent,
-                borderColor: isSelected ? colors.accentGreen : colors.secondaryContainerColor,
+                // X12: the one selected pair (ink fill, onInk words), as every other choice.
+                backgroundColor: isSelected ? colors.primaryText : colors.controlFill,
+                borderColor: isSelected ? colors.primaryText : colors.controlFill,
               },
             ]}>
             <View style={gs.rowBetweenCenter}>
-              <PrimaryText size={20} color={colors.primaryText} variant="number">
+              <PrimaryText token="barTitle" color={isSelected ? colors.onInk : colors.primaryText} variant="number">
                 {currency.symbol}
               </PrimaryText>
-              <PrimaryText size={13} color={colors.primaryText}>
+              <PrimaryText token="meta" color={isSelected ? colors.onInk : colors.primaryText}>
                 {currency.code}
               </PrimaryText>
             </View>
-            <PrimaryText size={10} color={colors.primaryText} numberOfLines={2}>
+            {/* O6: a name is words, so 13 `meta` (micro is for ticks and badges), on up to three lines. */}
+            <PrimaryText token="meta" color={isSelected ? colors.onInk : colors.primaryText} numberOfLines={3}>
               {currency.name}
             </PrimaryText>
           </View>
@@ -95,15 +109,22 @@ const CurrencySymbolPickerComponent: React.FC<CurrencySymbolPickerProps> = ({
   return (
     <View style={[gs.wFull, gs.mb10, gs.minH2, style]}>
       <FlashList
+        // Made anew when the text size changes the columns: the list lays its cells out for one count.
+        key={columns}
         data={filteredCurrencies}
         renderItem={renderCurrencyItem}
-        numColumns={3}
+        numColumns={columns}
         keyExtractor={item => item.code}
         scrollEnabled={scrollEnabled}
         renderScrollComponent={renderScrollComponent}
         keyboardShouldPersistTaps={keyboardShouldPersistTaps}
         keyboardDismissMode={keyboardDismissMode}
         extraData={selectedCurrency?.code}
+        ListEmptyComponent={
+          <PrimaryText token="body" color={colors.secondaryText} style={gs.mt10}>
+            {t('chooseCurrency.noMatch', {query: query.trim()})}
+          </PrimaryText>
+        }
       />
     </View>
   );

@@ -9,6 +9,7 @@
 import {PermissionsAndroid, Platform} from 'react-native';
 import * as errorLog from '../../../src/platform/errorLog';
 import {
+  crashedSincePrompt,
   getUnreportedFatal,
   logRejection,
   markRejectionHandled,
@@ -59,11 +60,10 @@ describe('unhandled rejections', () => {
     expect(errorLog.getErrorLog()).toEqual([]);
   });
 
-  it('a non-Error reason keeps its content', () => {
+  // E-09 (launch fix run): its keys and its error code; other text in it may be the user's and is replaced.
+  it('a non-Error reason keeps its shape and its code', () => {
     recordUnhandledRejection({code: 'E_PICKER', reason: 'cancelled'});
-    expect(errorLog.getErrorLog()[0]?.message).toBe(
-      'Unhandled promise rejection: {"code":"E_PICKER","reason":"cancelled"}',
-    );
+    expect(errorLog.getErrorLog()[0]?.message).toBe('Unhandled promise rejection: {code: E_PICKER, reason: <text>}');
   });
 
   it('the next-launch prompt asks about an unhandled rejection, not only about fatals', () => {
@@ -74,6 +74,26 @@ describe('unhandled rejections', () => {
     expect(getUnreportedFatal(entries, null)?.timestamp).toBe('2026-10-26T11:00:00.000Z');
     expect(getUnreportedFatal(entries, '2026-10-26T11:00:00.000Z')).toBeNull();
     expect(getUnreportedFatal([entry({})], null)).toBeNull();
+  });
+});
+
+describe('crashedSincePrompt', () => {
+  const at = (hour: string) => `2026-10-26T${hour}:00:00.000Z`;
+
+  it('a crash logged after the asked entry counts, even with an earlier time (clock set back)', () => {
+    const entries = [entry({timestamp: at('11'), unhandled: true}), entry({timestamp: at('09'), fatal: true})];
+    expect(crashedSincePrompt(entries, at('11'))).toBe(true);
+  });
+
+  it('a crash already asked about does not count again when a later background error repeats', () => {
+    // The repeat took a new time, so the asked timestamp is no longer in the log.
+    const entries = [entry({timestamp: at('09'), fatal: true}), entry({timestamp: at('12'), unhandled: true})];
+    expect(crashedSincePrompt(entries, at('11'))).toBe(false);
+  });
+
+  it('with nobody asked yet, any crash counts', () => {
+    expect(crashedSincePrompt([entry({timestamp: at('09'), fatal: true})], null)).toBe(true);
+    expect(crashedSincePrompt([entry({timestamp: at('09'), unhandled: true})], null)).toBe(false);
   });
 });
 

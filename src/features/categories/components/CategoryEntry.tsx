@@ -1,31 +1,36 @@
-import {TouchableOpacity, View} from 'react-native';
+import {StyleSheet, TouchableOpacity, View, useWindowDimensions} from 'react-native';
 import React, {useCallback, memo} from 'react';
 import {useTranslation} from 'react-i18next';
 import {PrimaryView} from '../../../ui/atoms/PrimaryView';
 import {FormScroll} from '../../../ui/atoms/FormScroll';
-import {AppHeader} from '../../../ui/atoms/AppHeader';
+import {AppBar} from '../../../ui/molecules/AppBar';
+import {STACK_FROM} from '../../../ui/molecules/Row';
+import {HintDisclosure} from '../../../ui/molecules/HintDisclosure';
 import {CustomInput} from '../../../ui/atoms/CustomInput';
 import {PrimaryText} from '../../../ui/atoms/PrimaryText';
 import {Icon} from '../../../ui/atoms/Icons';
 import {PrimaryButton} from '../../../ui/atoms/PrimaryButton';
 import {useThemeColors} from '../../../ui/hooks/useThemeColors';
 import {goBack} from '../../../platform/navigationUtils';
-import {categorySchema} from '../../../i18n/validationSchema';
 import {displayCategoryName} from '../../../i18n/displayNames';
 import {SheetManager} from 'react-native-actions-sheet';
 import {logRejection} from '../../../platform/errorLog';
-import {gs} from '../../../ui/globalStyles';
+import {MIN_TOUCH, gs} from '../../../ui/globalStyles';
 import {useCategoryForm, type EditedCategory} from '../hooks/useCategoryForm';
-import type {CategoryChoice} from '../../../domain/types';
+import type {CategoryChoice, CategoryKind} from '../../../domain/types';
+import {useDiscardGuard} from '../../../ui/hooks/useDiscardGuard';
 
 interface CategoryEntryProps {
   /** The category being edited; absent when adding one. */
   editing?: EditedCategory;
+  /** What a new category is for; an edit keeps its own kind. */
+  kind?: CategoryKind;
 }
 
-const CategoryEntryComponent: React.FC<CategoryEntryProps> = ({editing}) => {
+const CategoryEntryComponent: React.FC<CategoryEntryProps> = ({editing, kind = 'expense'}) => {
   const {t} = useTranslation();
   const colors = useThemeColors();
+  const stackTiles = useWindowDimensions().fontScale >= STACK_FROM;
   const {
     categoryName,
     setCategoryName,
@@ -33,14 +38,17 @@ const CategoryEntryComponent: React.FC<CategoryEntryProps> = ({editing}) => {
     setSelectedIcon,
     selectedColor,
     setSelectedColor,
-    selectedCategories,
     selectedCategoryNames,
     toggleCategorySelection,
     filteredCategories,
     isDuplicate,
-    isValid,
+    canSave,
     save,
-  } = useCategoryForm(editing);
+    kind: formKind,
+    nameSchema,
+  } = useCategoryForm(editing, kind);
+  // F143 (A4): Back asks before dropping a change (a picked suggestion counts as one)
+  useDiscardGuard([categoryName, selectedIcon, selectedColor, [...selectedCategoryNames]]);
 
   const handleOpenIconPicker = useCallback(() => {
     void SheetManager.show('icon-picker-sheet', {
@@ -75,34 +83,31 @@ const CategoryEntryComponent: React.FC<CategoryEntryProps> = ({editing}) => {
           key={category.name}
           onPress={() => toggleCategorySelection(category)}
           activeOpacity={0.7}
+          // F77 (A-035): 36 drawn in a 48 box, the box the target (a slop is not measured). The 6 above
+          // and below replace the chip's 8 bottom margin.
+          style={[gs.mr8, gs.maxWFull, styles.chipBox]}
           accessibilityRole="button"
           accessibilityState={{selected: isSelected}}
           accessibilityLabel={displayCategoryName(category.name, t)}>
           <View
             style={[
-              gs.py8,
-              gs.minTouch,
+              styles.chip,
               gs.px14,
-              gs.mr8,
-              gs.mt5,
               gs.rounded12,
               gs.rowCenter,
               gs.gap6,
-              {backgroundColor: isSelected ? colors.primaryText : colors.secondaryAccent},
+              {backgroundColor: isSelected ? colors.primaryText : colors.containerColor},
             ]}>
             {category.icon ? (
-              <Icon
-                dynamicName={category.icon}
-                size={16}
-                color={isSelected ? colors.buttonText : (category.color ?? colors.secondaryText)}
-              />
+              <Icon dynamicName={category.icon} size={16} color={isSelected ? colors.onInk : colors.primaryText} />
             ) : null}
             <PrimaryText
-              size={13}
+              token="meta"
               weight={isSelected ? 'semibold' : 'regular'}
-              numberOfLines={1}
-              style={gs.maxW220}
-              color={isSelected ? colors.buttonText : colors.primaryText}>
+              // F78: no one-line cap; at the largest text 'Insurance' read 'Insura'. The chip grows instead.
+              // E-11: bounded by the row, not by 220 pt, which split a long name inside a word.
+              style={gs.flexShrink}
+              color={isSelected ? colors.onInk : colors.primaryText}>
               {displayCategoryName(category.name, t)}
             </PrimaryText>
           </View>
@@ -114,30 +119,45 @@ const CategoryEntryComponent: React.FC<CategoryEntryProps> = ({editing}) => {
 
   return (
     <PrimaryView colors={colors}>
-      <FormScroll contentStyle={gs.justifyBetween}>
+      <AppBar
+        variant="form"
+        title={
+          editing
+            ? t('category.editTitle')
+            : formKind === 'income'
+              ? t('category.addIncomeTitle')
+              : t('category.addTitle')
+        }
+        leading="back"
+        onLeading={goBack}
+      />
+      <FormScroll
+        footer={
+          <PrimaryButton
+            onPress={() => logRejection(save())}
+            colors={colors}
+            buttonTitle={editing ? t('common.update') : t('common.add')}
+            // A duplicate or invalid typed name blocks saving even when chips are picked:
+            // otherwise the chips would save and the typed name silently would not (B186).
+            disabled={!canSave}
+          />
+        }>
         <View>
-          <View style={[gs.mb20, gs.mt20]}>
-            <AppHeader
-              onPress={goBack}
-              colors={colors}
-              text={editing ? t('category.editTitle') : t('category.addTitle')}
-            />
-          </View>
-
           <CustomInput
             colors={colors}
             input={categoryName}
             setInput={setCategoryName}
-            placeholder={t('category.namePlaceholder')}
+            placeholder={t(formKind === 'income' ? 'category.incomeNamePlaceholder' : 'category.namePlaceholder')}
             label={t('category.nameLabel')}
-            schema={categorySchema}
+            schema={nameSchema}
             externalError={isDuplicate ? t('validation.duplicateCategory') : undefined}
           />
 
-          <PrimaryText size={12} color={colors.secondaryText} style={gs.mb8}>
+          <PrimaryText token="meta" color={colors.secondaryText} style={styles.label}>
             {t('category.appearanceLabel')}
           </PrimaryText>
-          <View style={[gs.row, gs.gap8, gs.mb15]}>
+          {/* From 2× the tiles stack, as rows do: side by side "Icon" broke as "Ico|n" (E-11, W11 iOS). */}
+          <View testID="appearance-tiles" style={[stackTiles ? styles.tilesStacked : gs.row, gs.gap8]}>
             <TouchableOpacity
               onPress={handleOpenIconPicker}
               accessibilityRole="button"
@@ -147,19 +167,21 @@ const CategoryEntryComponent: React.FC<CategoryEntryProps> = ({editing}) => {
                 gs.px14,
                 gs.rounded12,
                 gs.rowCenter,
-                gs.gap8,
-                gs.flex1,
+                gs.gap10,
+                // Stacked, each tile is as tall as its words: flex 1 in a column could squeeze it.
+                stackTiles ? null : gs.flex1,
                 {backgroundColor: colors.secondaryAccent},
               ]}>
               <View style={[gs.size32, gs.roundedFull, gs.center, {backgroundColor: colors.containerColor}]}>
+                {/* An icon is always shown (shapes until one is picked), so the action is always "Change" (CAT-3). */}
                 <Icon dynamicName={selectedIcon ?? 'shapes'} size={16} color={colors.primaryText} />
               </View>
               <View style={gs.flex1}>
-                <PrimaryText size={11} color={colors.secondaryText}>
+                <PrimaryText token="meta" color={colors.secondaryText}>
                   {t('category.iconLabel')}
                 </PrimaryText>
-                <PrimaryText size={13} weight="medium">
-                  {selectedIcon ? t('common.change') : t('common.choose')}
+                <PrimaryText token="meta" weight="medium">
+                  {t('common.change')}
                 </PrimaryText>
               </View>
             </TouchableOpacity>
@@ -173,19 +195,20 @@ const CategoryEntryComponent: React.FC<CategoryEntryProps> = ({editing}) => {
                 gs.px14,
                 gs.rounded12,
                 gs.rowCenter,
-                gs.gap8,
-                gs.flex1,
+                gs.gap10,
+                // Stacked, each tile is as tall as its words: flex 1 in a column could squeeze it.
+                stackTiles ? null : gs.flex1,
                 {backgroundColor: colors.secondaryAccent},
               ]}>
               <View
-                style={[gs.size32, gs.roundedFull, gs.center, {backgroundColor: selectedColor ?? colors.accentGreen}]}
+                style={[gs.size32, gs.roundedFull, gs.center, {backgroundColor: selectedColor ?? colors.positiveFill}]}
               />
               <View style={gs.flex1}>
-                <PrimaryText size={11} color={colors.secondaryText}>
+                <PrimaryText token="meta" color={colors.secondaryText}>
                   {t('category.colorLabel')}
                 </PrimaryText>
-                <PrimaryText size={13} weight="medium">
-                  {selectedColor ? t('common.change') : t('common.choose')}
+                <PrimaryText token="meta" weight="medium">
+                  {t('common.change')}
                 </PrimaryText>
               </View>
             </TouchableOpacity>
@@ -193,32 +216,35 @@ const CategoryEntryComponent: React.FC<CategoryEntryProps> = ({editing}) => {
 
           {filteredCategories.length !== 0 && !editing ? (
             <>
-              <View style={[gs.rowCenter, gs.gap8, gs.mb8]}>
-                <View style={[gs.flex1, gs.hairline, {backgroundColor: colors.secondaryAccent}]} />
-                <PrimaryText size={11} color={colors.secondaryText}>
-                  {t('category.orPickFromDefaults')}
-                </PrimaryText>
-                <View style={[gs.flex1, gs.hairline, {backgroundColor: colors.secondaryAccent}]} />
-              </View>
+              <PrimaryText token="meta" color={colors.secondaryText} style={[gs.textCenter, styles.defaultsLine]}>
+                {t('category.orPickFromDefaults')}
+              </PrimaryText>
               {/* Wrapped, not a non-scrolling horizontal list: ten chips in one
                 row overflowed narrow phones and the last ones could not be
                 reached at all (bug sheet #12). */}
-              <View style={[gs.row, gs.wrap, gs.mt5]}>{filteredCategories.map(renderDefaultCategoryItem)}</View>
+              <View style={[gs.row, gs.wrap]}>{filteredCategories.map(renderDefaultCategoryItem)}</View>
             </>
           ) : null}
-        </View>
 
-        <PrimaryButton
-          onPress={() => logRejection(save())}
-          colors={colors}
-          buttonTitle={editing ? t('common.update') : t('common.add')}
-          // A duplicate typed name blocks saving even when chips are picked:
-          // otherwise the chips would save and the typed name silently would not.
-          disabled={isDuplicate || (!isValid && selectedCategories.length === 0)}
-        />
+          {/* C6 (D-J): what a category is, in plain words; it teaches, then steps behind an (i). */}
+          <View style={styles.note}>
+            <HintDisclosure id="category.whatItIs" text={t('category.whatItIsPlain')} />
+          </View>
+        </View>
       </FormScroll>
     </PrimaryView>
   );
 };
 
 export const CategoryEntry = memo(CategoryEntryComponent);
+
+// As drawn (canvas a-cat-add).
+const styles = StyleSheet.create({
+  tilesStacked: {flexDirection: 'column'},
+  label: {marginTop: 4, marginBottom: 6},
+  defaultsLine: {marginTop: 18, marginBottom: 12, lineHeight: 15},
+  // Drawn 36 tall at normal sizes; a minimum, so the chip grows with the text (F78).
+  chip: {minHeight: 36, paddingVertical: 6},
+  chipBox: {minHeight: MIN_TOUCH, justifyContent: 'center'},
+  note: {marginTop: 12, marginHorizontal: 3},
+});

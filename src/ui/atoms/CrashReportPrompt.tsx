@@ -4,6 +4,7 @@ import {afterInteractions} from '../../platform/afterInteractions';
 import {useTranslation} from 'react-i18next';
 import {useDialog} from '../context/DialogContext';
 import {
+  crashedSincePrompt,
   formatErrorReport,
   getErrorLog,
   getLastCrashPromptedAt,
@@ -31,7 +32,7 @@ import {getReportMeta} from '../../platform/reportMeta';
  * data, no names, no identifiers.
  */
 export const CrashReportPrompt = () => {
-  const {showDialog} = useDialog();
+  const {showChoice} = useDialog();
   const {t} = useTranslation();
   const askedRef = useRef(false);
 
@@ -51,7 +52,7 @@ export const CrashReportPrompt = () => {
     setLastCrashPromptedAt(fatal.timestamp);
     // A crash since the last prompt decides the wording, even if a background
     // error happened after it.
-    const crashed = entries.some(e => e.fatal && (!lastPromptedAt || e.timestamp > lastPromptedAt));
+    const crashed = crashedSincePrompt(entries, lastPromptedAt);
     // A non-fatal error that repeats every session is asked about once, not every launch.
     if (!crashed && getLastPromptedMessage() === fatal.message) {
       return;
@@ -61,14 +62,15 @@ export const CrashReportPrompt = () => {
     // Let the first screen settle so the dialog doesn't fight the splash.
     const task = afterInteractions(() => {
       void (async () => {
-        const wantsToShare = await showDialog({
+        const choice = await showChoice({
           type: 'warning',
           // An unhandled rejection did not close the app; say what actually happened.
           message: t(crashed ? 'crashReport.message' : 'crashReport.unhandledMessage'),
           okLabel: t('crashReport.share'),
           cancelLabel: t('crashReport.notNow'),
         });
-        if (!wantsToShare) {
+        // Not now and a dismiss both share nothing; the entry is not asked about again either way.
+        if (choice !== 'ok') {
           return;
         }
         const report = formatErrorReport(entries, getReportMeta());
@@ -80,7 +82,7 @@ export const CrashReportPrompt = () => {
       })();
     });
     return () => task.cancel();
-  }, [showDialog, t]);
+  }, [showChoice, t]);
 
   return null;
 };

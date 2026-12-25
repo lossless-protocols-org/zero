@@ -7,6 +7,8 @@ import type {ThemeColors} from '../../../ui/hooks/useThemeColors';
 import {buildGeometry, buildSegments, segmentAtPoint, SEGMENT_GAP_WIDTH, type DonutSlice} from '../donutGeometry';
 import {gs} from '../../../ui/globalStyles';
 import {formatPercent} from '../../../platform/numberFormat';
+import {categoryShare} from '../../../domain/categoryShare';
+import {useTranslation} from 'react-i18next';
 
 interface DonutChartProps {
   data: Array<DonutSlice>;
@@ -58,6 +60,7 @@ const DonutChartComponent: React.FC<DonutChartProps> = ({
   accessibilityLabel,
 }) => {
   const {width} = useWindowDimensions();
+  const {t} = useTranslation();
   const [selectedKey, setSelectedKey] = useState<string | null>(null);
 
   const geometry = useMemo(
@@ -108,7 +111,12 @@ const DonutChartComponent: React.FC<DonutChartProps> = ({
     });
   }, [segments, geometry, center, expand]);
 
-  const percent = selected ? Math.round(selected.fraction * 100) : 0;
+  // B178: the picked slice's share by the rule its row uses (domain/categoryShare): "<1%", never "0%".
+  const share = selected ? categoryShare(selected.fraction, 1) : null;
+  const shareText =
+    share?.kind === 'underOne'
+      ? t('reports.underOnePercent', {percent: formatPercent(1)})
+      : formatPercent(share?.kind === 'percent' ? share.percent : 0);
   const centreWidth = geometry.innerRadius * 1.7;
 
   return (
@@ -175,14 +183,14 @@ const DonutChartComponent: React.FC<DonutChartProps> = ({
 
       {selected ? (
         <View style={[gs.center, gs.absolute, {width: canvas, height: canvas}]} pointerEvents="none">
-          <PrimaryText size={12} color={colors.secondaryText} numberOfLines={1} style={{maxWidth: centreWidth}}>
+          <PrimaryText token="meta" color={colors.secondaryText} numberOfLines={1} style={{maxWidth: centreWidth}}>
             {selected.label ?? selected.key}
           </PrimaryText>
-          <Amount size={18} weight="semibold" color={colors.primaryText} style={{maxWidth: centreWidth}}>
+          <Amount token="barTitle" weight="semibold" color={colors.primaryText} style={{maxWidth: centreWidth}}>
             {formatValue ? formatValue(selected.value) : String(selected.value)}
           </Amount>
-          <PrimaryText size={11} weight="semibold" variant="number" color={selected.color}>
-            {formatPercent(percent)}
+          <PrimaryText token="micro" weight="semibold" variant="number" color={selected.color}>
+            {shareText}
           </PrimaryText>
         </View>
       ) : null}

@@ -5,6 +5,8 @@
  */
 import {StorageService} from '../../../src/platform/storage';
 import {CLEARED_PREFIXES, KEPT_KEYS, wipeUserStorage} from '../../../src/platform/storageInventory';
+import {autoBackupOnPreference} from '../../../src/platform/backupPreferences';
+import {booleanValue, createMmkvPreference} from '../../../src/platform/mmkvPreference';
 import fs from 'node:fs';
 import {fromRoot} from '../../harness/paths';
 
@@ -67,5 +69,22 @@ describe('MMKV inventory', () => {
       'swipe_tutorial_seen_home',
     ]);
     expect(StorageService.getAllKeys().sort()).toEqual([...KEPT_KEYS].sort());
+  });
+
+  it('after the wipe every preference reads its fallback, not its cached value', () => {
+    // A cached "on" outlived Delete all data, so leaving zero wrote the emptied data over today's file.
+    autoBackupOnPreference.set(true);
+    const kept = createMmkvPreference<boolean>('swipeActionsEnabled', booleanValue, true);
+    kept.set(false);
+    const seen: boolean[] = [];
+    const unsubscribe = autoBackupOnPreference.subscribe(() => seen.push(autoBackupOnPreference.get()));
+
+    wipeUserStorage();
+
+    expect(autoBackupOnPreference.get()).toBe(false);
+    expect(seen).toEqual([false]);
+    // A kept key still reads what was stored.
+    expect(kept.get()).toBe(false);
+    unsubscribe();
   });
 });

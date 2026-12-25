@@ -27,7 +27,11 @@ const CASES: Array<[string, string]> = [
   ['BRL', 'pt-BR'],
   ['CHF', 'de-CH'],
 ];
-const AMOUNTS = [0, 1, 7, 99.5, 120, 1234, 12_345.67, 45_029, 100_000, 1_234_567.25, 98_765_432];
+// The last three round to a whole number in a two-decimal currency (manual-2026-12 F89/F89b): whole
+// or decimals is chosen after rounding, so ₹500 not ₹500.00, ₹1 not ₹1.00, ₹0 not ₹0.00.
+const AMOUNTS = [
+  0, 1, 7, 99.5, 120, 1234, 12_345.67, 45_029, 100_000, 1_234_567.25, 98_765_432, 499.9997, 0.999, 0.004,
+];
 
 describe.each(CASES)('%s in %s', (currency, locale) => {
   const spec = moneyFormatSpec(currency, locale);

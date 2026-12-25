@@ -96,7 +96,10 @@ export const moneyFormatSpec = (currencyCode: string, locale?: string): MoneyFor
  * @internal test — the Swift twin is the production caller.
  */
 export const formatWithMoneySpec = (spec: MoneyFormatSpec, amount: number): string => {
-  const digits = spec.maxDecimals === 3 ? 3 : Number.isInteger(amount) ? 0 : Math.min(2, spec.maxDecimals);
+  const shown = Math.min(2, spec.maxDecimals);
+  // Whole or not is decided after rounding to the shown decimals (F89): 499.9997 reads 500, not 500.00.
+  const wholeOnceRounded = Number.isInteger(Math.round(Math.abs(amount) * 10 ** shown) / 10 ** shown);
+  const digits = spec.maxDecimals === 3 ? 3 : wholeOnceRounded ? 0 : shown;
   const [whole = '0', fraction = ''] = Math.abs(amount).toFixed(digits).split('.');
   const groups: string[] = [];
   let rest = whole;

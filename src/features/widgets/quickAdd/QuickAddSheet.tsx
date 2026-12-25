@@ -1,13 +1,18 @@
-import React, {useRef} from 'react';
-import {Animated, Platform, Pressable, ScrollView, StyleSheet, TextInput, View} from 'react-native';
+import React, {useCallback, useEffect, useRef, useState} from 'react';
+import {Animated, BackHandler, Platform, Pressable, ScrollView, StyleSheet, TextInput, View} from 'react-native';
 import {useTranslation} from 'react-i18next';
 import {useSafeAreaInsets} from 'react-native-safe-area-context';
 import {PrimaryText} from '../../../ui/atoms/PrimaryText';
 import {PrimaryButton} from '../../../ui/atoms/PrimaryButton';
 import {AmountInput} from '../../../ui/atoms/AmountInput';
+import {CustomInput} from '../../../ui/atoms/CustomInput';
+import {expenseDescriptionSchema} from '../../../i18n/validationSchema';
 import {Icon} from '../../../ui/atoms/Icons';
 import {CategoryContainer} from '../../../ui/molecules/CategoryContainer';
 import {useThemeColors} from '../../../ui/hooks/useThemeColors';
+import {useAskDiscard} from '../../../ui/hooks/useDiscardGuard';
+import {DialogProvider} from '../../../ui/context/DialogContext';
+import {DialogView} from '../../../ui/molecules/DialogView';
 import {gs, hitSlop} from '../../../ui/globalStyles';
 import {logRejection} from '../../../platform/errorLog';
 import {useQuickAdd, type QuickAddKind, type QuickAddPrefill} from './useQuickAdd';
@@ -34,9 +39,20 @@ const CARD_GAP = 16;
  * The quick-add sheet (2.8): a card at the bottom of a see-through window over
  * the home screen (Android) or over the app (QuickAddHost). Amount first (keyboard
  * up at once), then the category, an optional title, Save. Tapping outside,
- * Close or Back leave without saving. Motion: useSheetMotion.
+ * Close or Back leave without saving; with something typed they first ask
+ * "Discard changes?", as a screen does (N-64). Motion: useSheetMotion.
+ *
+ * The sheet has its own dialog host: Android's window (QuickAddRoot) has none,
+ * and in the app (iOS) the sheet is a modal screen, so a dialog drawn inside it
+ * is presented over it, while the card stays still.
  */
-export const QuickAddSheet: React.FC<QuickAddSheetProps> = ({kind, categoryId, ready, host, prefill}) => {
+export const QuickAddSheet: React.FC<QuickAddSheetProps> = props => (
+  <DialogProvider DialogView={DialogView}>
+    <QuickAddCard {...props} />
+  </DialogProvider>
+);
+
+const QuickAddCard: React.FC<QuickAddSheetProps> = ({kind, categoryId, ready, host, prefill}) => {
   const colors = useThemeColors();
   const {t} = useTranslation();
   const insets = useSafeAreaInsets();
@@ -46,7 +62,69 @@ export const QuickAddSheet: React.FC<QuickAddSheetProps> = ({kind, categoryId, r
   // the card over the keyboard, minus the room the keyboard covers anyway.
   const bottomPadding = Math.max(insets.bottom, CARD_GAP) + 4;
   const {cardMotion, scrimMotion, leave, onRootLayout} = useSheetMotion(bottomPadding - CARD_GAP, host);
-  const close = () => leave();
+  // N-64: `changed` is true while the form holds something typed that a leave would drop;
+  // `saving` while a save is in flight (QuickAddForm keeps both). `leaving` once the sheet is on
+  // its way out (Save, More details, Open zero, a leave asked for): no question is asked then, so
+  // no dialog ever comes up over a sheet that is going away (I-038 class).
+  const changed = useRef(false);
+  const saving = useRef(false);
+  const leaving = useRef(false);
+  const leaveOnce = useCallback(
+    (then?: () => void) => {
+      leaving.current = true;
+      leave(then);
+    },
+    [leave],
+  );
+  const askDiscard = useAskDiscard();
+  // A tap outside, Close and Back. Discard leaves once the dialog has faded, so the window or
+  // screen is not dismissed under it.
+  const close = useCallback(() => {
+    if (leaving.current || saving.current) {
+      return;
+    }
+    if (!changed.current) {
+      leaveOnce();
+      return;
+    }
+    logRejection(
+      askDiscard().then(discard => {
+        if (discard === true) {
+          leaveOnce();
+        }
+      }),
+    );
+  }, [leaveOnce, askDiscard]);
+  // B153: Money in's "More details" opens the full form empty (only a spent entry's fields are
+  // carried), so what was typed is asked about first, as a close would. The sheet is still then.
+  const askToDrop = useCallback(
+    (go: () => void) => {
+      if (leaving.current || saving.current) {
+        return;
+      }
+      logRejection(
+        askDiscard().then(discard => {
+          if (discard === true) {
+            go();
+          }
+        }),
+      );
+    },
+    [askDiscard],
+  );
+  // Added after useSheetMotion's own Back listener, so it runs first (React Native calls the
+  // last added first). Untouched, it lets that one leave; otherwise it asks, or does nothing
+  // while a save is in flight or the sheet is already leaving.
+  useEffect(() => {
+    const back = BackHandler.addEventListener('hardwareBackPress', () => {
+      if (!changed.current && !saving.current) {
+        return false;
+      }
+      close();
+      return true;
+    });
+    return () => back.remove();
+  }, [close]);
   const placement = {paddingBottom: bottomPadding};
 
   return (
@@ -62,7 +140,7 @@ export const QuickAddSheet: React.FC<QuickAddSheetProps> = ({kind, categoryId, r
       />
       <Animated.View style={[styles.card, cardMotion, placement, {backgroundColor: colors.primaryBackground}]}>
         <View style={[gs.row, gs.itemsCenter, gs.mb15]}>
-          <PrimaryText size={18} weight="semibold" style={gs.flex1} accessibilityRole="header">
+          <PrimaryText token="barTitle" weight="semibold" style={gs.flex1} accessibilityRole="header">
             {kind === 'income' ? t('quickAdd.incomeTitle') : t('quickAdd.expenseTitle')}
           </PrimaryText>
           <Pressable
@@ -80,9 +158,12 @@ export const QuickAddSheet: React.FC<QuickAddSheetProps> = ({kind, categoryId, r
             categoryId={categoryId}
             amountRef={amountRef}
             textRef={textRef}
-            leave={leave}
+            leave={leaveOnce}
             openFull={host.openFull}
             prefill={prefill}
+            changed={changed}
+            saving={saving}
+            askToDrop={askToDrop}
           />
         ) : (
           <View>
@@ -92,7 +173,7 @@ export const QuickAddSheet: React.FC<QuickAddSheetProps> = ({kind, categoryId, r
             <PrimaryButton
               colors={colors}
               buttonTitle={t('quickAdd.openZero')}
-              onPress={() => leave(() => host.openFull('expense'))}
+              onPress={() => leaveOnce(() => host.openFull('expense'))}
             />
           </View>
         )}
@@ -109,6 +190,12 @@ interface QuickAddFormProps {
   leave: (then?: () => void) => void;
   openFull: QuickAddHost['openFull'];
   prefill?: QuickAddPrefill;
+  /** Set to whether the amount or the title differ from how the sheet opened. */
+  changed: React.RefObject<boolean>;
+  /** Set to whether a save is in flight. */
+  saving: React.RefObject<boolean>;
+  /** Asks "Discard changes?" and runs the step on Discard (Money in's "More details", B153). */
+  askToDrop: (go: () => void) => void;
 }
 
 const QuickAddForm: React.FC<QuickAddFormProps> = ({
@@ -119,10 +206,22 @@ const QuickAddForm: React.FC<QuickAddFormProps> = ({
   leave,
   openFull,
   prefill,
+  changed,
+  saving,
+  askToDrop,
 }) => {
   const colors = useThemeColors();
   const {t} = useTranslation();
   const form = useQuickAdd(kind, categoryId, leave, openFull, prefill);
+  // What was typed, against how the sheet opened (an "add again" opens filled in). The category is
+  // left out: it is chosen for the person at open and again when the list loads, and alone it saves nothing.
+  const typed = JSON.stringify([form.amount, form.text]);
+  const [opening] = useState(typed);
+  const isChanged = typed !== opening;
+  useEffect(() => {
+    changed.current = isChanged;
+    saving.current = form.saving;
+  }, [changed, isChanged, saving, form.saving]);
 
   const selected = form.categories?.filter(c => c.id === form.categoryId) ?? [];
 
@@ -135,6 +234,7 @@ const QuickAddForm: React.FC<QuickAddFormProps> = ({
         value={form.amount}
         onChangeText={form.setAmount}
         accessibilityLabel={t('quickAdd.amount')}
+        error={form.amountError}
         // iOS 26+ floats a return key over the number pad's top edge, on top of Save; there the
         // next field is a tap away, so the amount field has none.
         returnKeyType={Platform.OS === 'android' ? 'next' : undefined}
@@ -158,20 +258,18 @@ const QuickAddForm: React.FC<QuickAddFormProps> = ({
           ) : null}
         </View>
       ) : null}
-      <TextInput
+      {/* X9: the app's field (its accessible name is the placeholder, as before). */}
+      <CustomInput
         ref={textRef}
-        value={form.text}
-        onChangeText={form.setText}
+        colors={colors}
+        input={form.text}
+        setInput={form.setText}
         placeholder={kind === 'income' ? t('quickAdd.note') : t('quickAdd.whatFor')}
-        placeholderTextColor={colors.secondaryText}
         returnKeyType="done"
         onSubmitEditing={() => logRejection(form.save())}
         maxLength={kind === 'income' ? undefined : 25}
-        accessibilityLabel={kind === 'income' ? t('quickAdd.note') : t('quickAdd.whatFor')}
-        style={[
-          styles.text,
-          {color: colors.primaryText, backgroundColor: colors.secondaryAccent, borderColor: colors.inputBorder},
-        ]}
+        // A note over 50 says so, under the field ("Note can be up to 50 characters."), not only a dead Save.
+        schema={expenseDescriptionSchema}
       />
       <View style={[gs.row, gs.gap10, gs.mt15]}>
         <View style={gs.flex1}>
@@ -179,7 +277,7 @@ const QuickAddForm: React.FC<QuickAddFormProps> = ({
             colors={colors}
             variant="outline"
             buttonTitle={t('quickAdd.moreDetails')}
-            onPress={form.moreDetails}
+            onPress={kind === 'income' && isChanged ? () => askToDrop(form.moreDetails) : form.moreDetails}
             fullWidth
           />
         </View>
@@ -205,5 +303,4 @@ const styles = StyleSheet.create({
   // One chip (48 dp touch target) and its bottom margin, reserved before the chips load.
   chips: {minHeight: 56, marginBottom: 10},
   card: {borderTopLeftRadius: 24, borderTopRightRadius: 24, paddingHorizontal: 20, paddingTop: 16},
-  text: {minHeight: 48, borderRadius: 12, borderWidth: 1, paddingHorizontal: 15, fontSize: 15},
 });

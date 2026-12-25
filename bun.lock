@@ -69,6 +69,8 @@
     },
   },
   "patchedDependencies": {
+    "react-native-actions-sheet@11.0.0": "patches/react-native-actions-sheet@11.0.0.patch",
+    "react-native-mmkv@4.3.2": "patches/react-native-mmkv@4.3.2.patch",
     "@nozbe/watermelondb@0.28.0": "patches/@nozbe%2Fwatermelondb@0.28.0.patch",
   },
   "packages": {

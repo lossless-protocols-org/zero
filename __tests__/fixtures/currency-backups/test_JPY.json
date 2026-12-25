@@ -1,0 +1,109 @@
+{
+  "key": "zeroJw7nF3xRp8kD6sMf",
+  "version": 3,
+  "data": {
+    "users": [
+      {
+        "username": "TestUser",
+        "email": "test@zero.app"
+      }
+    ],
+    "categories": [
+      {"name": "Food", "icon": "utensils-crossed", "color": "#6E8E55"},
+      {"name": "Shopping", "icon": "shopping-bag", "color": "#A870A8"},
+      {"name": "Travel", "icon": "plane", "color": "#D06850"},
+      {"name": "Utilities", "icon": "wifi", "color": "#BF6B30"},
+      {"name": "Entertainment", "icon": "gamepad-2", "color": "#4588BB"}
+    ],
+    "expenses": [
+      {
+        "title": "コーヒー",
+        "amount": 350,
+        "description": "Zero-decimal: should show ¥350 (no decimals)",
+        "category": {"name": "Food"},
+        "date": "2026-06-01T09:00:00"
+      },
+      {
+        "title": "ランチ",
+        "amount": 1500,
+        "description": "Zero-decimal: should show ¥1,500",
+        "category": {"name": "Food"},
+        "date": "2026-06-01T12:30:00"
+      },
+      {
+        "title": "食料品",
+        "amount": 8750,
+        "description": "Zero-decimal: should show ¥8,750",
+        "category": {"name": "Shopping"},
+        "date": "2026-06-02T10:00:00"
+      },
+      {
+        "title": "家電",
+        "amount": 45990,
+        "description": "Zero-decimal: should show ¥45,990",
+        "category": {"name": "Shopping"},
+        "date": "2026-06-03T14:00:00"
+      },
+      {
+        "title": "家賃",
+        "amount": 124000,
+        "description": "Zero-decimal: should show ¥124,000 NOT ¥1,24,000",
+        "category": {"name": "Utilities"},
+        "date": "2026-06-01T00:00:00"
+      },
+      {
+        "title": "航空券",
+        "amount": 350000,
+        "description": "Zero-decimal: should show ¥350,000",
+        "category": {"name": "Travel"},
+        "date": "2026-06-05T08:00:00"
+      },
+      {
+        "title": "旅行パッケージ",
+        "amount": 1250000,
+        "description": "Zero-decimal: should show ¥1,250,000",
+        "category": {"name": "Travel"},
+        "date": "2026-06-06T10:00:00"
+      },
+      {
+        "title": "車",
+        "amount": 3500000,
+        "description": "Zero-decimal: should show ¥3,500,000",
+        "category": {"name": "Shopping"},
+        "date": "2026-06-07T11:00:00"
+      },
+      {
+        "title": "不動産頭金",
+        "amount": 50000000,
+        "description": "Zero-decimal: should show ¥50,000,000",
+        "category": {"name": "Utilities"},
+        "date": "2026-06-08T09:00:00"
+      },
+      {
+        "title": "Netflix",
+        "amount": 990,
+        "description": "Zero-decimal: should show ¥990",
+        "category": {"name": "Entertainment"},
+        "date": "2026-06-09T08:00:00"
+      }
+    ],
+    "currencies": [{"code": "JPY", "symbol": "¥", "name": "Japanese Yen"}],
+    "debtors": [{"title": "Yuki", "icon": "user", "type": "Person", "color": "#3A85B5"}],
+    "debts": [
+      {
+        "amount": 30000,
+        "description": "Dinner",
+        "debtor": {"title": "Yuki"},
+        "date": "2026-06-01T15:00:00",
+        "type": "Lend"
+      },
+      {
+        "amount": 500000,
+        "description": "Travel expense",
+        "debtor": {"title": "Yuki"},
+        "date": "2026-06-02T10:00:00",
+        "type": "Borrow"
+      }
+    ]
+  }
+}

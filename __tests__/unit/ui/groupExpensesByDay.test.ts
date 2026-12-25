@@ -217,6 +217,22 @@ describe('flattenDayGroups', () => {
     expect(items.some(i => i.type === 'row' && i.row.id === 'd')).toBe(false);
   });
 
+  it('hides a pending-delete expense together with its refunds and leaves the day total equal to the screen totals', () => {
+    // A6: Lunch (100) waits on the undo strip; the 30 back on it (a later day) leaves with it.
+    const spend: Array<Row & {expenseId?: string}> = [
+      {id: 'lunch', date: '2025-06-03T10:00:00', amount: 100},
+      {id: 'taxi', date: '2025-06-03T11:00:00', amount: 40},
+      {id: 'back', date: '2025-06-04T09:00:00', amount: -30, expenseId: 'lunch'},
+      {id: 'fare', date: '2025-06-04T10:00:00', amount: -5, expenseId: 'taxi'},
+    ];
+    const items = flattenDayGroups(groupExpensesByDay(spend), none, new Set(['lunch']));
+    expect(items.filter(i => i.type === 'row').map(i => (i.type === 'row' ? i.row.id : ''))).toEqual(['fare', 'taxi']);
+    const totals = items.flatMap(i => (i.type === 'header' ? [i.total] : []));
+    expect(totals).toEqual([-5, 40]);
+    // What the days add up to is the month's Spent without Lunch and its refund: 40 − 5.
+    expect(totals.reduce((a, b) => a + b, 0)).toBe(35);
+  });
+
   it('flags only the very first row (swipe tutorial target)', () => {
     const items = flattenDayGroups(groups, none, none);
     expect(items.filter(i => i.type === 'row' && i.isFirstRow).map(i => (i.type === 'row' ? i.row.id : ''))).toEqual([
@@ -226,5 +242,31 @@ describe('flattenDayGroups', () => {
     expect(
       afterRemoval.filter(i => i.type === 'row' && i.isFirstRow).map(i => (i.type === 'row' ? i.row.id : '')),
     ).toEqual(['b']);
+  });
+});
+
+describe('flattenDayGroups with money in (round three, the thesis)', () => {
+  const none = new Set<string>();
+  const rows = [
+    {id: 'lunch', date: '2025-06-03T10:00:00', amount: 120},
+    {id: 'salary', date: '2025-06-03', amount: 0, received: 50_000},
+    {id: 'bonus', date: '2025-06-02', amount: 0, received: 5_000},
+  ];
+  const items = flattenDayGroups(groupExpensesByDay(rows), none, none);
+  const headers = items.filter(item => item.type === 'header');
+
+  it('a day with spending keeps its spent figure; what came in is never added to it', () => {
+    const day = headers.find(item => item.date === '2025-06-03');
+    expect(day?.type === 'header' && [day.total, day.received, day.onlyIncome]).toEqual([120, 50_000, false]);
+  });
+
+  it('a day of money in alone says so, so the header can show what came in', () => {
+    const day = headers.find(item => item.date === '2025-06-02');
+    expect(day?.type === 'header' && [day.total, day.received, day.onlyIncome]).toEqual([0, 5_000, true]);
+  });
+
+  it('a day with no money in has received 0', () => {
+    const plain = flattenDayGroups(groupExpensesByDay([{id: 'x', date: '2025-06-01T09:00:00', amount: 7}]), none, none);
+    expect(plain[0]?.type === 'header' && [plain[0].received, plain[0].onlyIncome]).toEqual([0, false]);
   });
 });

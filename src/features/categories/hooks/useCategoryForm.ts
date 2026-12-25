@@ -1,17 +1,25 @@
-import {useCallback, useMemo, useState} from 'react';
+import {useCallback, useMemo, useRef, useState} from 'react';
 import {useAppDispatch, useAppSelector} from '../../../store/hooks';
 import {selectUserId} from '../../../store/slices/userIdSlice';
 import {fetchCategories, selectCategoryData, selectIncomeCategories} from '../../../store/slices/categoryDataSlice';
-import {createCategory, updateCategoryById} from '../../../data/services/categoryService';
-import type {CategoryChoice, CategoryData} from '../../../domain/types';
+import {createCategory, unarchiveCategory, updateCategoryById} from '../../../data/services/categoryService';
+import type {CategoryChoice, CategoryData, CategoryKind} from '../../../domain/types';
 import {useTranslation} from 'react-i18next';
-import {categorySchema} from '../../../i18n/validationSchema';
+import {categorySchema, type FieldRules} from '../../../i18n/validationSchema';
 import {displayCategoryName} from '../../../i18n/displayNames';
 import {DEFAULTS} from '../../../domain/sanitize';
-import {goBack} from '../../../platform/navigationUtils';
+import {leaveSaved} from '../../../ui/hooks/useDiscardGuard';
 import {useReportFailure, useReportSaveFailure} from '../../../ui/hooks/useReportFailure';
+import {useDialog} from '../../../ui/context/DialogContext';
 import {CategoryRuleError} from '../../../data/services/categoryService';
 import defaultCategories from '../../../../assets/jsons/defaultCategories.json';
+import {MORE_SUGGESTIONS} from '../moreSuggestions';
+
+/** The name field's rules while chips are picked: a blank name is fine, a typed one is checked. */
+const BLANK_OR_VALID: FieldRules<string> = {
+  issues: (value, field) => (value.trim() === '' ? [] : categorySchema.issues(value, field)),
+  isValid: value => value.trim() === '' || categorySchema.isValid(value),
+};
 
 /** The category being edited, as read from the database (M19). */
 export type EditedCategory = CategoryData;
@@ -24,8 +32,13 @@ const resolveIconParam = (val?: string): string | null => {
   return val;
 };
 
-/** State and save for the add/edit category form; `editing` absent = add. */
-export const useCategoryForm = (editing?: EditedCategory) => {
+/**
+ * State and save for the add/edit category form; `editing` absent = add.
+ * `kind` (3.0): a new money-in category (Pro's Categories screen offers it);
+ * the default suggestions are expense categories, so an income one has none.
+ */
+export const useCategoryForm = (editing?: EditedCategory, kind: CategoryKind = 'expense') => {
+  const effectiveKind: CategoryKind = editing?.kind === 'income' ? 'income' : kind;
   const dispatch = useAppDispatch();
   const {t} = useTranslation();
   const [categoryName, setCategoryName] = useState(editing?.name ?? '');
@@ -39,27 +52,42 @@ export const useCategoryForm = (editing?: EditedCategory) => {
   const selectedCategoryNames = useMemo(() => new Set(selectedCategories.map(c => c.name)), [selectedCategories]);
 
   // Names are unique per kind (R5): an income category is checked against income categories.
-  const allCategories = useAppSelector(editing?.kind === 'income' ? selectIncomeCategories : selectCategoryData);
+  const allCategories = useAppSelector(effectiveKind === 'income' ? selectIncomeCategories : selectCategoryData);
   // Stored and shown names both count (M32): a seeded "Food" shows translated,
-  // and the user can type that translation as a name of their own.
+  // and the user can type that translation as a name of their own. Only names
+  // the user still has: a removed (archived) one is free again (CAT-1).
   const existingCategoryNamesSet = useMemo(
     () =>
       new Set(
-        (allCategories ?? []).flatMap((category: CategoryChoice) => [
-          category.name,
-          displayCategoryName(category.name, t),
-        ]),
+        (allCategories ?? [])
+          .filter(category => category.categoryStatus)
+          .flatMap((category: CategoryChoice) => [category.name, displayCategoryName(category.name, t)]),
+      ),
+    [allCategories, t],
+  );
+  // A-05: a name an archived category holds cannot be made again (the service refuses it). It is
+  // still suggested (CAT-1), and picking that chip brings the archived one back.
+  const archivedIdByNameLower = useMemo(
+    () =>
+      new Map(
+        (allCategories ?? [])
+          .filter(category => !category.categoryStatus)
+          .flatMap(category =>
+            [category.name, displayCategoryName(category.name, t)].map(
+              name => [name.trim().toLowerCase(), category.id] as const,
+            ),
+          ),
       ),
     [allCategories, t],
   );
   const filteredCategories = useMemo(
     () =>
-      defaultCategories.filter(
+      (effectiveKind === 'income' ? [] : [...defaultCategories, ...MORE_SUGGESTIONS]).filter(
         category =>
           !existingCategoryNamesSet.has(category.name) &&
           !existingCategoryNamesSet.has(displayCategoryName(category.name, t)),
       ),
-    [existingCategoryNamesSet, t],
+    [existingCategoryNamesSet, t, effectiveKind],
   );
 
   // Categories are referenced by NAME in backups and the Reports donut, so two
@@ -82,30 +110,81 @@ export const useCategoryForm = (editing?: EditedCategory) => {
   const userId = useAppSelector(selectUserId);
   const isValid = categorySchema.isValid(categoryName) && !isDuplicate;
 
+  // B186: picked chips may go with a blank name, never with a typed one that cannot be saved: the
+  // chips were added, the form closed and the typed name was lost without a word.
+  const canSave = !isDuplicate && (isValid || (!editing && selectedCategories.length > 0 && trimmedName.length === 0));
+
   const reportFailure = useReportSaveFailure('category.saveFailed');
   // The service refuses a name already taken (a category added on another screen since this one opened).
   const reportDuplicate = useReportFailure('validation.duplicateCategory');
+  const {showDialog} = useDialog();
+  /** True when the failure was put right here, so the form can close as saved. */
   const reportSaveFailure = useCallback(
-    async (error: unknown) => {
+    async (error: unknown): Promise<boolean> => {
       // Some may have been created before the failure; refetch so the screen
       // reflects what actually landed.
       void dispatch(fetchCategories());
+      // A-05: an archived category holds the name. Two of a name would merge in backups, so the
+      // archived one is offered back in place of a second one.
+      if (error instanceof CategoryRuleError && error.rule === 'nameArchived' && error.archivedCategoryId) {
+        const confirmed = await showDialog({
+          type: 'info',
+          message: t('validation.archivedCategoryName'),
+          okLabel: t('categories.unarchiveOk'),
+          cancelLabel: t('common.cancel'),
+        });
+        if (!confirmed) {
+          return false;
+        }
+        try {
+          await unarchiveCategory(error.archivedCategoryId);
+        } catch (unarchiveError) {
+          await reportFailure(unarchiveError);
+          return false;
+        }
+        void dispatch(fetchCategories());
+        return true;
+      }
       await (error instanceof CategoryRuleError && error.rule === 'duplicateName'
         ? reportDuplicate(error)
         : reportFailure(error));
+      return false;
     },
-    [dispatch, reportDuplicate, reportFailure],
+    [dispatch, reportDuplicate, reportFailure, showDialog, t],
   );
 
   const handleAddCategory = useCallback(async () => {
     try {
-      await createCategory(trimmedName, userId, selectedIcon, selectedColor, 'expense');
+      await createCategory(trimmedName, userId, selectedIcon, selectedColor, effectiveKind);
     } catch (error) {
-      await reportSaveFailure(error);
-      return;
+      if (!(await reportSaveFailure(error))) {
+        return;
+      }
     }
-    goBack(); // the new or changed category shows through the session follower
-  }, [trimmedName, userId, selectedIcon, selectedColor, reportSaveFailure]);
+    leaveSaved(); // the new or changed category shows through the session follower
+  }, [trimmedName, userId, selectedIcon, selectedColor, effectiveKind, reportSaveFailure]);
+
+  /**
+   * Adds one picked default chip and takes it out of the selection; a name an archived category
+   * holds brings that one back (A-05).
+   */
+  const addPickedChip = useCallback(
+    async (category: (typeof selectedCategories)[number]) => {
+      const archivedId =
+        archivedIdByNameLower.get(category.name.trim().toLowerCase()) ??
+        archivedIdByNameLower.get(displayCategoryName(category.name, t).trim().toLowerCase());
+      if (archivedId) {
+        await unarchiveCategory(archivedId);
+      } else {
+        await createCategory(category.name, userId, category.icon ?? null, category.color ?? null, 'expense');
+      }
+      // B119: it is in the list now and off the suggestions. Left chosen (after a later chip or the typed
+      // name failed, or Cancel on an archived name) it was made again by every later Add, out of sight,
+      // and each one failed with "already exists".
+      setSelectedCategories(chosen => chosen.filter(item => item.name !== category.name));
+    },
+    [archivedIdByNameLower, t, userId],
+  );
 
   const handleAddFromDefaultCategory = useCallback(async () => {
     // Was the one handler here with no try/catch: a rejected createCategory
@@ -113,14 +192,14 @@ export const useCategoryForm = (editing?: EditedCategory) => {
     // looked like the tap did nothing at all.
     try {
       for (const category of selectedCategories) {
-        await createCategory(category.name, userId, category.icon ?? null, category.color ?? null, 'expense');
+        await addPickedChip(category);
       }
     } catch (error) {
       await reportSaveFailure(error);
       return;
     }
-    goBack(); // the new or changed category shows through the session follower
-  }, [selectedCategories, userId, reportSaveFailure]);
+    leaveSaved(); // the new or changed category shows through the session follower
+  }, [selectedCategories, addPickedChip, reportSaveFailure]);
 
   const handleUpdateCategory = useCallback(async () => {
     if (!editing) {
@@ -129,25 +208,29 @@ export const useCategoryForm = (editing?: EditedCategory) => {
     try {
       await updateCategoryById(editing.id, trimmedName, selectedIcon ?? undefined, selectedColor ?? undefined);
     } catch (error) {
-      await reportSaveFailure(error);
-      return;
+      // A "Bring back" that worked put it right: the form closes as saved (review of Wave 2, finding 4).
+      if (!(await reportSaveFailure(error))) {
+        return;
+      }
     }
-    goBack(); // the new or changed category shows through the session follower
+    leaveSaved(); // the new or changed category shows through the session follower
   }, [editing, trimmedName, selectedIcon, selectedColor, reportSaveFailure]);
 
   /** Creates the picked default chips AND the typed name, in one pass. */
   const handleAddBothDefaultsAndTyped = useCallback(async () => {
     try {
       for (const category of selectedCategories) {
-        await createCategory(category.name, userId, category.icon ?? null, category.color ?? null, 'expense');
+        await addPickedChip(category);
       }
       await createCategory(trimmedName, userId, selectedIcon, selectedColor, 'expense');
     } catch (error) {
-      await reportSaveFailure(error);
-      return;
+      // A "Bring back" that worked put it right: the form closes as saved (review of Wave 2, finding 4).
+      if (!(await reportSaveFailure(error))) {
+        return;
+      }
     }
-    goBack(); // the new or changed category shows through the session follower
-  }, [selectedCategories, trimmedName, userId, selectedIcon, selectedColor, reportSaveFailure]);
+    leaveSaved(); // the new or changed category shows through the session follower
+  }, [selectedCategories, addPickedChip, trimmedName, userId, selectedIcon, selectedColor, reportSaveFailure]);
 
   /**
    * A typed name and picked default chips are two different intents, and this
@@ -156,20 +239,22 @@ export const useCategoryForm = (editing?: EditedCategory) => {
    * explanation. Now both are honoured: the chips are created AND the typed
    * name is created alongside them.
    */
-  const save = useCallback(async () => {
+  const saveOnce = useCallback(async () => {
+    // The name is checked as it is saved (B04): only picked chips may go without one.
+    if (!canSave) {
+      return;
+    }
     if (editing) {
       await handleUpdateCategory();
       return;
     }
-
-    const hasTypedName = trimmedName.length > 0 && isValid;
 
     if (selectedCategories.length === 0) {
       await handleAddCategory();
       return;
     }
 
-    if (hasTypedName && !selectedCategoryNames.has(trimmedName)) {
+    if (trimmedName.length > 0 && !selectedCategoryNames.has(trimmedName)) {
       await handleAddBothDefaultsAndTyped();
       return;
     }
@@ -177,8 +262,8 @@ export const useCategoryForm = (editing?: EditedCategory) => {
     await handleAddFromDefaultCategory();
   }, [
     editing,
+    canSave,
     trimmedName,
-    isValid,
     selectedCategories.length,
     selectedCategoryNames,
     handleAddBothDefaultsAndTyped,
@@ -186,6 +271,21 @@ export const useCategoryForm = (editing?: EditedCategory) => {
     handleAddCategory,
     handleUpdateCategory,
   ]);
+
+  // B187: one save at a time. A second tap before the first had landed made the category again
+  // and showed "already exists" over a save that worked.
+  const saving = useRef(false);
+  const save = useCallback(async () => {
+    if (saving.current) {
+      return;
+    }
+    saving.current = true;
+    try {
+      await saveOnce();
+    } finally {
+      saving.current = false;
+    }
+  }, [saveOnce]);
 
   const toggleCategorySelection = useCallback(
     (category: CategoryChoice) => {
@@ -198,7 +298,12 @@ export const useCategoryForm = (editing?: EditedCategory) => {
     [selectedCategoryNames],
   );
 
+  // C19: picked default chips are added on their own, so a blank name beside them is no error.
+  const nameSchema = selectedCategories.length > 0 ? BLANK_OR_VALID : categorySchema;
+
   return {
+    kind: effectiveKind,
+    nameSchema,
     categoryName,
     setCategoryName,
     selectedIcon,
@@ -211,6 +316,7 @@ export const useCategoryForm = (editing?: EditedCategory) => {
     filteredCategories,
     isDuplicate,
     isValid,
+    canSave,
     save,
   };
 };

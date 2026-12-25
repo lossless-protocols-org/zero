@@ -1,71 +1,52 @@
 import React from 'react';
-import {TouchableOpacity, View} from 'react-native';
-import {Icon} from '../../../ui/atoms/Icons';
-import {PrimaryText} from '../../../ui/atoms/PrimaryText';
+import {Row} from '../../../ui/molecules/Row';
 import {useThemeColors} from '../../../ui/hooks/useThemeColors';
-import {gs} from '../../../ui/globalStyles';
 import type {IconName} from '../../../ui/atoms/IconRegistry';
 
 interface SettingsRowProps {
   icon: IconName;
   label: string;
   subtitle?: string;
+  /** The subtitle wraps in full at every size (Row `subtitleWraps`). */
+  subtitleWraps?: boolean;
   value?: string;
+  /** A control at the end (a chip, a badge). An on/off setting is a ToggleRow instead. */
   valueNode?: React.ReactNode;
   onPress?: () => void;
+  /** A verb that removes data: the label and its glyph in `danger`. */
   destructive?: boolean;
-  /** For rows whose valueNode is the control (a Switch): no trailing chevron. */
-  hideChevron?: boolean;
-  accessibilityRole?: 'button' | 'switch';
-  accessibilityState?: {checked?: boolean};
 }
 
+/**
+ * One row of a Settings section (X13): a Row with an icon, a label, an
+ * optional subtitle and value, and a chevron when tappable. Its spoken label
+ * is the whole row, value included (ST2).
+ */
 const SettingsRowView: React.FC<SettingsRowProps> = ({
   icon,
   label,
   subtitle,
+  subtitleWraps,
   value,
   valueNode,
   onPress,
   destructive,
-  hideChevron = false,
-  accessibilityRole,
-  accessibilityState,
 }) => {
   const colors = useThemeColors();
   return (
-    <TouchableOpacity
+    <Row
+      icon={icon}
+      tint={destructive ? colors.danger : undefined}
+      title={label}
+      titleColor={destructive ? colors.danger : undefined}
+      subtitle={subtitle}
+      subtitleWraps={subtitleWraps}
+      value={value}
+      trailing={valueNode}
+      chevron={Boolean(onPress) && !valueNode}
       onPress={onPress}
-      activeOpacity={onPress ? 0.6 : 1}
-      disabled={!onPress}
-      accessibilityRole={accessibilityRole ?? (onPress ? 'button' : undefined)}
-      accessibilityState={accessibilityState}
-      accessibilityLabel={subtitle ? `${label}. ${subtitle}` : label}>
-      <View style={[gs.rowCenter, gs.px14, gs.py12, gs.gap10]}>
-        <View style={[gs.size32, gs.rounded8, gs.center, {backgroundColor: colors.secondaryAccent}]}>
-          <Icon name={icon} size={16} color={destructive ? colors.accentOrange : colors.secondaryText} />
-        </View>
-        <View style={[gs.flex1, gs.gap2]}>
-          <PrimaryText size={14} weight="medium" color={destructive ? colors.accentOrange : colors.primaryText}>
-            {label}
-          </PrimaryText>
-          {subtitle ? (
-            <PrimaryText size={11} color={colors.secondaryText}>
-              {subtitle}
-            </PrimaryText>
-          ) : null}
-        </View>
-        {value ? (
-          <PrimaryText size={13} color={colors.secondaryText}>
-            {value}
-          </PrimaryText>
-        ) : null}
-        {valueNode ?? null}
-        {onPress && !hideChevron ? <Icon name="chevron-right" size={14} color={colors.secondaryText} /> : null}
-      </View>
-    </TouchableOpacity>
+    />
   );
 };
 
-/** One row of a Settings section: icon, label, optional subtitle and value, chevron when tappable. */
 export const SettingsRow = React.memo(SettingsRowView);

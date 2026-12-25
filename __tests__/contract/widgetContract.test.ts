@@ -26,6 +26,8 @@ const text: Text = {
   addExpense: 'Add expense',
   addIncome: 'Money in',
   hidden: '••••',
+  hiddenSummary: '%@ spending hidden',
+  hiddenIncome: 'Money in hidden',
   left: amount => `${amount} left`,
   over: amount => `${amount} over budget`,
   incomeLine: (received, kept, keptText) =>
@@ -43,18 +45,21 @@ const text: Text = {
 const figures: Figures = {
   monthKey: '2026-11',
   todayKey: '2026-11-06',
+  monthStartDay: 1,
   monthLabel: 'November',
   locale: 'en-IN',
   spentMonth: 45_029,
   spentToday: 120,
   received: 80_000,
   budget: 30_000,
+  billsStillDue: 0,
   quick: [
     {id: 'cat_food', name: 'Food'},
     {id: 'cat_grocery', name: 'Grocery'},
   ],
   incomeCategoryId: 'cat_income',
-  again: [{title: 'Chai', amount: 20, categoryId: 'cat_food'}],
+  // F34: an entry repeats on the account it was paid from (`last` here names none: an older writer).
+  again: [{title: 'Chai', amount: 20, categoryId: 'cat_food', accountId: 'acc_bank'}],
   last: {title: 'Chai', amount: 20, categoryId: 'cat_food'},
   money: moneyFormatSpec('INR', 'en-IN'),
   hideAmounts: false,
@@ -65,7 +70,14 @@ const contract = {
   ready: buildWidgetSnapshot(figures, text),
   hidden: buildWidgetSnapshot({...figures, hideAmounts: true}, text),
   underBudget: buildWidgetSnapshot({...figures, spentMonth: 7_500, received: 0, quick: []}, text),
+  // WID-1: with bills still due, "left" is Home's "Free" (30,000 − 7,500 − 2,000).
+  billsDue: buildWidgetSnapshot({...figures, spentMonth: 7_500, received: 0, quick: [], billsStillDue: 2_000}, text),
   setup: setupSnapshot('en-IN', 1_793_980_000_000),
+  // 3.0 (P11): months that start on the 7th. '2026-11' is 7 Nov to 6 Dec; the 8th is its second day.
+  salaryDay: buildWidgetSnapshot(
+    {...figures, monthStartDay: 7, monthLabel: '7 Nov – 6 Dec', todayKey: '2026-11-08'},
+    text,
+  ),
 };
 
 it('the JS snapshot builder writes exactly the pinned contract the Kotlin reader is tested against', () => {

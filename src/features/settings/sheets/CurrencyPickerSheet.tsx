@@ -1,14 +1,15 @@
-import {Keyboard, TextInput, View, useWindowDimensions} from 'react-native';
+import {Keyboard, View, useWindowDimensions} from 'react-native';
 import React, {useCallback, useMemo, useState} from 'react';
 import {useTranslation} from 'react-i18next';
 import {SheetManager, SheetProps, ScrollView as SheetScrollView} from 'react-native-actions-sheet';
 import {useThemeColors} from '../../../ui/hooks/useThemeColors';
-import {CustomBottomSheet} from '../../../ui/atoms/CustomBottomSheet';
+import {CustomBottomSheet} from '../../../ui/molecules/CustomBottomSheet';
 import {PrimaryButton} from '../../../ui/atoms/PrimaryButton';
 import {CurrencySymbolPicker} from '../../../ui/molecules/CurrencySymbolPicker';
-import {Icon} from '../../../ui/atoms/Icons';
+import {CustomInput} from '../../../ui/atoms/CustomInput';
 import currencies from '../../../../assets/jsons/currencies.json';
-import {filterCurrencies} from '../../../domain/currencySearch';
+import {filterCurrencies, orderCurrencies} from '../../../domain/currencySearch';
+import {getDeviceCurrencyCode} from '../../../platform/locale';
 import {gs} from '../../../ui/globalStyles';
 
 interface Currency {
@@ -25,7 +26,9 @@ export const CurrencyPickerSheet: React.FC<SheetProps<'currency-picker-sheet'>> 
   const [searchText, setSearchText] = useState('');
   const [selectedCurrency, setSelectedCurrency] = useState<Currency | null>(initialCurrency || null);
 
-  const filteredCurrencies = useMemo(() => filterCurrencies(currencies, searchText), [searchText]);
+  // O6: as in onboarding, the device's currency first, then A–Z by name.
+  const ordered = useMemo(() => orderCurrencies(currencies, getDeviceCurrencyCode()), []);
+  const filteredCurrencies = useMemo(() => filterCurrencies(ordered, searchText), [ordered, searchText]);
 
   const handleCurrencySelect = useCallback((currency: Currency) => {
     setSelectedCurrency(currency);
@@ -57,26 +60,14 @@ export const CurrencyPickerSheet: React.FC<SheetProps<'currency-picker-sheet'>> 
       onClose={handleClose}
       gestureEnabled>
       <View style={[gs.px15, gs.pb10]}>
-        <View
-          style={[
-            gs.minH48,
-            gs.itemsCenter,
-            gs.border2,
-            gs.mt5,
-            gs.mb15,
-            gs.rounded10,
-            gs.pl10,
-            gs.justifyStart,
-            gs.row,
-            {borderColor: colors.secondaryContainerColor, backgroundColor: colors.secondaryAccent},
-          ]}>
-          <Icon name="search" size={20} color={colors.primaryText} />
-          <TextInput
-            style={[gs.px15, gs.minH48, gs.wFull, gs.fontMedium, gs.noFontPadding, {color: colors.primaryText}]}
-            value={searchText}
-            onChangeText={setSearchText}
+        {/* X9: the app's field, with the search glyph in front. */}
+        <View style={[gs.mt5, gs.mb15]}>
+          <CustomInput
+            colors={colors}
+            input={searchText}
+            setInput={setSearchText}
             placeholder={t('sheets.searchCurrency')}
-            placeholderTextColor={colors.secondaryText}
+            leading="search"
           />
         </View>
 
@@ -84,6 +75,7 @@ export const CurrencyPickerSheet: React.FC<SheetProps<'currency-picker-sheet'>> 
           filteredCurrencies={filteredCurrencies}
           selectedCurrency={selectedCurrency}
           handleCurrencySelect={handleCurrencySelect}
+          query={searchText}
           scrollEnabled
           renderScrollComponent={SheetScrollView}
           keyboardShouldPersistTaps="handled"
@@ -94,7 +86,7 @@ export const CurrencyPickerSheet: React.FC<SheetProps<'currency-picker-sheet'>> 
         <PrimaryButton
           onPress={handleConfirm}
           colors={colors}
-          buttonTitle={t('common.update')}
+          buttonTitle={t('common.save')}
           disabled={!selectedCurrency}
         />
       </View>

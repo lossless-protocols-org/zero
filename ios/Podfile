@@ -46,5 +46,36 @@ target 'zero' do
         end
       end
     end
+
+    # C-19: zero ships no encryption code of its own (ITSAppUsesNonExemptEncryption
+    # = false). MMKV compiles an OpenSSL-derived AES unless MMKV_DISABLE_CRYPT is
+    # defined; zero never encrypts MMKV, so compile it out. The define changes
+    # MMKVConfig's layout, so MMKVCore and NitroMmkv must both see it (every
+    # configuration, Release included). NitroMmkv's HybridMMKV.cpp is patched
+    # (patches/react-native-mmkv@*.patch) to build without the crypt API.
+    installer.pods_project.targets.each do |target|
+      next unless ['MMKVCore', 'NitroMmkv'].include?(target.name)
+      target.build_configurations.each do |build_configuration|
+        definitions = build_configuration.build_settings['GCC_PREPROCESSOR_DEFINITIONS'] || ['$(inherited)']
+        definitions = definitions.split(' ') if definitions.is_a?(String)
+        definitions << 'MMKV_DISABLE_CRYPT=1' unless definitions.include?('MMKV_DISABLE_CRYPT=1')
+        build_configuration.build_settings['GCC_PREPROCESSOR_DEFINITIONS'] = definitions
+      end
+    end
+    # MMKVCore 2.4.0's MMKV::defaultMMKV(mode, cryptKey, aes256) sets the two
+    # crypt fields without the #ifndef MMKV_DISABLE_CRYPT guard every other use
+    # has, so the pod does not compile with the define. Guard those two lines
+    # (ios/Pods is not in git; this runs on every pod install). If a later
+    # MMKVCore changes the text, the build fails loudly rather than silently.
+    mmkv_cpp = File.join(installer.sandbox.root, 'MMKVCore', 'Core', 'MMKV.cpp')
+    crypt_fields = "    config.aes256 = aes256;\n    config.cryptKey = cryptKey;\n"
+    unguarded = "    config.mode = mode;\n#{crypt_fields}"
+    if File.exist?(mmkv_cpp)
+      source = File.read(mmkv_cpp)
+      if source.include?(unguarded)
+        File.chmod(0644, mmkv_cpp)
+        File.write(mmkv_cpp, source.sub(unguarded, "    config.mode = mode;\n#ifndef MMKV_DISABLE_CRYPT\n#{crypt_fields}#endif\n"))
+      end
+    end
   end
 end

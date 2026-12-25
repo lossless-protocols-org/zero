@@ -239,6 +239,78 @@ outputs.push(
   },
 );
 
+/**
+ * D-04 (owner, 2026-12-13): the Android 15-and-lower preview is a fixed picture, so its figures
+ * follow the phone's locale through resource variants, written only where the grouping differs
+ * from the default. Latin digits, as the app's own amounts.
+ */
+const PREVIEW_LOCALES = [
+  ['de', 'de'],
+  ['fr', 'fr'],
+  ['es', 'es'],
+  ['it', 'it'],
+  ['pt', 'pt'],
+  ['nl', 'nl'],
+  ['ru', 'ru'],
+  ['pl', 'pl'],
+  ['tr', 'tr'],
+  ['sv', 'sv'],
+  ['nb', 'nb'],
+  ['da', 'da'],
+  ['fi', 'fi'],
+  ['cs', 'cs'],
+  ['sk', 'sk'],
+  ['hu', 'hu'],
+  ['ro', 'ro'],
+  ['uk', 'uk'],
+  ['el', 'el'],
+  ['id', 'id'],
+  ['id', 'in'], // Android's legacy code for Indonesian; some versions match only values-in
+  ['vi', 'vi'],
+  ['bg', 'bg'],
+  ['hr', 'hr'],
+  ['sl', 'sl'],
+  ['sr', 'sr'],
+  ['lt', 'lt'],
+  ['lv', 'lv'],
+  ['et', 'et'],
+  ['ca', 'ca'],
+  ['hi', 'hi'],
+  ['de-CH', 'de-rCH'],
+  ['fr-CH', 'fr-rCH'],
+  ['it-CH', 'it-rCH'],
+  ['pt-PT', 'pt-rPT'],
+  ['es-MX', 'es-rMX'],
+  ['es-US', 'es-rUS'],
+];
+const inLocale = (locale, value) => new Intl.NumberFormat(locale, {numberingSystem: 'latn'}).format(value);
+const androidText = text => text.replaceAll("'", "\\'");
+const languageOf = locale => locale.split('-')[0];
+// The budget line keeps the English words (the app ships English) but its figure follows the locale.
+const previewLeftTemplate = JSON.parse(fs.readFileSync(path.join(localesDir, 'en.json'), 'utf8')).widget.left;
+for (const [locale, qualifier] of PREVIEW_LOCALES) {
+  const month = inLocale(locale, assets.preview.spentMonth);
+  const today = inLocale(locale, assets.preview.spentToday);
+  // A region repeats its language's resource only where it differs from it; a language, the default's.
+  const base = locale.includes('-')
+    ? inLocale(languageOf(locale), assets.preview.spentMonth)
+    : plain(assets.preview.spentMonth);
+  if (month === base) continue;
+  outputs.push({
+    target: path.join(resDir, `values-${qualifier}/widget_preview_strings.xml`),
+    content: [
+      '<?xml version="1.0" encoding="utf-8"?>',
+      `<!-- Made-up figures for the widget picker's preview in ${locale} grouping (Android 15 and lower). Never user data. ${GENERATED} -->`,
+      '<resources>',
+      `    <string name="widget_preview_month" translatable="false">${androidText(month)}</string>`,
+      `    <string name="widget_preview_today" translatable="false">${androidText(today)}</string>`,
+      `    <string name="widget_preview_left">${escape(previewLeftTemplate.replaceAll('{{amount}}', inLocale(locale, assets.preview.budgetLeft)))}</string>`,
+      '</resources>',
+      '',
+    ].join('\n'),
+  });
+}
+
 /** Replaces the text between a file's generated-region markers; the markers themselves stay. */
 const BEGIN = `// BEGIN ${GENERATED}`;
 const END = '// END generated';

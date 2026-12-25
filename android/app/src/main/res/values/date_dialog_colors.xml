@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- F9 (design audit 2026-12): the date dialog's surface, the app's dialog card (secondaryAccent, light). -->
+<resources>
+    <color name="date_dialog_surface">#EEEFE9</color>
+</resources>

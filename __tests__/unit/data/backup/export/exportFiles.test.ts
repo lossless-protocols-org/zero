@@ -5,13 +5,15 @@
  * read must report failure and write nothing. Export logic lives in
  * exportFiles.ts so it can be exercised without rendering the screen.
  *
- * Tickets: M2.
+ * Tickets: M2. BK4 (design audit 2026-12): on Android the success names the
+ * file it saved in Downloads; on iOS the share sheet chose the place, so none.
  */
 import {Platform, Share} from 'react-native';
 import RNFS from 'react-native-fs';
 import * as errorLog from '../../../../../src/platform/errorLog';
 import type {ExportDraft} from '../../../../../src/data/backup/export/format';
 import {exportCsv, exportJson, type ExportDeps} from '../../../../../src/data/backup/export/exportFiles';
+import type {CsvView} from '../../../../../src/data/backup/export/csv';
 
 const writeFile = jest.mocked(RNFS.writeFile);
 const unlink = jest.mocked(RNFS.unlink);
@@ -26,21 +28,28 @@ const sample: ExportDraft = {
   budgets: [],
   accounts: [],
   incomes: [],
+  transfers: [],
+  checkpoints: [],
+  recurring: [],
 };
 
 const makeDeps = (
   data: ExportDraft | null,
   permission = true,
-): ExportDeps & {calls: boolean[]; details: string[]; dialogs: number} => {
+): ExportDeps & {calls: boolean[]; details: string[]; savedAs: Array<string | undefined>; dialogs: number} => {
   const deps = {
     calls: [] as boolean[],
     details: [] as string[],
+    savedAs: [] as Array<string | undefined>,
     dialogs: 0,
     getAllData: async () => data,
-    handleExportResult: async (success: boolean, detail?: string) => {
+    handleExportResult: async (success: boolean, detail?: string, savedAs?: string) => {
       deps.calls.push(success);
       if (detail) {
         deps.details.push(detail);
+      }
+      if (success) {
+        deps.savedAs.push(savedAs);
       }
     },
     requestStoragePermission: async () => permission,
@@ -74,10 +83,13 @@ const onIos = (action: 'sharedAction' | 'dismissedAction'): jest.SpyInstance => 
   return jest.spyOn(Share, 'share').mockResolvedValue({action: Share[action], activityType: undefined});
 };
 
+/** What a free user's file holds (the view only shapes the columns; these cases are about saving). */
+const FREE_FILE: CsvView = {accounts: false, incomeCategories: false};
+
 describe('exportCsv', () => {
   it('reports failure and writes nothing when the database read fails', async () => {
     const deps = makeDeps(null);
-    await expect(exportCsv(deps)).resolves.toBe('failed');
+    await expect(exportCsv(deps, FREE_FILE)).resolves.toBe('failed');
     expect(deps.calls).toEqual([false]);
     expect(writeFile).not.toHaveBeenCalled();
   });
@@ -85,7 +97,7 @@ describe('exportCsv', () => {
   it('writes the CSV of the data read NOW into Downloads on Android', async () => {
     onAndroid();
     const deps = makeDeps(sample);
-    await expect(exportCsv(deps)).resolves.toBe('saved');
+    await expect(exportCsv(deps, FREE_FILE)).resolves.toBe('saved');
     expect(writeFile).toHaveBeenCalledTimes(1);
     expect(writeFile).toHaveBeenCalledWith(
       expect.stringMatching(/^\/tmp\/downloads\/zero_expenses_\d{14}\.csv$/),
@@ -95,10 +107,24 @@ describe('exportCsv', () => {
     expect(deps.calls).toEqual([true]);
   });
 
+  it('on Android the success names the file it saved in Downloads', async () => {
+    onAndroid();
+    const deps = makeDeps(sample);
+    await exportCsv(deps, FREE_FILE);
+    expect(deps.savedAs).toEqual([expect.stringMatching(/^zero_expenses_\d{14}\.csv$/)]);
+  });
+
+  it('on iOS the success names no file: the share sheet chose where it went', async () => {
+    onIos('sharedAction');
+    const deps = makeDeps(sample);
+    await exportCsv(deps, FREE_FILE);
+    expect(deps.savedAs).toEqual([undefined]);
+  });
+
   it('a denied storage permission on Android shows the permission dialog, writes nothing and fails', async () => {
     onAndroid();
     const deps = makeDeps(sample, false);
-    await expect(exportCsv(deps)).resolves.toBe('failed');
+    await expect(exportCsv(deps, FREE_FILE)).resolves.toBe('failed');
     expect(deps.dialogs).toBe(1);
     expect(deps.calls).toEqual([]);
     expect(writeFile).not.toHaveBeenCalled();
@@ -109,7 +135,7 @@ describe('exportCsv', () => {
     const log = jest.spyOn(errorLog, 'appendErrorLog').mockImplementation(() => undefined);
     writeFile.mockRejectedValueOnce(new Error('ENOSPC'));
     const deps = makeDeps(sample);
-    await expect(exportCsv(deps)).resolves.toBe('failed');
+    await expect(exportCsv(deps, FREE_FILE)).resolves.toBe('failed');
     expect(log).toHaveBeenCalledTimes(1);
     expect(deps.calls).toEqual([false]);
   });
@@ -120,7 +146,7 @@ describe('exportCsv', () => {
     // A malformed row: the CSV builder dereferences category.name.
     const broken = {...sample, expenses: [{...sample.expenses[0], category: undefined}]} as unknown as ExportDraft; // deliberately invalid shape for this test
     const deps = makeDeps(broken);
-    await expect(exportCsv(deps)).resolves.toBe('failed');
+    await expect(exportCsv(deps, FREE_FILE)).resolves.toBe('failed');
     expect(log).toHaveBeenCalledTimes(1);
     expect(deps.calls).toEqual([false]);
     expect(writeFile).not.toHaveBeenCalled();
@@ -133,6 +159,54 @@ describe('exportJson', () => {
     await expect(exportJson(deps)).resolves.toBe('failed');
     expect(deps.calls).toEqual([false]);
     expect(writeFile).not.toHaveBeenCalled();
+  });
+
+  // B131 (audit 2026-12-24): a backup above what this version restores was saved with no word on it.
+  describe('a backup bigger than this version of zero restores', () => {
+    const loader =
+      require('../../../../../src/data/backup/import/loadBackupFile') as typeof import('../../../../../src/data/backup/import/loadBackupFile');
+    const warned = (deps: ReturnType<typeof makeDeps>) => ({
+      ...deps,
+      overRestoreLimitMessage: (sizeMb: number, maxMb: number) => `${sizeMb} MB, restores up to ${maxMb} MB`,
+    });
+
+    it('is still saved, and the success carries a plain warning with both sizes', async () => {
+      onAndroid();
+      // The limit made small, not the backup big: 0.0001 MB.
+      jest.replaceProperty(loader, 'MAX_IMPORT_BYTES', 105);
+      const deps = makeDeps(sample);
+      await expect(exportJson(warned(deps))).resolves.toBe('saved');
+      expect(writeFile).toHaveBeenCalledTimes(1);
+      expect(deps.calls).toEqual([true]);
+      expect(deps.details).toEqual([expect.stringMatching(/^0\.1 MB, restores up to 0\.0001\d* MB$/)]);
+    });
+
+    it('counts bytes, not characters: "₹" is three', async () => {
+      onAndroid();
+      const deps = makeDeps(sample);
+      await exportJson(deps);
+      const [, json] = writeFile.mock.calls[0] ?? [];
+      const bytes = Buffer.byteLength(String(json), 'utf8');
+      expect(bytes).toBeGreaterThan(String(json).length);
+      writeFile.mockClear();
+
+      jest.replaceProperty(loader, 'MAX_IMPORT_BYTES', bytes);
+      const atLimit = makeDeps(sample);
+      await exportJson(warned(atLimit));
+      expect(atLimit.details).toEqual([]);
+
+      jest.replaceProperty(loader, 'MAX_IMPORT_BYTES', bytes - 1);
+      const over = makeDeps(sample);
+      await exportJson(warned(over));
+      expect(over.details).toHaveLength(1);
+    });
+
+    it('a backup within the limit says nothing more', async () => {
+      onAndroid();
+      const deps = makeDeps(sample);
+      await expect(exportJson(warned(deps))).resolves.toBe('saved');
+      expect(deps.details).toEqual([]);
+    });
   });
 
   it('refuses to export without a user row, with its own message', async () => {
@@ -178,7 +252,7 @@ describe('exportJson', () => {
     expect(deps.calls).toEqual([true]);
     expect(share).toHaveBeenCalledTimes(1);
     const path = writeFile.mock.calls[0]?.[0];
-    expect(path).toMatch(/^\/tmp\/temporary\/zero_v5_\d{14}\.json$/); // single slash despite the trailing-slash constant
+    expect(path).toMatch(/^\/tmp\/temporary\/zero_v6_\d{14}\.json$/); // single slash despite the trailing-slash constant
     expect(share).toHaveBeenCalledWith({url: `file://${path}`, title: 'Export Zero Data'});
     expect(unlink).toHaveBeenCalledWith(path);
   });

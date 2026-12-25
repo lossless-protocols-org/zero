@@ -1,12 +1,14 @@
-import {RefreshControl, ScrollView, View} from 'react-native';
+import {RefreshControl, ScrollView, StyleSheet, TouchableOpacity, View} from 'react-native';
 import {AddFab} from '../../../../ui/atoms/AddFab';
-import {SegmentedTabs} from '../../../../ui/atoms/SegmentedTabs';
+import {SegmentedControl} from '../../../../ui/molecules/SegmentedControl';
+import {HintDisclosure} from '../../../../ui/molecules/HintDisclosure';
 import React, {useCallback, useMemo, useRef, useState} from 'react';
 import {useTranslation} from 'react-i18next';
 import {displayCategoryName} from '../../../../i18n/displayNames';
 import {navigate} from '../../../../platform/navigationUtils';
-import {HeaderContainer} from '../../../../ui/molecules/HeaderContainer';
+import {AppBar} from '../../../../ui/molecules/AppBar';
 import {useCategory} from './useCategory';
+import {useProFeature} from '../../../../ui/hooks/useProFeature';
 import {useSwipeTutorial} from '../../../../ui/hooks/useSwipeTutorial';
 import {SwipeTutorialTooltip} from '../../../../ui/atoms/SwipeTutorialTooltip';
 import {PrimaryView} from '../../../../ui/atoms/PrimaryView';
@@ -18,7 +20,7 @@ import {EmptyState} from '../../../../ui/atoms/EmptyState';
 import {FlashList, type FlashListRef} from '@shopify/flash-list';
 
 const NO_ANCHOR = {disabled: true};
-import {gs} from '../../../../ui/globalStyles';
+import {gs, TABS_GAP} from '../../../../ui/globalStyles';
 import {DataErrorBanner} from '../../../../ui/atoms/DataErrorBanner';
 import {useDataError} from '../../../../ui/hooks/useDataError';
 import {logRejection} from '../../../../platform/errorLog';
@@ -27,9 +29,15 @@ import {CategoryRow} from '../../components/CategoryRow';
 import {ReorderToolbar} from '../../components/ReorderToolbar';
 
 /** A category with its place in its kind's list. */
-type ListItem = {key: string; category: Category; isFirst: boolean; isLast: boolean; canDelete: boolean};
+type ListItem = {key: string; category: Category; isFirst: boolean; isLast: boolean};
 
 const keyExtractor = (item: ListItem): string => item.key;
+
+/**
+ * The two kinds of category: the names money comes from and goes to (the thesis, round three).
+ * Accounts hold balances, so their groups live on Money and Debts, not here.
+ */
+type Tab = CategoryKind;
 
 export const CategoryScreen = () => {
   const {
@@ -40,12 +48,17 @@ export const CategoryScreen = () => {
     incomeCategories,
     handleEdit,
     handleDelete,
+    handleArchive,
+    handleUnarchive,
+    archivedCategories,
+    archivedIncomeCategories,
     handleMove,
     handleReorder,
   } = useCategory();
   const {t} = useTranslation();
   // One kind at a time (owner, 2.8): Income no longer hides under a long expense list.
-  const [kind, setKind] = useState<CategoryKind>('expense');
+  const [tab, setTab] = useState<Tab>('expense');
+  const kind: CategoryKind = tab;
   // Reorder mode (2.8): the same categories as drag handles; every drop is saved.
   const [reordering, setReordering] = useState(false);
   const rows = kind === 'income' ? incomeCategories : categories;
@@ -56,9 +69,9 @@ export const CategoryScreen = () => {
     itemCount: categories.length,
   });
 
-  const switchKind = useCallback((next: CategoryKind) => {
+  const switchTab = useCallback((next: Tab) => {
     setReordering(false);
-    setKind(next);
+    setTab(next);
   }, []);
 
   const listData = useMemo<ListItem[]>(
@@ -68,13 +81,13 @@ export const CategoryScreen = () => {
         category,
         isFirst: i === 0,
         isLast: i === rows.length - 1,
-        // Money in always needs a category: the last income one stays.
-        canDelete: kind === 'expense' || rows.length > 1,
       })),
-    [rows, kind],
+    [rows],
   );
 
   const onDelete = useCallback((id: string) => logRejection(handleDelete(id)), [handleDelete]);
+  const onArchive = useCallback((id: string) => logRejection(handleArchive(id)), [handleArchive]);
+  const archivedRows = kind === 'income' ? archivedIncomeCategories : archivedCategories;
   const reorderItems = useMemo<ReorderItem[]>(
     () => rows.map(c => ({id: c.id, label: displayCategoryName(c.name, t), icon: c.icon ?? '', color: c.color})),
     [rows, t],
@@ -101,7 +114,9 @@ export const CategoryScreen = () => {
         category={item.category}
         colors={colors}
         onEdit={handleEdit}
-        onDelete={item.canDelete ? onDelete : undefined}
+        // Every row has its actions: the only income category says why it stays (B2, useCategory).
+        onDelete={onDelete}
+        onArchive={onArchive}
         onMove={onMove}
         isFirst={item.isFirst}
         isLast={item.isLast}
@@ -109,7 +124,48 @@ export const CategoryScreen = () => {
         tutorialSwipeRef={index === 0 && kind === 'expense' ? tutorialRef : undefined}
       />
     ),
-    [colors, handleEdit, onDelete, onMove, tutorialRef, kind],
+    [colors, handleEdit, onDelete, onArchive, onMove, tutorialRef, kind],
+  );
+
+  // M14b: archived categories under the list, each a tap away from coming back.
+  const ListFooterComponent = useMemo(
+    () =>
+      archivedRows.length === 0 ? null : (
+        <View style={gs.mt15} testID="archived-categories">
+          <PrimaryText token="meta" color={colors.secondaryText} style={gs.mb6}>
+            {t('categories.archivedHeading')}
+          </PrimaryText>
+          {archivedRows.map(category => {
+            const name = displayCategoryName(category.name, t);
+            return (
+              <TouchableOpacity
+                key={category.id}
+                onPress={() => logRejection(handleUnarchive(category.id))}
+                activeOpacity={0.6}
+                accessibilityRole="button"
+                accessibilityLabel={name}
+                accessibilityHint={t('categories.unarchiveHint')}
+                style={[
+                  gs.rounded12,
+                  gs.rowCenter,
+                  gs.minTouch, // F77: a 48 row, not 12 + one line + 12
+                  gs.px14,
+                  gs.py12,
+                  gs.mb5,
+                  {backgroundColor: colors.containerColor},
+                ]}>
+                <PrimaryText token="body" color={colors.secondaryText} numberOfLines={1} style={gs.flex1}>
+                  {name}
+                </PrimaryText>
+                <PrimaryText token="meta" color={colors.positive}>
+                  {t('categories.unarchiveOk')}
+                </PrimaryText>
+              </TouchableOpacity>
+            );
+          })}
+        </View>
+      ),
+    [archivedRows, colors, handleUnarchive, t],
   );
 
   // A failed load is not "no categories yet": the banner says so.
@@ -128,32 +184,34 @@ export const CategoryScreen = () => {
     />
   );
 
+  // A second income category is Pro (3.0). Free has exactly one, which the user may rename; it is
+  // seeded with the user and repaired if ever archived (categoryService.ensureIncomeCategory).
+  const moreIncome = useProFeature('incomeCategories');
+  const canAddHere = kind === 'expense' || moreIncome;
   const incomeNote =
-    kind === 'income' ? (
-      <View style={[gs.px14, gs.py12, gs.rounded12, gs.mb10, {backgroundColor: colors.secondaryAccent}]}>
-        <PrimaryText size={12} color={colors.secondaryText}>
-          {t('categories.incomeFreeNote')}
-        </PrimaryText>
+    kind === 'income' && !moreIncome ? (
+      // B5 §6: teaches for three views, then steps behind an (i).
+      <View style={gs.mb10}>
+        <HintDisclosure id="categories.incomeFreeNote" text={t('categories.incomeFreeNote')} />
       </View>
     ) : null;
 
   return (
     <>
       <PrimaryView colors={colors} useSidePadding={false} useBottomPadding={false}>
-        <View style={[gs.mb15, gs.px16]}>
-          <HeaderContainer headerText={t('categories.title')} />
-        </View>
         <View style={gs.px16}>
+          <AppBar variant="tab" title={t('categories.title')} />
           <DataErrorBanner domains={['category']} />
-          <View style={gs.mb10}>
-            <SegmentedTabs<CategoryKind>
-              tabs={[
+          {/* The Reorder row sits right under the tabs (canvas a-categories); without it, a gap. */}
+          <View style={canReorder || reordering ? undefined : styles.underTabs}>
+            <SegmentedControl<Tab>
+              semantics="tabs"
+              options={[
                 {key: 'expense', label: t('categories.tabExpense'), count: categories.length},
                 {key: 'income', label: t('categories.tabIncome'), count: incomeCategories.length},
               ]}
               value={kind}
-              onChange={switchKind}
-              colors={colors}
+              onChange={switchTab}
             />
           </View>
           {incomeNote}
@@ -182,20 +240,26 @@ export const CategoryScreen = () => {
               // 2026-11-09). The scroll offset stays where it was instead.
               maintainVisibleContentPosition={NO_ANCHOR}
               ListEmptyComponent={ListEmptyComponent}
+              ListFooterComponent={ListFooterComponent}
               contentContainerStyle={{...gs.px16, ...gs.pb100}}
             />
           </View>
         )}
       </PrimaryView>
-      {/* Expense categories only: Free has one income category (rename it; more come with Pro).
+      {/* Free has one income category (rename it; more come with Pro): no add there without Pro.
           Hidden while reordering: it sat over the last rows' grips. */}
       <AddFab
         kind="category"
-        onPress={() => navigate('AddCategoryScreen')}
-        label={t('categories.addCategory')}
+        onPress={() => navigate('AddCategoryScreen', kind === 'income' ? {kind: 'income'} : {})}
+        label={kind === 'income' ? t('categories.addIncomeCategory') : t('categories.addCategory')}
         colors={colors}
-        hidden={reordering || kind === 'income'}
+        hidden={reordering || !canAddHere}
       />
     </>
   );
 };
+
+const styles = StyleSheet.create({
+  // The one gap under a tab row (owner walk 2026-12-12), as Reports' Month and Trends; it was 10.
+  underTabs: {marginBottom: TABS_GAP},
+});

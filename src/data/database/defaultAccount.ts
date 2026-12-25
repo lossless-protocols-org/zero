@@ -8,7 +8,7 @@
 export const DEFAULT_ACCOUNT_PREFIX = 'acct_';
 export const DEFAULT_ACCOUNT_NAME = 'Cash';
 export const DEFAULT_ACCOUNT_ICON = 'wallet';
-/** The theme's accentGreen, which already passes the contrast check. */
+/** A stored icon colour (the light theme's old green accent); data, not a theme role. */
 export const DEFAULT_ACCOUNT_COLOR = '#6E8B3D';
 
 export const defaultAccountId = (userId: string): string => `${DEFAULT_ACCOUNT_PREFIX}${userId}`;

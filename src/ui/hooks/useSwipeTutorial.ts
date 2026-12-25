@@ -4,6 +4,7 @@ import type {SwipeableMethods} from 'react-native-gesture-handler/ReanimatedSwip
 import {StorageService} from '../../platform/storage';
 import {swipeActionsPreference} from '../../platform/swipeActions';
 import {usePreference} from './usePreference';
+import {useAnySwipeOpen} from './useSwipeOpen';
 
 const SWIPE_TUTORIAL_KEY_PREFIX = 'swipe_tutorial_seen_';
 
@@ -28,6 +29,17 @@ export const useSwipeTutorial = ({screen, itemCount}: UseSwipeTutorialOptions): 
   const [active, setActive] = useState(false);
   const tutorialRef = useRef<SwipeableMethods | null>(null);
   const hasTriggeredRef = useRef(false);
+  // While the demo moves the row itself, an open row is the demo's, not the user's swipe.
+  const demoRunningRef = useRef(false);
+  const markSeen = useCallback(() => StorageService.setBoolean(storageKey, true), [storageKey]);
+
+  // NEW-15: the first real swipe teaches what the tip would; it is not shown again.
+  const anyOpen = useAnySwipeOpen();
+  useEffect(() => {
+    if (anyOpen && !alreadySeen && !demoRunningRef.current) {
+      markSeen();
+    }
+  }, [anyOpen, alreadySeen, markSeen]);
 
   const dismissTutorial = useCallback(() => {
     setActive(false);
@@ -79,10 +91,16 @@ export const useSwipeTutorial = ({screen, itemCount}: UseSwipeTutorialOptions): 
             return;
           }
 
+          demoRunningRef.current = true;
           tutorialRef.current.openLeft();
           step(800, () => tutorialRef.current?.close());
           step(1200, () => tutorialRef.current?.openRight());
-          step(2000, () => tutorialRef.current?.close());
+          // NEW-15: a demo that has run is seen, tapped or not; it used to replay on every visit.
+          step(2000, () => {
+            tutorialRef.current?.close();
+            demoRunningRef.current = false;
+            StorageService.setBoolean(storageKey, true);
+          });
         }, 600),
       );
     });

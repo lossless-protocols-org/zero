@@ -18,7 +18,7 @@ import {isOnboardedPreference} from '../../../platform/onboarding';
 import {closeQuickAdd, fadeQuickAddScrim, openInApp} from '../bridge';
 import type {QuickAddHost} from './host';
 import {QuickAddSheet} from './QuickAddSheet';
-import type {QuickAddKind} from './useQuickAdd';
+import {prefillOf, type QuickAddKind} from './useQuickAdd';
 
 /** Android: the sheet's own window over the home screen (QuickAddActivity). */
 const windowHost: QuickAddHost = {
@@ -35,6 +35,8 @@ interface QuickAddRootProps {
   /** "Add again" from the widget: the entry's amount ("20") and title. */
   amount?: string;
   title?: string;
+  /** The account the repeated entry was paid from ("" when none), F34. */
+  accountId?: string;
 }
 
 /**
@@ -42,9 +44,9 @@ interface QuickAddRootProps {
  * and hosted by the native QuickAddActivity over the home screen. Same JS
  * runtime, store and database as the app; it opens the backend through the
  * shared once-only start, starts the session if the app has not
- * (bootstrapSession), and never renders the app's navigation.
+ * (bootstrapSession; only once onboarded), and never renders the app's navigation.
  */
-export const QuickAddRoot: React.FC<QuickAddRootProps> = ({kind, categoryId, amount, title}) => {
+export const QuickAddRoot: React.FC<QuickAddRootProps> = ({kind, categoryId, amount, title, accountId}) => {
   const [state, setState] = useState<'pending' | 'ready' | 'failed'>('pending');
 
   useEffect(() => {
@@ -63,7 +65,10 @@ export const QuickAddRoot: React.FC<QuickAddRootProps> = ({kind, categoryId, amo
         }
         // The sheet can be the first thing to run in this process: start the
         // session the app would have (a no-op when the app already did).
-        if (!selectUserId(store.getState())) {
+        // Not before onboarding: there is no user yet, and a missing user row
+        // would be recorded as "Your profile couldn't be found" (F12). The
+        // sheet then only says to open zero (ready below).
+        if (isOnboardedPreference.get() && !selectUserId(store.getState())) {
           void store.dispatch(bootstrapSession());
         }
         setState('ready');
@@ -91,7 +96,7 @@ export const QuickAddRoot: React.FC<QuickAddRootProps> = ({kind, categoryId, amo
               categoryId={categoryId ?? ''}
               ready={isOnboardedPreference.get()}
               host={windowHost}
-              prefill={amount ? {amount, text: title ?? ''} : undefined}
+              prefill={prefillOf(amount, title, accountId)}
             />
           </ThemeProvider>
         </Provider>

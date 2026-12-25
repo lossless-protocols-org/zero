@@ -1,0 +1,109 @@
+{
+  "key": "zeroAw4dE8ySj2mR5aBn",
+  "version": 3,
+  "data": {
+    "users": [
+      {
+        "username": "TestUser",
+        "email": "test@zero.app"
+      }
+    ],
+    "categories": [
+      {"name": "Food", "icon": "utensils-crossed", "color": "#6E8E55"},
+      {"name": "Shopping", "icon": "shopping-bag", "color": "#A870A8"},
+      {"name": "Travel", "icon": "plane", "color": "#D06850"},
+      {"name": "Utilities", "icon": "wifi", "color": "#BF6B30"},
+      {"name": "Entertainment", "icon": "gamepad-2", "color": "#4588BB"}
+    ],
+    "expenses": [
+      {
+        "title": "قهوة",
+        "amount": 18.0,
+        "description": "Small",
+        "category": {"name": "Food"},
+        "date": "2026-06-01T09:00:00"
+      },
+      {
+        "title": "غداء",
+        "amount": 65.0,
+        "description": "Tens",
+        "category": {"name": "Food"},
+        "date": "2026-06-01T12:30:00"
+      },
+      {
+        "title": "بقالة",
+        "amount": 450.75,
+        "description": "Hundreds",
+        "category": {"name": "Shopping"},
+        "date": "2026-06-02T10:00:00"
+      },
+      {
+        "title": "إلكترونيات",
+        "amount": 4999.0,
+        "description": "Thousands: 4,999.00",
+        "category": {"name": "Shopping"},
+        "date": "2026-06-03T14:00:00"
+      },
+      {
+        "title": "إيجار",
+        "amount": 8500.0,
+        "description": "Thousands: 8,500.00",
+        "category": {"name": "Utilities"},
+        "date": "2026-06-01T00:00:00"
+      },
+      {
+        "title": "تذاكر طيران",
+        "amount": 12450.0,
+        "description": "Ten-thousands: 12,450.00",
+        "category": {"name": "Travel"},
+        "date": "2026-06-05T08:00:00"
+      },
+      {
+        "title": "عطلة",
+        "amount": 124000.0,
+        "description": "Hundred-thousands: 124,000.00 NOT 1,24,000.00",
+        "category": {"name": "Travel"},
+        "date": "2026-06-06T10:00:00"
+      },
+      {
+        "title": "سيارة",
+        "amount": 250000.0,
+        "description": "Hundred-thousands: 250,000.00",
+        "category": {"name": "Shopping"},
+        "date": "2026-06-07T11:00:00"
+      },
+      {
+        "title": "شقة",
+        "amount": 1500000.0,
+        "description": "Millions: 1,500,000.00",
+        "category": {"name": "Utilities"},
+        "date": "2026-06-08T09:00:00"
+      },
+      {
+        "title": "اشتراك",
+        "amount": 39.99,
+        "description": "Tens",
+        "category": {"name": "Entertainment"},
+        "date": "2026-06-09T08:00:00"
+      }
+    ],
+    "currencies": [{"code": "AED", "symbol": "د.إ", "name": "UAE Dirham"}],
+    "debtors": [{"title": "Mohammed", "icon": "user", "type": "Person", "color": "#3A85B5"}],
+    "debts": [
+      {
+        "amount": 10000.0,
+        "description": "Loan",
+        "debtor": {"title": "Mohammed"},
+        "date": "2026-06-01T15:00:00",
+        "type": "Lend"
+      },
+      {
+        "amount": 500000.0,
+        "description": "Business loan",
+        "debtor": {"title": "Mohammed"},
+        "date": "2026-06-02T10:00:00",
+        "type": "Borrow"
+      }
+    ]
+  }
+}

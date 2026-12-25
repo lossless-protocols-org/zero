@@ -9,7 +9,7 @@
     "_id": "5f75cddc0ef99a4704df8e6d",
     "name": "Transportation",
     "icon": "bus",
-    "color": "#9E8420"
+    "color": "#A67C20"
   },
   {
     "_id": "5f75cddc0ef99a4704df8e6e",
@@ -21,7 +21,7 @@
     "_id": "5f75cddc0ef99a4704df8e6f",
     "name": "Healthcare",
     "icon": "bandaid",
-    "color": "#D06850"
+    "color": "#D05080"
   },
   {
     "_id": "5f75cddc0ef99a4704df8e70",

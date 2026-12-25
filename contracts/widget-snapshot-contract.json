@@ -5,6 +5,7 @@
     "locale": "en-IN",
     "monthKey": "2026-11",
     "todayKey": "2026-11-06",
+    "monthStartDay": 1,
     "monthLabel": "November",
     "spentMonth": "₹45,029",
     "spentToday": "₹120",
@@ -19,7 +20,9 @@
       "today": "Today",
       "addExpense": "Add expense",
       "addIncome": "Money in",
-      "summary": "November: ₹45,029 spent. Today: ₹120."
+      "summary": "November: ₹45,029 spent. Today: ₹120.",
+      "hiddenSummary": "",
+      "hiddenIncome": ""
     },
     "quick": [
       {
@@ -59,6 +62,7 @@
       "spentToday": 120,
       "received": 80000,
       "budget": 30000,
+      "billsStillDue": 0,
       "templates": {
         "left": "%@ left",
         "over": "%@ over budget",
@@ -74,7 +78,8 @@
         "categoryId": "cat_food",
         "categoryName": "Food",
         "amount": 20,
-        "amountText": "₹20"
+        "amountText": "₹20",
+        "accountId": "acc_bank"
       }
     ],
     "last": {
@@ -82,7 +87,8 @@
       "categoryId": "cat_food",
       "categoryName": "Food",
       "amount": 20,
-      "amountText": "₹20"
+      "amountText": "₹20",
+      "accountId": null
     },
     "preview": {
       "spentMonth": "₹12,345",
@@ -97,6 +103,7 @@
     "locale": "en-IN",
     "monthKey": "2026-11",
     "todayKey": "2026-11-06",
+    "monthStartDay": 1,
     "monthLabel": "November",
     "spentMonth": "••••",
     "spentToday": "••••",
@@ -107,7 +114,9 @@
       "today": "Today",
       "addExpense": "Add expense",
       "addIncome": "Money in",
-      "summary": "November: •••• spent. Today: ••••."
+      "summary": "November spending hidden",
+      "hiddenSummary": "%@ spending hidden",
+      "hiddenIncome": "Money in hidden"
     },
     "quick": [
       {
@@ -158,6 +167,7 @@
     "locale": "en-IN",
     "monthKey": "2026-11",
     "todayKey": "2026-11-06",
+    "monthStartDay": 1,
     "monthLabel": "November",
     "spentMonth": "₹7,500",
     "spentToday": "₹120",
@@ -172,7 +182,9 @@
       "today": "Today",
       "addExpense": "Add expense",
       "addIncome": "Money in",
-      "summary": "November: ₹7,500 spent. Today: ₹120."
+      "summary": "November: ₹7,500 spent. Today: ₹120.",
+      "hiddenSummary": "",
+      "hiddenIncome": ""
     },
     "quick": [],
     "categories": [],
@@ -194,6 +206,71 @@
       "spentToday": 120,
       "received": 0,
       "budget": 30000,
+      "billsStillDue": 0,
+      "templates": {
+        "left": "%@ left",
+        "over": "%@ over budget",
+        "back": "%@ back",
+        "received": "Received %1$@ · Kept %2$@",
+        "overReceived": "Received %1$@ · %2$@ over",
+        "summary": "%1$@: %2$@ spent. Today: %3$@."
+      }
+    },
+    "again": [],
+    "last": null,
+    "preview": {
+      "spentMonth": "₹12,345",
+      "spentToday": "₹450",
+      "budgetText": "₹2,655 left"
+    },
+    "computedAt": 1793980000000
+  },
+  "billsDue": {
+    "v": 1,
+    "state": "ready",
+    "locale": "en-IN",
+    "monthKey": "2026-11",
+    "todayKey": "2026-11-06",
+    "monthStartDay": 1,
+    "monthLabel": "November",
+    "spentMonth": "₹7,500",
+    "spentToday": "₹120",
+    "zero": "₹0",
+    "budget": {
+      "progress": 0.25,
+      "over": false,
+      "text": "₹20,500 left"
+    },
+    "incomeLine": null,
+    "labels": {
+      "today": "Today",
+      "addExpense": "Add expense",
+      "addIncome": "Money in",
+      "summary": "November: ₹7,500 spent. Today: ₹120.",
+      "hiddenSummary": "",
+      "hiddenIncome": ""
+    },
+    "quick": [],
+    "categories": [],
+    "incomeCategoryId": "cat_income",
+    "money": {
+      "prefix": "₹",
+      "suffix": "",
+      "group": ",",
+      "decimal": ".",
+      "grouping": [
+        3,
+        2
+      ],
+      "maxDecimals": 2,
+      "digits": "0123456789"
+    },
+    "live": {
+      "spentMonth": 7500,
+      "spentToday": 120,
+      "received": 0,
+      "budget": 30000,
+      "billsStillDue": 2000,
       "templates": {
         "left": "%@ left",
         "over": "%@ over budget",
@@ -218,6 +295,7 @@
     "locale": "en-IN",
     "monthKey": "",
     "todayKey": "",
+    "monthStartDay": 1,
     "monthLabel": "",
     "spentMonth": "",
     "spentToday": "",
@@ -228,7 +306,9 @@
       "today": "",
       "addExpense": "",
       "addIncome": "",
-      "summary": ""
+      "summary": "",
+      "hiddenSummary": "",
+      "hiddenIncome": ""
     },
     "quick": [],
     "categories": [],
@@ -241,6 +321,104 @@
       "spentMonth": "",
       "spentToday": "",
       "budgetText": ""
+    },
+    "computedAt": 1793980000000
+  },
+  "salaryDay": {
+    "v": 1,
+    "state": "ready",
+    "locale": "en-IN",
+    "monthKey": "2026-11",
+    "todayKey": "2026-11-08",
+    "monthStartDay": 7,
+    "monthLabel": "7 Nov – 6 Dec",
+    "spentMonth": "₹45,029",
+    "spentToday": "₹120",
+    "zero": "₹0",
+    "budget": {
+      "progress": 1,
+      "over": true,
+      "text": "₹15,029 over budget"
+    },
+    "incomeLine": "Received ₹80,000 · Kept ₹34,971",
+    "labels": {
+      "today": "Today",
+      "addExpense": "Add expense",
+      "addIncome": "Money in",
+      "summary": "7 Nov – 6 Dec: ₹45,029 spent. Today: ₹120.",
+      "hiddenSummary": "",
+      "hiddenIncome": ""
+    },
+    "quick": [
+      {
+        "id": "cat_food",
+        "name": "Food"
+      },
+      {
+        "id": "cat_grocery",
+        "name": "Grocery"
+      }
+    ],
+    "categories": [
+      {
+        "id": "cat_food",
+        "name": "Food"
+      },
+      {
+        "id": "cat_grocery",
+        "name": "Grocery"
+      }
+    ],
+    "incomeCategoryId": "cat_income",
+    "money": {
+      "prefix": "₹",
+      "suffix": "",
+      "group": ",",
+      "decimal": ".",
+      "grouping": [
+        3,
+        2
+      ],
+      "maxDecimals": 2,
+      "digits": "0123456789"
+    },
+    "live": {
+      "spentMonth": 45029,
+      "spentToday": 120,
+      "received": 80000,
+      "budget": 30000,
+      "billsStillDue": 0,
+      "templates": {
+        "left": "%@ left",
+        "over": "%@ over budget",
+        "back": "%@ back",
+        "received": "Received %1$@ · Kept %2$@",
+        "overReceived": "Received %1$@ · %2$@ over",
+        "summary": "%1$@: %2$@ spent. Today: %3$@."
+      }
+    },
+    "again": [
+      {
+        "title": "Chai",
+        "categoryId": "cat_food",
+        "categoryName": "Food",
+        "amount": 20,
+        "amountText": "₹20",
+        "accountId": "acc_bank"
+      }
+    ],
+    "last": {
+      "title": "Chai",
+      "categoryId": "cat_food",
+      "categoryName": "Food",
+      "amount": 20,
+      "amountText": "₹20",
+      "accountId": null
+    },
+    "preview": {
+      "spentMonth": "₹12,345",
+      "spentToday": "₹450",
+      "budgetText": "₹2,655 left"
     },
     "computedAt": 1793980000000
   }

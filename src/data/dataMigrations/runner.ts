@@ -100,9 +100,12 @@ export const runMigrations = async (): Promise<void> => {
       if (retryCount >= MAX_RETRIES) {
         StorageService.setBoolean(MIGRATION_FAILED_KEY, true);
         StorageService.setItemSync(MIGRATION_FAILED_APP_VERSION_KEY, getAppVersion());
+        // B189: not `fatal`. zero keeps running and says so in a banner; a fatal entry made the next
+        // start say "zero closed unexpectedly last time". Unhandled, so that start still asks.
         appendErrorLog(
           new Error(`Migration ${migration.version} permanently failed after ${MAX_RETRIES} attempts`),
-          true,
+          false,
+          {unhandled: true},
         );
       }
       break;

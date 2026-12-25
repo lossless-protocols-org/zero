@@ -3,9 +3,10 @@ import RNFS from 'react-native-fs';
 import {generateUniqueKey} from './key';
 import {getTimestamp} from '../../../domain/dates';
 import {CURRENT_EXPORT_VERSION, type ExportDraft} from './format';
-import {entriesToCsv} from './csv';
+import {entriesToCsv, type CsvView} from './csv';
 import {appendErrorLog} from '../../../platform/errorLog';
 import {validateExportEnvelope} from './validate';
+import {MAX_IMPORT_BYTES} from '../import/loadBackupFile';
 
 /**
  * Result of an export attempt.
@@ -22,8 +23,13 @@ export type ExportOutcome = 'saved' | 'cancelled' | 'failed';
 export interface ExportDeps {
   /** Reads the database NOW; null when the read failed (already logged). */
   getAllData: () => Promise<ExportDraft | null>;
-  /** `message` replaces the generic failure text when the cause is actionable; shown verbatim. */
-  handleExportResult: (success: boolean, message?: string) => Promise<void>;
+  /**
+   * `message` replaces the generic failure text when the cause is actionable; shown verbatim.
+   * With a success it is a warning about the saved file (`overRestoreLimitMessage`).
+   * `savedAs` is the file's name when zero chose where it went (Android: Downloads), so the
+   * success can say where to find it (BK4); on iOS the share sheet chose, and it is left out.
+   */
+  handleExportResult: (success: boolean, message?: string, savedAs?: string) => Promise<void>;
   /** Wraps "expenses row 4712 (…), amount: …" in the screen's copy (M2/L7). */
   invalidRowMessage: (detail: string) => string;
   requestStoragePermission: () => Promise<boolean>;
@@ -31,7 +37,39 @@ export interface ExportDeps {
   shareTitle: string;
   /** Shown when the database holds no user row: there is nothing to back up (M2). */
   noUserMessage: string;
+  /**
+   * The words for a JSON backup that was saved but is bigger than this version restores (B131).
+   * They go to `handleExportResult` as the `message` of a success. The export is never refused
+   * for its size: the data must always be exportable.
+   */
+  overRestoreLimitMessage?: (sizeMb: number, maxMb: number) => string;
 }
+
+const MB = 1024 * 1024;
+
+/** How many bytes `text` takes as UTF-8, which is how the file is written and how the restore measures it. */
+const utf8ByteLength = (text: string): number => {
+  let bytes = 0;
+  for (let i = 0; i < text.length; i++) {
+    const unit = text.charCodeAt(i);
+    // Each half of a surrogate pair counts 2: the pair is 4 bytes.
+    bytes += unit < 0x80 ? 1 : unit < 0x800 || (unit >= 0xd800 && unit <= 0xdfff) ? 2 : 3;
+  }
+  return bytes;
+};
+
+/** The warning for a backup above the restore limit, or undefined when it fits (or the screen gave no words). */
+const overRestoreLimit = (deps: ExportDeps, json: string): string | undefined => {
+  // A character is 1 to 3 bytes: most backups are settled without counting.
+  if (!deps.overRestoreLimitMessage || json.length * 3 <= MAX_IMPORT_BYTES) {
+    return undefined;
+  }
+  const bytes = utf8ByteLength(json);
+  // To one decimal, rounded up, as the restore says it (B130).
+  return bytes > MAX_IMPORT_BYTES
+    ? deps.overRestoreLimitMessage(Math.ceil((bytes * 10) / MB) / 10, MAX_IMPORT_BYTES / MB)
+    : undefined;
+};
 
 /**
  * Shared write path for every export format. Returns whether the bytes
@@ -56,6 +94,8 @@ const writeAndShareFile = async (
   fileName: string,
   /** Serialised inside the guarded region: a throw here must also end as a logged 'failed'. */
   serialize: () => string,
+  /** Said with the success, when there is something the user should know about the saved file. */
+  warning?: string,
 ): Promise<ExportOutcome> => {
   try {
     if (Platform.OS === 'ios') {
@@ -88,7 +128,7 @@ const writeAndShareFile = async (
       if (result.action === Share.dismissedAction) {
         return 'cancelled';
       }
-      await deps.handleExportResult(true);
+      await deps.handleExportResult(true, warning);
       return 'saved';
     }
 
@@ -99,7 +139,7 @@ const writeAndShareFile = async (
     }
     const path = `${RNFS.DownloadDirectoryPath}/${fileName}`;
     await RNFS.writeFile(path, serialize(), 'utf8');
-    await deps.handleExportResult(true);
+    await deps.handleExportResult(true, warning, fileName);
     return 'saved';
   } catch (error) {
     appendErrorLog(
@@ -111,24 +151,30 @@ const writeAndShareFile = async (
   }
 };
 
+/** The backup JSON, or why there is none. */
+export type BackupJson =
+  | {ok: true; json: string}
+  | {ok: false; reason: 'readFailed'}
+  | {ok: false; reason: 'noUser'}
+  | {ok: false; reason: 'invalid'; detail: string | undefined};
+
 /**
- * The JSON backup. `handleDeleteAllData` awaits this as its backup-before-
- * delete step and will NOT wipe unless it returns 'saved'.
+ * The backup file's text: the database read NOW, as one envelope, checked
+ * against the importer's own validator. The manual export and the automatic
+ * backup (3.0, P10) both write exactly this, so there is one backup format.
  *
- * Reads the database NOW rather than a redux snapshot: a budget set in the
- * sheet seconds earlier was missing from the file a snapshot produced (B8).
+ * Reads the database rather than a redux snapshot: a budget set in the sheet
+ * seconds earlier was missing from the file a snapshot produced (B8).
  */
-export const exportJson = async (deps: ExportDeps): Promise<ExportOutcome> => {
-  const dataToExport = await deps.getAllData();
+export const buildBackupJson = async (getAllData: ExportDeps['getAllData']): Promise<BackupJson> => {
+  const dataToExport = await getAllData();
   if (!dataToExport) {
-    await deps.handleExportResult(false);
-    return 'failed';
+    return {ok: false, reason: 'readFailed'};
   }
   if (dataToExport.users.length === 0) {
     // The validator would refuse this file at restore anyway; say why now.
     appendErrorLog(new Error('Export refused: no user row'), false);
-    await deps.handleExportResult(false, deps.noUserMessage);
-    return 'failed';
+    return {ok: false, reason: 'noUser'};
   }
   const envelope = {key: generateUniqueKey(), version: CURRENT_EXPORT_VERSION, data: dataToExport};
   // The file must restore. Raw rows (L4) bypass the model layer's coercions,
@@ -140,14 +186,44 @@ export const exportJson = async (deps: ExportDeps): Promise<ExportOutcome> => {
     // Rows that an older, laxer import accepted can sit in the database; the
     // user must be told WHICH one, or export and delete-all are both blocked
     // with no way out.
-    const detail = describeInvalidRow(dataToExport, validation.issuePath, validation.error);
-    await deps.handleExportResult(false, detail ? deps.invalidRowMessage(detail) : undefined);
-    return 'failed';
+    return {
+      ok: false,
+      reason: 'invalid',
+      detail: describeInvalidRow(dataToExport, validation.issuePath, validation.error),
+    };
   }
   // No pretty-printing (L4): indentation was ~45% of the file at 10k rows and
-  // the import never needed it.
-  return writeAndShareFile(deps, `zero_v${CURRENT_EXPORT_VERSION}_${getTimestamp()}.json`, () =>
-    JSON.stringify(envelope),
+  // the import never needed it. A throw here (out of memory) is a logged failure, never an escape.
+  try {
+    return {ok: true, json: JSON.stringify(envelope)};
+  } catch (error) {
+    appendErrorLog(error, false);
+    return {ok: false, reason: 'readFailed'};
+  }
+};
+
+/**
+ * The JSON backup. `handleDeleteAllData` awaits this as its backup-before-
+ * delete step and will NOT wipe unless it returns 'saved'.
+ */
+export const exportJson = async (deps: ExportDeps): Promise<ExportOutcome> => {
+  const built = await buildBackupJson(deps.getAllData);
+  if (!built.ok) {
+    await deps.handleExportResult(
+      false,
+      built.reason === 'noUser'
+        ? deps.noUserMessage
+        : built.reason === 'invalid' && built.detail
+          ? deps.invalidRowMessage(built.detail)
+          : undefined,
+    );
+    return 'failed';
+  }
+  return writeAndShareFile(
+    deps,
+    `zero_v${CURRENT_EXPORT_VERSION}_${getTimestamp()}.json`,
+    () => built.json,
+    overRestoreLimit(deps, built.json),
   );
 };
 
@@ -189,13 +265,14 @@ const describeInvalidRow = (
 
 /**
  * One-way spreadsheet export; JSON stays the only restore format. A failed
- * read is a failed export — there is no fallback to older data (L2).
+ * read is a failed export — there is no fallback to older data (L2). `view`
+ * is what the reader's tier shows (csv.ts); the JSON backup is always whole.
  */
-export const exportCsv = async (deps: ExportDeps): Promise<ExportOutcome> => {
+export const exportCsv = async (deps: ExportDeps, view: CsvView): Promise<ExportOutcome> => {
   const data = await deps.getAllData();
   if (!data) {
     await deps.handleExportResult(false);
     return 'failed';
   }
-  return writeAndShareFile(deps, `zero_expenses_${getTimestamp()}.csv`, () => entriesToCsv(data));
+  return writeAndShareFile(deps, `zero_expenses_${getTimestamp()}.csv`, () => entriesToCsv(data, view));
 };

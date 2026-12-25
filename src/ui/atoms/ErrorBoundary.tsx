@@ -70,13 +70,17 @@ export class ErrorBoundary extends Component<Props, State> {
       const c = getErrorBoundaryColors();
       return (
         <View style={[styles.container, {backgroundColor: c.background}]}>
-          <PrimaryText size={40} weight="bold" color={c.text}>
+          <PrimaryText
+            // exception: the crash face ":(" is a display glyph, not text on the scale (B5 §0).
+            size={40}
+            weight="bold"
+            color={c.text}>
             :(
           </PrimaryText>
-          <PrimaryText size={16} weight="semibold" color={c.text} style={styles.title}>
+          <PrimaryText token="barTitle" weight="semibold" color={c.text} style={styles.title}>
             {i18n.t('errorBoundary.title')}
           </PrimaryText>
-          <PrimaryText size={13} color={c.secondaryText} style={styles.subtitle}>
+          <PrimaryText token="meta" color={c.secondaryText} style={styles.subtitle}>
             {i18n.t('errorBoundary.message')}
           </PrimaryText>
           <TouchableOpacity
@@ -84,7 +88,7 @@ export class ErrorBoundary extends Component<Props, State> {
             accessibilityRole="button"
             style={[styles.button, {backgroundColor: c.buttonBackground}]}
             activeOpacity={0.7}>
-            <PrimaryText size={14} weight="semibold" color={c.buttonText}>
+            <PrimaryText token="body" weight="semibold" color={c.buttonText}>
               {i18n.t('errorBoundary.retry')}
             </PrimaryText>
           </TouchableOpacity>

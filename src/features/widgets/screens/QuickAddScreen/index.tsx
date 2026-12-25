@@ -4,6 +4,7 @@ import type {NativeStackNavigationProp} from '@react-navigation/native-stack';
 import type {HomeStackParamList} from '../../../../navigation/types';
 import {QuickAddSheet} from '../../quickAdd/QuickAddSheet';
 import type {QuickAddHost} from '../../quickAdd/host';
+import {prefillOf} from '../../quickAdd/useQuickAdd';
 
 /**
  * The quick-add sheet inside the app (2.8): a transparent screen over whatever
@@ -14,9 +15,10 @@ import type {QuickAddHost} from '../../quickAdd/host';
  */
 export const QuickAddScreen = () => {
   const navigation = useNavigation<NativeStackNavigationProp<HomeStackParamList>>();
-  const {kind, categoryId, amount, title} = useRoute<RouteProp<HomeStackParamList, 'QuickAddScreen'>>().params ?? {};
+  const {kind, categoryId, amount, title, accountId} =
+    useRoute<RouteProp<HomeStackParamList, 'QuickAddScreen'>>().params ?? {};
   // "Add again" from the Home Screen quick actions: filled in, one tap from Save (as Android's).
-  const prefill = useMemo(() => (amount ? {amount, text: title ?? ''} : undefined), [amount, title]);
+  const prefill = useMemo(() => prefillOf(amount, title, accountId), [amount, title, accountId]);
 
   const host = useMemo<QuickAddHost>(
     () => ({

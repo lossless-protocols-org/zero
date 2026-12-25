@@ -1,12 +1,20 @@
-import {TouchableOpacity, View, ActivityIndicator} from 'react-native';
+import {TouchableOpacity, View, ActivityIndicator, StyleSheet} from 'react-native';
 import React, {useMemo} from 'react';
 import {PrimaryText} from './PrimaryText';
 import {Icon} from './Icons';
 import type {ThemeColors} from '../hooks/useThemeColors';
-import {gs} from '../globalStyles';
+import {gs, SPACE} from '../globalStyles';
 import type {IconName} from './IconRegistry';
+import type {TypeToken} from '../typeScale';
 
-type ButtonVariant = 'primary' | 'secondary' | 'outline' | 'ghost';
+/**
+ * `danger` is only for verbs that remove data (X7): fill `danger`, label
+ * `onDanger`. `dangerText` is the quiet form of the same verb (no fill, label
+ * `danger`), for Delete under a form's Save. `secondary` sits on `controlFill`
+ * so it shows on a card (X5). A disabled filled button draws `disabledFill`
+ * with an `onDisabled` label (X2).
+ */
+type ButtonVariant = 'primary' | 'secondary' | 'outline' | 'ghost' | 'danger' | 'dangerText';
 type ButtonSize = 'sm' | 'md' | 'lg';
 
 const BUTTON_HEIGHTS: Record<ButtonSize, number> = {
@@ -15,10 +23,11 @@ const BUTTON_HEIGHTS: Record<ButtonSize, number> = {
   lg: 56,
 };
 
-const FONT_SIZES: Record<ButtonSize, number> = {
-  sm: 14,
-  md: 16,
-  lg: 18,
+/** Button labels on the type scale (B5 §0): small and medium are `body`, large is `barTitle`. */
+const LABEL_TOKENS: Record<ButtonSize, TypeToken> = {
+  sm: 'body',
+  md: 'body',
+  lg: 'barTitle',
 };
 
 const ICON_SIZES: Record<ButtonSize, number> = {
@@ -64,7 +73,7 @@ export const PrimaryButton: React.FC<PrimaryButtonProps> = React.memo(
 
       switch (variant) {
         case 'secondary':
-          backgroundColor = colors.secondaryAccent;
+          backgroundColor = colors.controlFill;
           break;
         case 'outline':
           backgroundColor = 'transparent';
@@ -72,11 +81,15 @@ export const PrimaryButton: React.FC<PrimaryButtonProps> = React.memo(
           borderWidth = 2;
           break;
         case 'ghost':
+        case 'dangerText':
           backgroundColor = 'transparent';
+          break;
+        case 'danger':
+          backgroundColor = isDisabled ? colors.disabledFill : colors.danger;
           break;
         case 'primary':
         default:
-          backgroundColor = isDisabled ? colors.secondaryText : colors.primaryText;
+          backgroundColor = isDisabled ? colors.disabledFill : colors.primaryText;
           break;
       }
 
@@ -87,6 +100,9 @@ export const PrimaryButton: React.FC<PrimaryButtonProps> = React.memo(
         borderColor,
         borderWidth,
         width: fullWidth ? ('100%' as const) : undefined,
+        // Sides padded on every button: as wide as its label, or the box is the glyph (CU1);
+        // full width, or a label wrapped at the largest text runs into the edge (F157).
+        paddingHorizontal: SPACE.lg,
       };
     }, [variant, size, colors, isDisabled, fullWidth]);
 
@@ -97,13 +113,17 @@ export const PrimaryButton: React.FC<PrimaryButtonProps> = React.memo(
         case 'outline':
         case 'ghost':
           return colors.primaryText;
+        case 'dangerText':
+          return colors.danger;
+        case 'danger':
+          return isDisabled ? colors.onDisabled : colors.onDanger;
         case 'primary':
         default:
-          return colors.buttonText;
+          return isDisabled ? colors.onDisabled : colors.onInk;
       }
-    }, [variant, colors]);
+    }, [variant, colors, isDisabled]);
 
-    const fontSize = FONT_SIZES[size];
+    const labelToken = LABEL_TOKENS[size];
     const iconSize = ICON_SIZES[size];
 
     const renderContent = () => {
@@ -116,7 +136,7 @@ export const PrimaryButton: React.FC<PrimaryButtonProps> = React.memo(
       return (
         <View style={gs.rowCenter}>
           {icon && iconPosition === 'left' && <View style={gs.mr8}>{iconElement}</View>}
-          <PrimaryText size={fontSize} weight="medium" color={textColor}>
+          <PrimaryText token={labelToken} weight="medium" color={textColor} style={styles.label}>
             {buttonTitle}
           </PrimaryText>
           {icon && iconPosition === 'right' && <View style={gs.ml8}>{iconElement}</View>}
@@ -137,3 +157,8 @@ export const PrimaryButton: React.FC<PrimaryButtonProps> = React.memo(
     );
   },
 );
+
+const styles = StyleSheet.create({
+  // A wrapped label stays inside the box and every line is centred (F157).
+  label: {textAlign: 'center', flexShrink: 1},
+});

@@ -1,9 +1,11 @@
 package com.anotherwhy.zero.quickadd
 
 import android.animation.ValueAnimator
+import android.content.res.Configuration
 import android.os.Build
 import android.os.Bundle
 import android.view.animation.PathInterpolator
+import com.anotherwhy.zero.FontScaleSync
 import com.anotherwhy.zero.R
 import com.facebook.react.ReactActivity
 import com.facebook.react.ReactActivityDelegate
@@ -48,6 +50,12 @@ class QuickAddActivity : ReactActivity() {
     reactHost?.onConfigurationChanged(this)
   }
 
+  /** A font-size change while the sheet is open (fontScale is in configChanges, F06): see FontScaleSync (A-400). */
+  override fun onConfigurationChanged(newConfig: Configuration) {
+    super.onConfigurationChanged(newConfig)
+    FontScaleSync.publish(reactHost?.currentReactContext)
+  }
+
   override fun finish() {
     super.finish()
     if (Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
@@ -76,6 +84,7 @@ class QuickAddActivity : ReactActivity() {
               putString(QuickAdd.EXTRA_CATEGORY, intent.getStringExtra(QuickAdd.EXTRA_CATEGORY) ?: "")
               putString(QuickAdd.EXTRA_AMOUNT, intent.getStringExtra(QuickAdd.EXTRA_AMOUNT) ?: "")
               putString(QuickAdd.EXTRA_TITLE, intent.getStringExtra(QuickAdd.EXTRA_TITLE) ?: "")
+              putString(QuickAdd.EXTRA_ACCOUNT, intent.getStringExtra(QuickAdd.EXTRA_ACCOUNT) ?: "")
             }
       }
 }

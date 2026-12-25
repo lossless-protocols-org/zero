@@ -1,12 +1,22 @@
-import {useEffect, useMemo, useState} from 'react';
+import {useCallback, useEffect, useMemo, useRef, useState} from 'react';
 import {useAppDispatch, useAppSelector} from '../../../store/hooks';
 import {selectUserId} from '../../../store/slices/userIdSlice';
 import {fetchBudgetsByMonth, selectCurrentBudget} from '../../../store/slices/budgetDataSlice';
 import {getAllowanceSpend} from '../../../data/services/periodSummaryService';
-import {computeDailyAllowance} from '../../../domain/budgetMath';
-import {formatDate, getDaysInMonthByYearMonth, toDayKey} from '../../../domain/dates';
+import {budgetStatus} from '../../../domain/budgetMath';
+import {toDayKey, todayIsoDay} from '../../../domain/dates';
+import {dayNumberIn, daysIn, periodFor, periodHas, periodKeyOf} from '../../../domain/period';
+import {monthKeyNow} from '../../../pro/monthStart';
+import {useMonthStartDay} from '../../../ui/hooks/useMonthStartDay';
 import {fromMoneyUnits, toMoneyUnits} from '../../../domain/money';
 import {appendErrorLog} from '../../../platform/errorLog';
+import {useCommitments} from '../../../ui/hooks/useCommitments';
+import {useProFeature} from '../../../ui/hooks/useProFeature';
+import {useFreshWhileFocused} from '../../../ui/hooks/useFreshWhileFocused';
+import type {WatchedTable} from '../../../data/services/tableChanges';
+
+/** What the day's spend is read from. */
+const SPEND_TABLES: readonly WatchedTable[] = ['expenses', 'refunds'];
 
 interface DailyAllowanceHintInput {
   /** The entry's date (ISO). */
@@ -18,15 +28,22 @@ interface DailyAllowanceHintInput {
 }
 
 /**
- * The "daily budget · left today" line under the amount: null without a
- * budget for the entry's month. Informational only; never blocks saving.
+ * The "daily budget · left today" line under the amount: what Home's meter
+ * will say ("₹X left today") once this entry is saved (F1): budgetStatus over
+ * the month with the entry in it, less the recurring bills still due (Pro).
+ * Null without a budget for the entry's month, and for an entry dated any
+ * day but today, which has no "today" to speak of. Informational only; never
+ * blocks saving.
  */
 export const useDailyAllowanceHint = ({createdAt, amount, original}: DailyAllowanceHintInput) => {
   const dispatch = useAppDispatch();
   const userId = useAppSelector(selectUserId);
   // Once per date, not per keystroke in the amount: the day key (domain/dates, the app's one day rule) and its month.
   const expenseDateStr = useMemo(() => toDayKey(createdAt), [createdAt]);
-  const expenseYearMonth = expenseDateStr.slice(0, 7);
+  // The month the entry belongs to, as the user's month start day cuts it (P11), and its days.
+  const monthStartDay = useMonthStartDay();
+  const expenseYearMonth = periodKeyOf(expenseDateStr, monthStartDay);
+  const period = useMemo(() => periodFor(expenseYearMonth, monthStartDay), [expenseYearMonth, monthStartDay]);
   // Null until this month's budgets land: never the month another screen fetched.
   const currentBudget = useAppSelector(state => selectCurrentBudget(state, expenseYearMonth));
 
@@ -41,40 +58,42 @@ export const useDailyAllowanceHint = ({createdAt, amount, original}: DailyAllowa
   // running for a newly picked date, leaves no figure, and the hint shows
   // nothing: zero spent would have read as the whole daily budget "left
   // today", a confident wrong number (audit 2026-11-08 §3.12).
-  const readKey = `${userId}|${expenseYearMonth}|${expenseDateStr}`;
+  const readKey = `${userId}|${period.start}|${expenseDateStr}`;
   const [monthSpend, setMonthSpend] = useState<{key: string; daySpend: number; spentBeforeDay: number} | null>(null);
-  useEffect(() => {
-    let cancelled = false;
-    getAllowanceSpend(userId, expenseDateStr)
-      .then(({spentOnDay, spentBeforeDay}) => {
-        if (!cancelled) {
-          setMonthSpend({key: readKey, daySpend: spentOnDay, spentBeforeDay});
-        }
-      })
-      .catch(error => {
-        // Informational only (the daily-allowance hint); never blocks saving.
-        appendErrorLog(error, false);
-        if (!cancelled) {
-          setMonthSpend(null);
-        }
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [readKey, userId, expenseYearMonth, expenseDateStr]);
+  const latest = useRef(0);
+  // On focus and after every write to the rows while the form shows: a refund saved from this
+  // form (Got money back) changes the day's spend, and the line must say so on return (F84).
+  useFreshWhileFocused(
+    useCallback(() => {
+      const request = ++latest.current;
+      getAllowanceSpend(userId, period, expenseDateStr)
+        .then(({spentOnDay, spentBeforeDay}) => {
+          if (request === latest.current) {
+            setMonthSpend({key: readKey, daySpend: spentOnDay, spentBeforeDay});
+          }
+        })
+        .catch(error => {
+          // Informational only (the daily-allowance hint); never blocks saving.
+          appendErrorLog(error, false);
+          if (request === latest.current) {
+            setMonthSpend(null);
+          }
+        });
+    }, [readKey, userId, period, expenseDateStr]),
+    SPEND_TABLES,
+  );
+
+  // Only an entry dated today in the month under way has a "today" (F1).
+  const isToday = expenseDateStr === todayIsoDay() && expenseYearMonth === monthKeyNow();
+  // The bills Home's meter takes off (Pro, recurring): read only when the hint can show.
+  const {bills} = useCommitments(useProFeature('recurring') && isToday && currentBudget !== null);
 
   const originalAmount = original?.amount ?? 0;
   const originalDate = original?.date ?? '';
   return useMemo(() => {
-    if (!currentBudget || monthSpend?.key !== readKey) {
+    if (!isToday || !currentBudget || monthSpend?.key !== readKey) {
       return null;
     }
-
-    const dayOfMonth = Number.parseInt(expenseDateStr.slice(8, 10), 10) || 1;
-    const daysInMonthCount = getDaysInMonthByYearMonth(expenseYearMonth);
-    // The allowance adapts only when the entry's month is the real current
-    // month — a backdated entry gets the plain monthly average.
-    const isEntryInCurrentMonth = expenseYearMonth === formatDate(new Date(), 'YYYY-MM');
 
     // When editing, the stored amount is inside the read spend only where the
     // stored row is: on the entry's day, or earlier in the same month. Take it
@@ -85,22 +104,36 @@ export const useDailyAllowanceHint = ({createdAt, amount, original}: DailyAllowa
     const originalUnits = toMoneyUnits(originalAmount);
     const onEntryDayUnits = originalDay === expenseDateStr ? originalUnits : 0;
     const beforeDayUnits =
-      originalDay.startsWith(`${expenseYearMonth}-`) && originalDay < expenseDateStr ? originalUnits : 0;
+      originalDay !== '' && periodHas(period, originalDay) && originalDay < expenseDateStr ? originalUnits : 0;
     const otherSpendTodayUnits = Math.max(toMoneyUnits(monthSpend.daySpend) - onEntryDayUnits, 0);
-    const spentBefore = fromMoneyUnits(Math.max(toMoneyUnits(monthSpend.spentBeforeDay) - beforeDayUnits, 0));
-
-    const {allowance} = computeDailyAllowance({
-      monthlyBudget: currentBudget.amount,
-      spentBeforeToday: spentBefore,
-      dayOfMonth,
-      daysInMonth: daysInMonthCount,
-      isCurrentMonth: isEntryInCurrentMonth,
-    });
-
+    const spentBeforeUnits = Math.max(toMoneyUnits(monthSpend.spentBeforeDay) - beforeDayUnits, 0);
     const enteredAmount = Number.parseFloat(amount);
     const enteredUnits = Number.isFinite(enteredAmount) ? toMoneyUnits(enteredAmount) : 0;
-    const dailyRemaining = fromMoneyUnits(toMoneyUnits(allowance) - otherSpendTodayUnits - enteredUnits);
+    const spentTodayUnits = otherSpendTodayUnits + enteredUnits;
 
-    return {dailyBudget: allowance, dailyRemaining, exceeded: dailyRemaining < 0};
-  }, [currentBudget, readKey, expenseYearMonth, expenseDateStr, monthSpend, amount, originalAmount, originalDate]);
+    // The month as Home will show it once this entry is saved: the same function, the same bills.
+    const status = budgetStatus({
+      budget: currentBudget.amount,
+      spent: fromMoneyUnits(spentBeforeUnits + spentTodayUnits),
+      spentToday: fromMoneyUnits(spentTodayUnits),
+      // Counted from the month's first day, whichever day of the calendar that is.
+      dayOfMonth: dayNumberIn(period, expenseDateStr),
+      daysInMonth: daysIn(period),
+      isCurrentMonth: true,
+      billsStillDue: bills,
+    });
+
+    return {dailyBudget: status.dailyBudget, dailyRemaining: status.dailyLeft, exceeded: status.dailyLeft < 0};
+  }, [
+    isToday,
+    currentBudget,
+    readKey,
+    bills,
+    period,
+    expenseDateStr,
+    monthSpend,
+    amount,
+    originalAmount,
+    originalDate,
+  ]);
 };

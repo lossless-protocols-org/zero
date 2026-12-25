@@ -10,7 +10,9 @@ struct ZeroShortcuts: AppShortcutsProvider {
   static var appShortcuts: [AppShortcut] {
     AppShortcut(
       intent: AddExpenseIntent(),
+      // The app's words first (C6, F33); "expense" stays as an extra phrase people may say.
       phrases: [
+        "Add spent in \(.applicationName)",
         "Add an expense in \(.applicationName)",
         "Add expense to \(.applicationName)",
         "Log an expense in \(.applicationName)",
@@ -32,6 +34,7 @@ struct ZeroShortcuts: AppShortcutsProvider {
     AppShortcut(
       intent: RepeatLastExpenseIntent(),
       phrases: [
+        "Repeat last spent in \(.applicationName)",
         "Repeat my last expense in \(.applicationName)",
         "Same again in \(.applicationName)",
       ],

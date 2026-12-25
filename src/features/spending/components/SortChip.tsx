@@ -48,7 +48,7 @@ export const SortChip: React.FC<{edgeToEdge?: boolean; spaced?: boolean}> = ({ed
         accessibilityLabel={text}
         style={[gs.rowCenter, gs.gap6, gs.px12, gs.py5, gs.roundedFull, {backgroundColor: colors.secondaryAccent}]}>
         <Icon name="arrow-up-down" size={14} color={colors.secondaryText} />
-        <PrimaryText size={12} weight="medium" color={colors.secondaryText}>
+        <PrimaryText token="meta" weight="medium" color={colors.secondaryText}>
           {text}
         </PrimaryText>
       </TouchableOpacity>

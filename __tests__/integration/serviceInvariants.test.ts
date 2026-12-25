@@ -61,10 +61,18 @@ describe('categories', () => {
     expect(await rule(categories.createCategory('  FOOD ', 'u1', null, null, 'expense'))).toBe('duplicateName');
   });
 
-  it('allows the name when the other one is archived, another kind or another user’s', async () => {
-    await categories.softDeleteCategoryById('food');
-    expect(await rule(categories.createCategory('food', 'u1', null, null, 'expense'))).toBe('accepted');
+  it('allows the name when the other one is another kind or another user’s', async () => {
+    expect(await rule(categories.createCategory('salary', 'u1', null, null, 'expense'))).toBe('accepted');
     expect(await rule(categories.createCategory('theirs', 'u1', null, null, 'expense'))).toBe('accepted');
+  });
+
+  // Launch item A-05: was 'accepted' until 3.0.0. A backup names a category by name alone, so the
+  // archived one's entries would move to the new one on restore.
+  it('refuses the name when an archived category of the kind holds it, as a new category and as a rename', async () => {
+    await categories.softDeleteCategoryById('food');
+    expect(await rule(categories.createCategory('food', 'u1', null, null, 'expense'))).toBe('nameArchived');
+    const fuel = await categories.createCategory('Fuel', 'u1', null, null, 'expense');
+    expect(await rule(categories.updateCategoryById(fuel, ' FOOD'))).toBe('nameArchived');
   });
 
   it('refuses a rename onto another active name, and allows renaming a category to itself', async () => {

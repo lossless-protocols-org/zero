@@ -1,0 +1,22 @@
+# Close the iOS number pad through its Done bar. The bar can show a moment after
+# the pad, so a first tap may miss; "Dictate" is on screen while any keyboard is up.
+appId: ${APP_ID}
+---
+# Guard: a test build only, never the store app. It runs before anything is launched or cleared,
+# and fails when APP_ID is not given (-e APP_ID=com.anotherwhy.zero.<suffix>).
+- assertTrue:
+    condition: ${typeof APP_ID === 'string' && ['com.anotherwhy.zero.e2e', 'com.anotherwhy.zero.e2efree', 'com.anotherwhy.zero.upgrade', 'com.anotherwhy.zero.pro', 'com.anotherwhy.zero.free', 'com.anotherwhy.zero.prodata', 'com.anotherwhy.zero.freedata'].indexOf(APP_ID) >= 0}
+    label: 'APP_ID is one of the disposable test ids (__tests__/e2e/test-app-ids.json), never the store app or an owner build'
+- waitForAnimationToEnd
+- tapOn:
+    text: 'Done'
+    optional: true
+- runFlow:
+    when:
+      visible: 'Dictate'
+    commands:
+      - waitForAnimationToEnd
+      - tapOn:
+          text: 'Done'
+          optional: true
+- assertNotVisible: 'Dictate'

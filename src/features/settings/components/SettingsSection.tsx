@@ -1,32 +1,27 @@
 import React from 'react';
 import {StyleSheet, View} from 'react-native';
-import {PrimaryText} from '../../../ui/atoms/PrimaryText';
+import {SectionHeader} from '../../../ui/molecules/SectionHeader';
 import {useThemeColors} from '../../../ui/hooks/useThemeColors';
-import {gs} from '../../../ui/globalStyles';
+import {SPACE, gs} from '../../../ui/globalStyles';
 
 interface SettingsSectionProps {
-  title: string;
+  /** Left out for a section that is one self-explaining row (ST9: Delete all data). */
+  title?: string;
   children: React.ReactNode;
 }
 
-/** A titled Settings card; draws the divider between its rows itself. */
+/** A Settings card, titled or not; draws the divider between its rows itself. */
 export const SettingsSection: React.FC<SettingsSectionProps> = ({title, children}) => {
   const colors = useThemeColors();
   const rows = React.Children.toArray(children);
   return (
     <>
-      <PrimaryText
-        size={11}
-        weight="semibold"
-        color={colors.accentGreen}
-        style={[gs.mt20, gs.mb6, styles.title]}
-        accessibilityRole="header">
-        {title}
-      </PrimaryText>
+      {title ? <SectionHeader title={title} /> : <View style={styles.untitled} />}
       <View style={[gs.rounded12, gs.overflowHidden, {backgroundColor: colors.containerColor}]}>
         {rows.map((row, index) => (
           <React.Fragment key={React.isValidElement(row) && row.key !== null ? row.key : index}>
-            {index > 0 ? <View style={[gs.mx16, styles.divider, {backgroundColor: colors.secondaryAccent}]} /> : null}
+            {/* Full width, as drawn (canvas a-settings). */}
+            {index > 0 ? <View style={[styles.divider, {backgroundColor: colors.divider}]} /> : null}
             {row}
           </React.Fragment>
         ))}
@@ -36,6 +31,6 @@ export const SettingsSection: React.FC<SettingsSectionProps> = ({title, children
 };
 
 const styles = StyleSheet.create({
-  title: {letterSpacing: 0.8},
   divider: {height: 1},
+  untitled: {height: SPACE.xl},
 });

@@ -77,9 +77,9 @@ describe('export round trip', () => {
     const first = await exportViaScreen();
     jest.restoreAllMocks();
 
-    // v5: the two new flow tables are read raw too; none of the four is hydrated.
-    expect(rawTables.sort()).toEqual(['debts', 'expenses', 'incomes', 'refunds']);
-    for (const table of ['expenses', 'debts', 'refunds', 'incomes']) {
+    // v5: the two new flow tables are read raw too; v6: transfers and checkpoints; none is hydrated.
+    expect(rawTables.sort()).toEqual(['checkpoints', 'debts', 'expenses', 'incomes', 'refunds', 'transfers']);
+    for (const table of ['expenses', 'debts', 'refunds', 'incomes', 'transfers', 'checkpoints']) {
       expect(hydratedTables).not.toContain(table);
     }
 
@@ -115,8 +115,10 @@ describe('export round trip', () => {
     const strip = (json: string): string => JSON.stringify((JSON.parse(json) as {data: unknown}).data);
     expect(strip(second)).toBe(strip(first));
 
-    // And the seed's own content survived the first import (modulo key order of the envelope).
-    const original = JSON.stringify(seed);
+    // And the seed's own content survived the first import (modulo key order of the envelope),
+    // a debt that named no account now naming the default, as every debt write does (H1).
+    const defaultName = seed.accounts.find(a => a.isDefault)?.name ?? 'Cash';
+    const original = JSON.stringify({...seed, debts: seed.debts.map(d => ({...d, account: d.account ?? defaultName}))});
     expect(strip(first)).toBe(original);
   });
 

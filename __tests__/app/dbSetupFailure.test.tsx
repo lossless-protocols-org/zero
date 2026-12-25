@@ -13,7 +13,7 @@ import {StorageService} from '../../src/platform/storage';
 import {isOnboardedPreference} from '../../src/platform/onboarding';
 import {DATA_MIGRATIONS} from '../../src/data/dataMigrations/registry';
 import {database} from '../../src/data/database/database';
-import {getErrorLog} from '../../src/platform/errorLog';
+import {getErrorLog, getUnreportedFatal} from '../../src/platform/errorLog';
 
 // jest.mock factories cannot close over test variables; the mock keeps its own
 // state (prefixed `mock` so jest allows it) and exposes it for assertions.
@@ -62,10 +62,14 @@ describe('database setup failure on an upgraded install', () => {
     // The probe, not a mounted screen, is what touched the database.
     expect(database.get).toHaveBeenCalledWith('users');
     expect(mockSetup.error).not.toBeNull();
-    // Logged exactly once (fatal), by App.
+    // Logged exactly once, by App.
     const logged = getErrorLog().filter(e => e.message.includes('unable to open database file'));
     expect(logged).toHaveLength(1);
-    expect(logged[0]?.fatal).toBe(true);
+    // B189 (ERRS-009): zero did not close, it showed this page. Logged as a crash, the next good start
+    // said "zero closed unexpectedly last time"; as an error nobody handled it is still asked about,
+    // in words that are true.
+    expect(logged[0]).toMatchObject({fatal: false, unhandled: true});
+    expect(getUnreportedFatal(getErrorLog(), null)).toEqual(logged[0]);
   });
 
   it('shows the fallback for a database that opens but fails on its first read', async () => {

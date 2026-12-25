@@ -2,25 +2,43 @@ import {useCallback, useEffect, useMemo, useRef, useState} from 'react';
 import {useAppSelector} from '../../../store/hooks';
 import {selectUserId} from '../../../store/slices/userIdSlice';
 import {selectCurrencyCode} from '../../../store/slices/currencyDataSlice';
-import {selectActiveCategories} from '../../../store/slices/categoryDataSlice';
-import {createExpense, updateExpenseById} from '../../../data/services/expenseService';
+import {selectActiveCategories, selectCategoryData} from '../../../store/slices/categoryDataSlice';
+import {createExpense, getExpenseAccountId, updateExpenseById} from '../../../data/services/expenseService';
+import {useEntryAccount} from '../../../ui/hooks/useEntryAccount';
 import type {CategoryData, ExpenseWithCategory} from '../../../domain/types';
 import {ensureYearInCache} from '../../../data/services/availableYearsCache';
-import {findCategoryIdForTitle} from '../../../data/services/expenseService';
+import {findCategoryIdForTitle, getExpenseRowsSince} from '../../../data/services/expenseService';
+import {quickWindowStart, rankQuickCategories} from '../../../data/services/categoryService';
 import {appendErrorLog} from '../../../platform/errorLog';
-import {createAmountSchema, expenseDescriptionSchema, expenseSchema} from '../../../i18n/validationSchema';
-import {formatDate, getISODateTime} from '../../../domain/dates';
-import {goBack, navigate} from '../../../platform/navigationUtils';
+import {createAmountSchema, expenseDescriptionSchema, optionalTitleSchema} from '../../../i18n/validationSchema';
+import {displayCategoryName} from '../../../i18n/displayNames';
+import {formatDate, getISODateTime, toDayKey} from '../../../domain/dates';
+import type {IsoDay} from '../../../domain/types';
+import {saveRepeating, useRepeat} from '../../../ui/hooks/useRepeat';
+import {navigate} from '../../../platform/navigationUtils';
+import {leaveSaved} from '../../../ui/hooks/useDiscardGuard';
 import {useReportSaveFailure} from '../../../ui/hooks/useReportFailure';
 import {RefundRuleError, getRefundsByExpense} from '../../../data/services/refundService';
 import {netSpent} from '../../../domain/periodMath';
 import {useDialog} from '../../../ui/context/DialogContext';
 import {useTranslation} from 'react-i18next';
 import {useFormatAmount} from '../../../ui/hooks/useFormatAmount';
-import type {QuickAddDraft} from '../../../ui/quickAddDraft';
+import {useLinkedConfirm} from '../../../ui/hooks/useLinkedConfirm';
+import type {EntryFields, QuickAddDraft} from '../../../ui/quickAddDraft';
 
 /** How long typing must pause before the title is looked up in the history (2.8). */
 const HISTORY_PAUSE_MS = 400;
+
+/** The longest title an expense may have (expenseSchema); the category's name is cut to it. */
+const TITLE_MAX = 25;
+
+/**
+ * The title an expense is saved with (D-G): the one typed, or with none the
+ * category's name, cut to 25 as the quick-add sheet does (useQuickAdd), so a
+ * later edit of the row is never blocked by the title rule.
+ */
+const titleOrCategory = (typed: string, categoryName: string): string =>
+  typed.trim() ? typed : categoryName.slice(0, TITLE_MAX);
 
 /** The transaction being edited, as read from the database (M19). */
 export type EditedExpense = ExpenseWithCategory;
@@ -37,35 +55,83 @@ const matchCategory = (categories: CategoryData[], target: {id: string} | undefi
 
 /**
  * State and save for the add/edit transaction form; `editing` absent = add.
- * `draft` pre-fills an add from the quick-add sheet's "More details".
+ * `draft` pre-fills an add from the quick-add sheet's "More details"; `carried`, from
+ * the Money in side of the same add screen (its switch).
  */
-export const useExpenseForm = (editing?: EditedExpense, draft?: QuickAddDraft) => {
+export const useExpenseForm = (
+  editing?: EditedExpense,
+  draft?: QuickAddDraft,
+  carried?: EntryFields,
+  keptCategoryId?: string,
+) => {
   const userId = useAppSelector(selectUserId);
   const currencyCode = useAppSelector(selectCurrencyCode);
-  const categories = useAppSelector(selectActiveCategories);
+  const active = useAppSelector(selectActiveCategories);
+  const all = useAppSelector(selectCategoryData);
+  // An edited entry keeps its own category even once archived: selected, shown, and saved as it was (F70).
+  const editedCategoryId = editing?.category?.id;
+  const categories = useMemo(() => {
+    const own = editedCategoryId ? all.find(category => category.id === editedCategoryId) : undefined;
+    return own && !own.categoryStatus ? [...active, own] : active;
+  }, [active, all, editedCategoryId]);
   const [hasInteracted, setHasInteracted] = useState(false);
   const [selectedCategories, setSelectedCategories] = useState<CategoryData[]>(
-    editing ? matchCategory(categories, editing.category) : [],
+    editing
+      ? matchCategory(categories, editing.category)
+      : keptCategoryId
+        ? matchCategory(categories, {id: keptCategoryId})
+        : [],
   );
-  const [createdAt, setCreatedAt] = useState(editing?.date ?? getISODateTime());
-  const [expenseTitle, setExpenseTitle] = useState(editing?.title ?? draft?.title ?? '');
+  const [createdAt, setCreatedAt] = useState(editing?.date ?? draft?.date ?? carried?.date ?? getISODateTime());
+  const [expenseTitle, setExpenseTitle] = useState(editing?.title ?? draft?.title ?? carried?.text ?? '');
   const [expenseDescription, setExpenseDescription] = useState(editing?.description ?? '');
-  const [expenseAmount, setExpenseAmount] = useState(editing ? String(editing.amount) : (draft?.amount ?? ''));
+  const [expenseAmount, setExpenseAmount] = useState(
+    editing ? String(editing.amount) : (draft?.amount ?? carried?.amount ?? ''),
+  );
+  // Pro's account row. An edit shows the expense's own account; it is sent only if the user picks another (L6).
+  const [currentAccountId, setCurrentAccountId] = useState<string | null>(null);
+  const editingId = editing?.id;
+  useEffect(() => {
+    if (!editingId) {
+      return;
+    }
+    let live = true;
+    getExpenseAccountId(editingId)
+      .then(id => {
+        if (live) {
+          setCurrentAccountId(id);
+        }
+      })
+      .catch((error: unknown) => appendErrorLog(error, false));
+    return () => {
+      live = false;
+    };
+  }, [editingId]);
+  const account = useEntryAccount(currentAccountId, draft?.accountId);
+  // Repeat (Pro, adding only): the rule starts on the entry's day (board a-add-repeat).
+  const repeat = useRepeat(toDayKey(createdAt) as IsoDay); // toDayKey gives YYYY-MM-DD
+  const repeating = !editing && repeat.repeats;
+  /** A rule names its account: the one picked, else the one the row shows (the default). */
+  const ruleAccountId = account.chosen ?? account.selected?.id;
 
   // Limits follow the currency: a yen has no decimals, COP amounts run into
   // the millions. A flat 1,000,000 cap blocked ordinary expenses (B6).
   const amountSchema = useMemo(() => createAmountSchema(currencyCode), [currencyCode]);
   const expenseAmountError = hasInteracted ? amountSchema.issues(Number(expenseAmount)) : [];
+  const amountIsValid = amountSchema.isValid(Number(expenseAmount));
+  // D-G: the title is optional; an empty one is saved as the category's name.
   const isValid =
-    expenseSchema.isValid(expenseTitle) &&
+    optionalTitleSchema.isValid(expenseTitle) &&
     expenseDescriptionSchema.isValid(expenseDescription) &&
-    amountSchema.isValid(Number(expenseAmount));
+    amountIsValid &&
+    (!repeating || ruleAccountId !== undefined);
 
   // In edit mode (or from a quick-add draft) the initial state above runs
   // before the category slice is populated, which would leave the expense
   // looking uncategorised (and the button disabled). Re-sync once the
   // categories actually arrive.
-  const targetCategoryId = editing?.category?.id ?? draft?.categoryId;
+  // D-09: or the one picked here before a look at Money in.
+  const targetCategoryId = editing?.category?.id ?? draft?.categoryId ?? keptCategoryId;
   useEffect(() => {
     if (!targetCategoryId) {
       return;
@@ -113,16 +179,47 @@ export const useExpenseForm = (editing?: EditedExpense, draft?: QuickAddDraft) =
     return () => clearTimeout(timer);
   }, [expenseTitle, categoryChosen, userId, categories]);
 
+  // D-G: the chips are the most used categories first (the quick-add sheet's
+  // order). The uses are read once; the list itself follows the store, so a
+  // category made from this form shows at once.
+  const [usedCategoryIds, setUsedCategoryIds] = useState<readonly string[]>([]);
+  useEffect(() => {
+    if (!userId) {
+      return;
+    }
+    let live = true;
+    getExpenseRowsSince(userId, quickWindowStart(new Date()))
+      .then(rows => {
+        if (live) {
+          setUsedCategoryIds(rows.map(row => row.categoryId));
+        }
+      })
+      .catch((error: unknown) => appendErrorLog(error, false));
+    return () => {
+      live = false;
+    };
+  }, [userId]);
+  // The edited entry's archived category is not ranked (only active ones are): it is offered last (F70).
+  const quickCategories = useMemo(() => {
+    const ranked = rankQuickCategories([...categories], usedCategoryIds);
+    const archived = categories.filter(category => category.categoryStatus === false);
+    return archived.length > 0 ? [...ranked, ...archived] : ranked;
+  }, [categories, usedCategoryIds]);
+
   // Gates validation errors: don't flag an amount until the user has left the
   // field, so "0." mid-typing doesn't render as an error.
+  // The amount is focused when Add spent opens (D-G): leaving it empty is not an answer yet, so no error then.
   const handleAmountBlur = useCallback(() => {
-    setHasInteracted(true);
-  }, []);
+    if (expenseAmount.trim() !== '') {
+      setHasInteracted(true);
+    }
+  }, [expenseAmount]);
 
   // A failed save used to be visible only in a __DEV__ console — in production
   // the tap did nothing and the user had no idea whether anything was stored (B5).
   const reportSaveFailure = useReportSaveFailure('transaction.saveFailed');
   const {showAlert} = useDialog();
+  const confirmLinked = useLinkedConfirm();
   const {t} = useTranslation();
   const formatAmount = useFormatAmount();
 
@@ -139,9 +236,25 @@ export const useExpenseForm = (editing?: EditedExpense, draft?: QuickAddDraft) =
     [showAlert, t, formatAmount],
   );
 
+  // M7 (audit 2026-11-29): two taps in one frame both got past `isValid`, and with Repeat on made
+  // two rules. A ref, not state: it holds before React renders again. Released only on a failure;
+  // a saved form is leaving the screen.
+  const savingRef = useRef(false);
   const save = useCallback(async () => {
     const category = selectedCategories[0];
-    if (!isValid || !category) {
+    if (!isValid || !category || savingRef.current) {
+      return;
+    }
+    savingRef.current = true;
+    const title = titleOrCategory(expenseTitle, displayCategoryName(category.name, t));
+    // A let-go expense moves its settlement row's amount, date and account: say so first (D-M).
+    const moves =
+      editing !== undefined &&
+      (Number(expenseAmount) !== editing.amount ||
+        createdAt !== editing.date ||
+        (account.chosen !== undefined && account.chosen !== currentAccountId));
+    if (moves && (await confirmLinked({kind: 'expense', id: editing.id}, 'edit')) === 'cancelled') {
+      savingRef.current = false;
       return;
     }
     try {
@@ -149,15 +262,31 @@ export const useExpenseForm = (editing?: EditedExpense, draft?: QuickAddDraft) =
         await updateExpenseById(
           editing.id,
           category.id,
-          expenseTitle,
+          title,
           Number(expenseAmount),
           expenseDescription,
           createdAt,
+          account.chosen,
+        );
+      } else if (repeating && repeat.cadence !== null && ruleAccountId !== undefined) {
+        await saveRepeating(
+          userId,
+          {
+            target: 'expense',
+            title,
+            categoryId: category.id,
+            accountId: ruleAccountId,
+            amount: Number(expenseAmount),
+          },
+          {cadence: repeat.cadence, day: toDayKey(createdAt) as IsoDay, endDate: repeat.endDate}, // toDayKey gives YYYY-MM-DD
         );
       } else {
-        await createExpense(userId, expenseTitle, Number(expenseAmount), expenseDescription, category.id, createdAt);
+        await createExpense(userId, title, Number(expenseAmount), expenseDescription, category.id, createdAt, {
+          accountId: account.chosen,
+        });
       }
     } catch (error) {
+      savingRef.current = false;
       if (editing && error instanceof RefundRuleError) {
         await explainRefundRule(error, editing.id);
         return;
@@ -166,7 +295,7 @@ export const useExpenseForm = (editing?: EditedExpense, draft?: QuickAddDraft) =
       return;
     }
     ensureYearInCache(userId, Number.parseInt(formatDate(createdAt, 'YYYY'), 10));
-    goBack(); // the list underneath reads what it shows again on focus (useFreshWhileFocused)
+    leaveSaved(); // the list underneath reads what it shows again on focus (useFreshWhileFocused)
   }, [
     isValid,
     selectedCategories,
@@ -176,8 +305,16 @@ export const useExpenseForm = (editing?: EditedExpense, draft?: QuickAddDraft) =
     expenseAmount,
     expenseDescription,
     createdAt,
+    account.chosen,
+    repeating,
+    repeat.cadence,
+    repeat.endDate,
+    ruleAccountId,
     reportSaveFailure,
     explainRefundRule,
+    currentAccountId,
+    confirmLinked,
+    t,
   ]);
 
   /**
@@ -191,7 +328,7 @@ export const useExpenseForm = (editing?: EditedExpense, draft?: QuickAddDraft) =
   const knownBeforeAdd = useRef<ReadonlySet<string> | null>(null);
   const addCategory = useCallback(() => {
     knownBeforeAdd.current = new Set(categories.map(category => category.id));
-    navigate('AddCategoryScreen');
+    navigate('AddCategoryScreen', {});
   }, [categories]);
   useEffect(() => {
     const known = knownBeforeAdd.current;
@@ -220,7 +357,11 @@ export const useExpenseForm = (editing?: EditedExpense, draft?: QuickAddDraft) =
   }, []);
 
   return {
+    account,
+    repeat,
     categories,
+    /** The categories most used first, for the chips (D-G). */
+    quickCategories,
     selectedCategories,
     toggleCategorySelection,
     addCategory,
@@ -235,6 +376,8 @@ export const useExpenseForm = (editing?: EditedExpense, draft?: QuickAddDraft) =
     expenseAmount,
     setExpenseAmount,
     expenseAmountError,
+    /** The amount is one that can be saved: the pinned button may name it ("Add ₹130", D-G). */
+    amountIsValid,
     handleAmountBlur,
     isValid,
     save,

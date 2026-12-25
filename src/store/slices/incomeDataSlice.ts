@@ -5,6 +5,8 @@ import {getIncomesByMonth} from '../../data/services/incomeService';
 import {selectUserId} from './userIdSlice';
 import {sumAmounts} from '../../domain/money';
 import type {IncomeData} from '../../domain/types';
+import {currentPeriodFor} from '../../pro/monthStart';
+import {monthStartChanged} from '../monthStartChanged';
 
 /**
  * Money in by month (schema v5), read by Home's money-in line, Reports and
@@ -22,7 +24,7 @@ export const fetchIncomesByMonth = createAsyncThunk<IncomeData[], string, {state
   'income/fetchByMonth',
   async (yearMonth, {getState, rejectWithValue}) => {
     try {
-      return await getIncomesByMonth(selectUserId(getState()), yearMonth);
+      return await getIncomesByMonth(selectUserId(getState()), currentPeriodFor(yearMonth));
     } catch (error) {
       return rejectWithValue(error instanceof Error ? error.message : 'Failed to fetch money in');
     }
@@ -43,7 +45,9 @@ const incomeDataSlice = createSlice({
       })
       .addCase(fetchIncomesByMonth.rejected, (state, action) => {
         settleMonth(state, action.meta.arg, action.meta.requestId, NO_INCOMES);
-      });
+      })
+      // P11: months start on another day now; every slot was read for the old one.
+      .addCase(monthStartChanged, () => initialState);
   },
 });
 
@@ -51,7 +55,16 @@ const incomeDataSlice = createSlice({
 export const selectIncomes = (state: RootState, yearMonth: string): IncomeData[] =>
   state.income.months[yearMonth]?.data ?? NO_INCOMES;
 
-/** What came in during `yearMonth`. */
-export const selectReceived = createSelector([selectIncomes], incomes => sumAmounts(incomes));
+const NOTHING_HIDDEN: ReadonlySet<string> = new Set();
+
+/**
+ * What came in during `yearMonth`. `hidden` (the undo host's ids,
+ * ui/context/UndoContext): money in whose delete waits on the undo strip is
+ * out of the figure at once (owner ruling A6). Pass the context's set itself.
+ */
+export const selectReceived = createSelector(
+  [selectIncomes, (_state: RootState, _yearMonth: string, hidden: ReadonlySet<string> = NOTHING_HIDDEN) => hidden],
+  (incomes, hidden) => sumAmounts(hidden.size === 0 ? incomes : incomes.filter(income => !hidden.has(income.id))),
+);
 
 export const incomeReducer = incomeDataSlice.reducer;

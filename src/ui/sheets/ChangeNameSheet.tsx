@@ -3,7 +3,7 @@ import React, {useCallback, useState} from 'react';
 import {useTranslation} from 'react-i18next';
 import {SheetManager, SheetProps} from 'react-native-actions-sheet';
 import {useThemeColors} from '../hooks/useThemeColors';
-import {CustomBottomSheet} from '../atoms/CustomBottomSheet';
+import {CustomBottomSheet} from '../molecules/CustomBottomSheet';
 import {PrimaryButton} from '../atoms/PrimaryButton';
 import {CustomInput} from '../atoms/CustomInput';
 import {nameSchema} from '../../i18n/validationSchema';
@@ -16,7 +16,8 @@ export const ChangeNameSheet: React.FC<SheetProps<'change-name-sheet'>> = React.
 
   const handleConfirm = useCallback(() => {
     if (nameSchema.isValid(name)) {
-      props.payload?.onUpdate?.(name);
+      // Saved as checked: without outer spaces (B04).
+      props.payload?.onUpdate?.(name.trim());
     }
     void SheetManager.hide(props.sheetId);
   }, [props, name]);
@@ -45,7 +46,7 @@ export const ChangeNameSheet: React.FC<SheetProps<'change-name-sheet'>> = React.
         <PrimaryButton
           onPress={handleConfirm}
           colors={colors}
-          buttonTitle={t('common.update')}
+          buttonTitle={t('common.save')}
           disabled={!nameSchema.isValid(name)}
         />
       </View>

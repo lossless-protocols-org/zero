@@ -18,9 +18,16 @@ import {MonthYearPickerSheet} from '../../../src/ui/sheets/MonthYearPickerSheet'
 import {ThemePickerSheet} from '../../../src/features/settings/sheets/ThemePickerSheet';
 import {WeekStartPickerSheet} from '../../../src/features/settings/sheets/WeekStartPickerSheet';
 import {LanguagePickerSheet} from '../../../src/features/settings/sheets/LanguagePickerSheet';
+import {MonthStartPickerSheet} from '../../../src/features/settings/sheets/MonthStartPickerSheet';
 import {BudgetSheet} from '../../../src/ui/sheets/BudgetSheet';
 import {RowActionsSheet} from '../../../src/ui/sheets/RowActionsSheet';
+import {PdfShareSheet} from '../../../src/ui/sheets/PdfShareSheet';
+import {CategoryMergeSheet} from '../../../src/features/categories/sheets/CategoryMergeSheet';
 import {ListSortSheet} from '../../../src/features/spending/sheets/ListSortSheet';
+import {UpgradeSheet} from '../../../src/features/pro/sheets/UpgradeSheet';
+import {ProEndedSheet} from '../../../src/features/pro/sheets/ProEndedSheet';
+import {AccountPickerSheet} from '../../../src/ui/sheets/AccountPickerSheet';
+import {EditHeadingsSheet} from '../../../src/features/money/sheets/EditHeadingsSheet';
 import '../../../src/navigation/sheets'; // registers, through the mock below (jest hoists it above the imports)
 
 jest.mock('react-native-actions-sheet', () => ({
@@ -44,15 +51,23 @@ const EXPECTED: Record<string, unknown> = {
   'month-year-picker-sheet': MonthYearPickerSheet,
   'theme-picker-sheet': ThemePickerSheet,
   'week-start-picker-sheet': WeekStartPickerSheet,
+  'month-start-picker-sheet': MonthStartPickerSheet,
   'language-picker-sheet': LanguagePickerSheet,
   'budget-sheet': BudgetSheet,
   'row-actions-sheet': RowActionsSheet,
+  // PD2 (design audit 2026-12): what a report PDF holds, before it is shared.
+  'pdf-share-sheet': PdfShareSheet,
+  'category-merge-sheet': CategoryMergeSheet,
   'list-sort-sheet': ListSortSheet,
+  'upgrade-sheet': UpgradeSheet,
+  'pro-ended-sheet': ProEndedSheet,
+  'account-picker-sheet': AccountPickerSheet,
+  'edit-headings-sheet': EditHeadingsSheet,
 };
 
 it('loads the sheet machinery at startup, which release builds need before the first sheet opens', () => {
   const source = fs.readFileSync(fromRoot('src', 'navigation', 'sheets.tsx'), 'utf8');
-  expect(source).toMatch(/^import '\.\.\/ui\/atoms\/CustomBottomSheet';$/m);
+  expect(source).toMatch(/^import '\.\.\/ui\/molecules\/CustomBottomSheet';$/m);
 });
 
 it('registers every sheet once', () => {

@@ -1,22 +1,36 @@
 import type {ThemeMode} from '../ui/context/ThemeContext';
+import type {WeekStartDay} from '../platform/weekStart';
 import React from 'react';
 import {registerSheet, type SheetDefinition, type SheetProps} from 'react-native-actions-sheet';
 import {IconPickerSheet} from '../features/categories/sheets/IconPickerSheet';
 import {ColorPickerSheet} from '../features/categories/sheets/ColorPickerSheet';
+import {CategoryMergeSheet} from '../features/categories/sheets/CategoryMergeSheet';
 import {DatePickerSheet} from '../ui/sheets/DatePickerSheet';
 import {CurrencyPickerSheet} from '../features/settings/sheets/CurrencyPickerSheet';
 import {ChangeNameSheet} from '../ui/sheets/ChangeNameSheet';
 import {MonthYearPickerSheet} from '../ui/sheets/MonthYearPickerSheet';
 import {ThemePickerSheet} from '../features/settings/sheets/ThemePickerSheet';
 import {WeekStartPickerSheet} from '../features/settings/sheets/WeekStartPickerSheet';
+import {MonthStartPickerSheet} from '../features/settings/sheets/MonthStartPickerSheet';
 import {LanguagePickerSheet} from '../features/settings/sheets/LanguagePickerSheet';
 import {BudgetSheet} from '../ui/sheets/BudgetSheet';
 import type {BudgetScopeList} from '../domain/budgetScopes';
 import {RowActionsSheet} from '../ui/sheets/RowActionsSheet';
+import {PdfShareSheet} from '../ui/sheets/PdfShareSheet';
 import {ListSortSheet} from '../features/spending/sheets/ListSortSheet';
+import {UpgradeSheet} from '../features/pro/sheets/UpgradeSheet';
+import {ProEndedSheet} from '../features/pro/sheets/ProEndedSheet';
+import {AccountPickerSheet} from '../ui/sheets/AccountPickerSheet';
+import {EditHeadingsSheet} from '../features/money/sheets/EditHeadingsSheet';
+import type {EditableHeading} from '../features/money/hooks/useEditHeadings';
+import type {HeadingRows} from '../data/services/headingService';
+import type {AccountSummary} from '../data/services/accountService';
+import type {PickerGroup} from '../ui/accountPickerGroups';
 import type {RowExtraAction} from '../ui/hooks/useRowActions';
+import type {IconName} from '../ui/atoms/IconRegistry';
+import type {CategoryData} from '../domain/types';
 // Loaded at startup on purpose, and it must stay: see below.
-import '../ui/atoms/CustomBottomSheet';
+import '../ui/molecules/CustomBottomSheet';
 
 /**
  * Each sheet is registered as a function that names its component in its
@@ -47,16 +61,40 @@ registerSheet('theme-picker-sheet', (props: SheetProps<'theme-picker-sheet'>) =>
 registerSheet('week-start-picker-sheet', (props: SheetProps<'week-start-picker-sheet'>) => (
   <WeekStartPickerSheet {...props} />
 ));
+registerSheet('month-start-picker-sheet', (props: SheetProps<'month-start-picker-sheet'>) => (
+  <MonthStartPickerSheet {...props} />
+));
 registerSheet('language-picker-sheet', (props: SheetProps<'language-picker-sheet'>) => (
   <LanguagePickerSheet {...props} />
 ));
 registerSheet('budget-sheet', (props: SheetProps<'budget-sheet'>) => <BudgetSheet {...props} />);
 registerSheet('row-actions-sheet', (props: SheetProps<'row-actions-sheet'>) => <RowActionsSheet {...props} />);
+registerSheet('category-merge-sheet', (props: SheetProps<'category-merge-sheet'>) => <CategoryMergeSheet {...props} />);
 registerSheet('list-sort-sheet', (props: SheetProps<'list-sort-sheet'>) => <ListSortSheet {...props} />);
+registerSheet('upgrade-sheet', (props: SheetProps<'upgrade-sheet'>) => <UpgradeSheet {...props} />);
+registerSheet('pro-ended-sheet', (props: SheetProps<'pro-ended-sheet'>) => <ProEndedSheet {...props} />);
+registerSheet('account-picker-sheet', (props: SheetProps<'account-picker-sheet'>) => <AccountPickerSheet {...props} />);
+registerSheet('edit-headings-sheet', (props: SheetProps<'edit-headings-sheet'>) => <EditHeadingsSheet {...props} />);
+registerSheet('pdf-share-sheet', (props: SheetProps<'pdf-share-sheet'>) => <PdfShareSheet {...props} />);
 
 declare module 'react-native-actions-sheet' {
   interface Sheets {
     'list-sort-sheet': SheetDefinition;
+    'upgrade-sheet': SheetDefinition;
+    'pro-ended-sheet': SheetDefinition;
+    'account-picker-sheet': SheetDefinition<{
+      payload: {
+        accounts?: AccountSummary[];
+        selectedId?: string;
+        onSelect?: (accountId: string) => void;
+        /** Adds a first row, id '', for "no account" (the debt form). */
+        noneLabel?: string;
+        /** CU3: the headings to list the accounts under (ui/accountPickerGroups); left out, one flat list. */
+        groups?: readonly PickerGroup[];
+        /** CU3: today's balance by account id, shown at each row's end. */
+        balances?: ReadonlyMap<string, number>;
+      };
+    }>;
     'icon-picker-sheet': SheetDefinition<{
       payload: {
         selectedIcon?: string;
@@ -75,6 +113,9 @@ declare module 'react-native-actions-sheet' {
         minDate?: Date;
         maxDate?: Date;
         onSelect?: (date: Date) => void;
+        /** An action under the wheel that removes the day ("No end date", F18); left out, none. */
+        clearLabel?: string;
+        onClear?: () => void;
       };
     }>;
     'currency-picker-sheet': SheetDefinition<{
@@ -95,6 +136,8 @@ declare module 'react-native-actions-sheet' {
         selectedYear?: number;
         availableYears?: number[];
         onSelect?: (monthIndex: number, year: number) => void;
+        /** Pro: offers "Custom range" under the months, as one more choice of period. */
+        onCustomRange?: () => void;
       };
     }>;
     'theme-picker-sheet': SheetDefinition<{
@@ -105,8 +148,14 @@ declare module 'react-native-actions-sheet' {
     }>;
     'week-start-picker-sheet': SheetDefinition<{
       payload: {
-        current?: 'sunday' | 'monday';
-        onSelect?: (day: 'sunday' | 'monday') => void;
+        current?: WeekStartDay;
+        onSelect?: (day: WeekStartDay) => void;
+      };
+    }>;
+    'month-start-picker-sheet': SheetDefinition<{
+      payload: {
+        current?: number;
+        onSelect?: (day: number) => void;
       };
     }>;
     'language-picker-sheet': SheetDefinition<{
@@ -127,6 +176,23 @@ declare module 'react-native-actions-sheet' {
         onRemove?: (isRecurring: boolean, categoryId?: string) => void;
       };
     }>;
+    'edit-headings-sheet': SheetDefinition<{
+      payload: {
+        headings?: readonly EditableHeading[];
+        /** Renames one heading; true when it was saved. */
+        onRename?: (rows: HeadingRows, label: string) => Promise<boolean>;
+        /** "New heading": opens the add form. */
+        onNew?: () => void;
+      };
+    }>;
+    /** PD2: what a report PDF holds, before it is shared. Closes with true for Share. */
+    'pdf-share-sheet': SheetDefinition<{
+      payload: {
+        /** The entries the PDF names by title; 0 when it lists none. */
+        count: number;
+      };
+      returnValue: boolean;
+    }>;
     'row-actions-sheet': SheetDefinition<{
       payload: {
         title?: string;
@@ -135,6 +201,23 @@ declare module 'react-native-actions-sheet' {
         onEdit?: () => void;
         onDelete?: () => void;
         extraActions?: readonly RowExtraAction[];
+        /** The two actions' icons when they are not edit and delete (a coming-up row: Paid, Skip). */
+        editIcon?: IconName;
+        deleteIcon?: IconName;
+        /** The second action removes data, so it is drawn in `danger` (R6). False for Skip. Default true. */
+        deleteRemoves?: boolean;
+      };
+    }>;
+    'category-merge-sheet': SheetDefinition<{
+      payload: {
+        /** The category being deleted, as shown. */
+        name?: string;
+        /** How many entries and plans name it. */
+        uses?: number;
+        categories?: readonly CategoryData[];
+        onSelect?: (categoryId: string) => void;
+        /** Archive it instead (M14b): its entries stay where they are. */
+        onArchive?: () => void;
       };
     }>;
   }

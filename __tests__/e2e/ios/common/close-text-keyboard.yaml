@@ -1,0 +1,22 @@
+# Close the iOS text keyboard with its return key, then absorb the stray refocus.
+# Under Maestro on the simulator, after Return closes the keyboard the next tap anywhere
+# re-focuses the field and is lost (a heading chip stays unpicked, Update does not save); a second
+# Return then sticks. Seen before after Done on Balance (references/qa/fix-round-2026-11-29/
+# F-ios-bugs.md, IOS-5, open item 0): driver or real iOS, not yet told apart by hand. hideKeyboard,
+# which did not trigger it, no longer closes these forms' keyboards (2026-12). This tap on the AppBar title takes that stray refocus,
+# so the flow's own next tap does what it says. Drop this file if a hand check shows an app fault and it is fixed.
+appId: ${APP_ID}
+---
+# Guard: a test build only, never the store app. It runs before anything is launched or cleared,
+# and fails when APP_ID is not given (-e APP_ID=com.anotherwhy.zero.<suffix>).
+- assertTrue:
+    condition: ${typeof APP_ID === 'string' && ['com.anotherwhy.zero.e2e', 'com.anotherwhy.zero.e2efree', 'com.anotherwhy.zero.upgrade', 'com.anotherwhy.zero.pro', 'com.anotherwhy.zero.free', 'com.anotherwhy.zero.prodata', 'com.anotherwhy.zero.freedata'].indexOf(APP_ID) >= 0}
+    label: 'APP_ID is one of the disposable test ids (__tests__/e2e/test-app-ids.json), never the store app or an owner build'
+- runFlow: return-key.yaml
+- tapOn:
+    point: '201,90' # the AppBar title: does nothing on its own
+- runFlow:
+    when:
+      visible: 'Dictate'
+    commands:
+      - runFlow: return-key.yaml

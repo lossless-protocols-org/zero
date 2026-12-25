@@ -33,10 +33,43 @@ export interface ReportMeta {
   osVersion: string;
   brand?: string;
   model?: string;
+  /** Extra lines for the header, such as what zero decided about Pro (Diagnostics adds them). */
+  notes?: string[];
 }
 
 /**
- * The newest fatal entry the user has not been asked about yet, or null.
+ * The entries logged since the user was last asked about one (`lastPromptedAt` is that entry's
+ * timestamp); all of them when nobody was asked yet.
+ *
+ * By the log's order, not by the clock (B190): the log is appended in order, so what follows the
+ * asked entry is new even when the phone's date was set back and its time is earlier. When no
+ * entry carries that timestamp the asked one is gone (the log keeps twenty, or was cleared) or
+ * happened again (a repeat is counted on its entry, which takes the new time), so everything
+ * still in the log was logged since.
+ * @internal test
+ */
+export const entriesSincePrompt = (entries: ErrorLogEntry[], lastPromptedAt: string | null): ErrorLogEntry[] => {
+  if (!lastPromptedAt) {
+    return entries;
+  }
+  const asked = entries.map(entry => entry.timestamp).lastIndexOf(lastPromptedAt);
+  return asked === -1 ? entries : entries.slice(asked + 1);
+};
+
+/**
+ * Whether zero crashed since the user was last asked: it decides the wording of the question.
+ * By the log's order while the asked entry is still in the log (B190). When it is not (a repeat
+ * gave it a new time), by the clock, so a crash already asked about is not counted again.
+ */
+export const crashedSincePrompt = (entries: ErrorLogEntry[], lastPromptedAt: string | null): boolean => {
+  if (lastPromptedAt && !entries.some(entry => entry.timestamp === lastPromptedAt)) {
+    return entries.some(entry => entry.fatal && entry.timestamp > lastPromptedAt);
+  }
+  return entriesSincePrompt(entries, lastPromptedAt).some(entry => entry.fatal);
+};
+
+/**
+ * The last fatal entry logged that the user has not been asked about yet, or null.
  *
  * Play Console strips the message from every React Native JS crash, and this
  * app ships no crash reporter by design — so the only copy of a fatal error's
@@ -45,21 +78,10 @@ export interface ReportMeta {
  * developer: the user taps Share or Not now, and either way the same crash is
  * never asked about twice (`lastPromptedAt`). Pure, so it is unit-testable.
  */
-export const getUnreportedFatal = (entries: ErrorLogEntry[], lastPromptedAt: string | null): ErrorLogEntry | null => {
-  let newest: ErrorLogEntry | null = null;
-  for (const entry of entries) {
-    if (!entry.fatal && !entry.unhandled) {
-      continue;
-    }
-    if (lastPromptedAt && entry.timestamp <= lastPromptedAt) {
-      continue;
-    }
-    if (!newest || entry.timestamp > newest.timestamp) {
-      newest = entry;
-    }
-  }
-  return newest;
-};
+export const getUnreportedFatal = (entries: ErrorLogEntry[], lastPromptedAt: string | null): ErrorLogEntry | null =>
+  entriesSincePrompt(entries, lastPromptedAt)
+    .filter(entry => entry.fatal || entry.unhandled)
+    .at(-1) ?? null;
 
 /**
  * Plain-text report for the OS share sheet. The stack keeps its minified
@@ -72,6 +94,7 @@ export const formatErrorReport = (entries: ErrorLogEntry[], meta: ReportMeta): s
     `app: zero ${meta.appVersion}`,
     `device: ${[meta.brand, meta.model].filter(Boolean).join(' ') || 'unknown'}`,
     `os: ${meta.os} ${meta.osVersion}`,
+    ...(meta.notes ?? []),
     'contains: error messages and code locations only. No transactions, categories, names or amounts.',
   ].join('\n');
   const body = entries
@@ -157,19 +180,88 @@ const scrubPaths = (text: string): string =>
     .replace(CURLY_QUOTED_NAME, '“<name>”')
     .replace(BARE_PATH, '<path>');
 
+/**
+ * E-09: the report says "No transactions, categories, names or amounts", so a message is not
+ * trusted to be free of them (a library error may quote the value it choked on). Replaced in a
+ * message: text in quotes, and a figure of four digits or more or with a group or decimal mark.
+ * What a quote holds cannot be told apart (an icon's name, an entry's title), so all of it goes;
+ * a path already replaced stays '<path>'. Small numbers stay: versions and codes are needed.
+ * Idempotent.
+ */
+const QUOTED_TEXT: ReadonlyArray<[RegExp, string]> = [
+  [/"[^"\n]*"/g, '"<text>"'],
+  // An apostrophe inside a word ("couldn't") opens nothing: the opener follows no letter or digit.
+  [/(^|[^\p{L}\p{Nd}])'[^'\n]+'(?![\p{L}\p{Nd}])/gu, "$1'<text>'"],
+  [/‘[^’\n]*’/g, '‘<text>’'],
+  [/`[^`\n]*`/g, '`<text>`'],
+];
+const FIGURE = /\p{Nd}+(?:[.,٫٬]\p{Nd}+)+|\p{Nd}{4,}/gu;
+
+/** What a pass of this file already put in quotes: matched whole and kept, so a second pass changes nothing. */
+const KEPT = /^.?["'‘`]<(?:path|name|text)>["'’`]$/u;
+
+const scrubUserText = (text: string): string =>
+  QUOTED_TEXT.reduce(
+    (acc, [pattern, replacement]) =>
+      acc.replace(pattern, (whole: string, lead?: unknown) =>
+        KEPT.test(whole) ? whole : replacement.replace('$1', typeof lead === 'string' ? lead : ''),
+      ),
+    text,
+  ).replace(FIGURE, '<number>');
+
+/**
+ * A stack frame and nothing else: Hermes and V8 ("    at save (file:1:2)", "    at run@1:2"),
+ * or JavaScriptCore ("save@file:1:2", "save@[native code]"). A line that only holds an "@" (an
+ * email address, the message again) is not one, and no frame holds a quote mark.
+ */
+const V8_FRAME = /^\s+at\s.*(?:\)|:\d+)$/;
+const JSC_FRAME = /^\S*@(?:\[native code\]|\S+:\d+(?::\d+)?)$/;
+const QUOTE_MARK = /["'`\u2018\u2019\u201c\u201d]/;
+const isFrame = (line: string): boolean => !QUOTE_MARK.test(line) && (V8_FRAME.test(line) || JSC_FRAME.test(line));
+
+const scrubMessage = (message: string): string => scrubUserText(scrubPaths(message));
+
+/** The stack often opens with the message again (judged by shape: a stored stack may open with a frame); frames are code locations and keep their numbers. */
+const scrubStack = (stack: string): string =>
+  scrubPaths(stack)
+    .split('\n')
+    .map(line => (isFrame(line) ? line : scrubUserText(line)))
+    .join('\n');
+
 interface StoredLog {
   entries: ErrorLogEntry[];
   /** Entries dropped as malformed, or -1 when the whole value was unreadable. */
   dropped: number;
 }
 
-/** A non-Error reason keeps its content: "[object Object]" tells the reader nothing. */
+/** A key or an error code as code writes them; anything else in a thrown object may be the user's. */
+const CODE_WORD = /^[A-Za-z_][\w.-]{0,39}$/;
+/** The fields whose value is an error code (a native rejection's `code`, an NSError's `domain`). */
+const CODE_FIELDS: ReadonlySet<string> = new Set(['code', 'domain']);
+
+const describeValue = (key: string, value: unknown): string => {
+  if (typeof value === 'string') {
+    return CODE_FIELDS.has(key) && CODE_WORD.test(value) ? value : '<text>';
+  }
+  if (typeof value === 'number' || typeof value === 'boolean' || value === null || value === undefined) {
+    return String(value); // a large figure is replaced with the rest of the message
+  }
+  return Array.isArray(value) ? '<list>' : '<object>';
+};
+
+/**
+ * A non-Error reason keeps its shape: "[object Object]" tells the reader nothing. Its keys, and
+ * the value of an error code, are kept; other text in it is replaced (E-09: it may be an entry's).
+ */
 const describeReason = (reason: unknown): string => {
   if (typeof reason === 'object' && reason !== null) {
     try {
-      return JSON.stringify(reason);
+      const fields = Object.entries(reason).map(
+        ([key, value]) => `${CODE_WORD.test(key) ? key : '<key>'}: ${describeValue(key, value)}`,
+      );
+      return `{${fields.join(', ')}}`;
     } catch {
-      // circular or otherwise unserialisable
+      // a getter that throws, or otherwise unreadable
     }
   }
   return String(reason);
@@ -195,7 +287,7 @@ const readStoredLog = (): StoredLog => {
     }
     const valid = parsed.filter(isEntry);
     // Entries written before 2.7.1 were stored unscrubbed; scrubbing is idempotent.
-    const entries = valid.map(e => ({...e, message: scrubPaths(e.message), stack: scrubPaths(e.stack)}));
+    const entries = valid.map(e => ({...e, message: scrubMessage(e.message), stack: scrubStack(e.stack)}));
     return {entries, dropped: parsed.length - valid.length};
   } catch {
     return {entries: [], dropped: -1};
@@ -210,8 +302,8 @@ export const appendErrorLog = (thrown: unknown, fatal: boolean = false, options:
     const entry: ErrorLogEntry = {
       timestamp: new Date().toISOString(),
       // Scrub before truncating, so a path cut at the limit cannot lose its closing quote.
-      message: scrubPaths(error.message || 'Unknown error').slice(0, MAX_MESSAGE_CHARS),
-      stack: scrubPaths(error.stack || '').slice(0, MAX_STACK_CHARS),
+      message: scrubMessage(error.message || 'Unknown error').slice(0, MAX_MESSAGE_CHARS),
+      stack: scrubStack(error.stack || '').slice(0, MAX_STACK_CHARS),
       fatal,
       ...(options.unhandled ? {unhandled: true} : {}),
     };

@@ -7,7 +7,8 @@ import {
   selectCurrencySymbol,
   setCurrencyData,
 } from '../../../store/slices/currencyDataSlice';
-import {updateCurrencyById} from '../../../data/services/currencyService';
+import {selectUserId} from '../../../store/slices/userIdSlice';
+import {createCurrency, getCurrencyByUserId, updateCurrencyById} from '../../../data/services/currencyService';
 import {useTheme, type ThemeMode} from '../../../ui/context/ThemeContext';
 import {usePreference} from '../../../ui/hooks/usePreference';
 import {useReportFailure} from '../../../ui/hooks/useReportFailure';
@@ -27,6 +28,7 @@ export const useSettingsPreferences = () => {
   const dispatch = useAppDispatch();
   const reportSaveFailure = useReportFailure('settings.saveFailed');
   const {themeMode, setThemeMode} = useTheme();
+  const userId = useAppSelector(selectUserId);
   const currencyId = useAppSelector(selectCurrencyId);
   const currencyCode = useAppSelector(selectCurrencyCode);
   const currencyName = useAppSelector(selectCurrencyName);
@@ -54,16 +56,20 @@ export const useSettingsPreferences = () => {
     [setThemeMode, reportSaveFailure],
   );
 
+  // E-002: a backup may list no currency, and a restore of one leaves the user with no currency
+  // row. Saving then makes the row (the accounts take its code) instead of doing nothing. The row
+  // is looked up when the store holds no id, so a store that has not read it never makes a second.
   const updateCurrency = useCallback(
     async (currency: {code: string; name: string; symbol: string}) => {
-      if (!currencyId) {
-        return;
-      }
       try {
-        await updateCurrencyById(currencyId, {name: currency.name, code: currency.code, symbol: currency.symbol});
+        const rowId = currencyId || (await getCurrencyByUserId(userId))?.id;
+        if (rowId) {
+          await updateCurrencyById(rowId, {name: currency.name, code: currency.code, symbol: currency.symbol});
+        }
+        const savedId = rowId || (await createCurrency(currency.code, currency.symbol, currency.name, userId));
         dispatch(
           setCurrencyData({
-            currencyId,
+            currencyId: savedId,
             currencyName: currency.name,
             currencySymbol: currency.symbol,
             currencyCode: currency.code,
@@ -73,7 +79,7 @@ export const useSettingsPreferences = () => {
         await reportSaveFailure(error);
       }
     },
-    [currencyId, dispatch, reportSaveFailure],
+    [currencyId, userId, dispatch, reportSaveFailure],
   );
 
   return {

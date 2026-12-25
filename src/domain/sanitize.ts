@@ -13,6 +13,13 @@ export const sanitizeString = (val: string | null | undefined, fallback: string)
   return val;
 };
 
+/**
+ * A free-text label where '' is a real value: a person's heading, where '' means "no heading"
+ * (shown as People). Only null, undefined and the "null"/"undefined" strings are damaged (F22).
+ */
+export const sanitizeLabel = (val: string | null | undefined, fallback: string): string =>
+  val === '' ? val : sanitizeString(val, fallback);
+
 export const isPoisonedValue = (val: string | null | undefined): boolean => {
   return val == null || POISONED_VALUES.has(val);
 };
@@ -20,5 +27,5 @@ export const isPoisonedValue = (val: string | null | undefined): boolean => {
 export const DEFAULTS = {
   icon: '',
   color: '#758595',
-  type: 'Person', // a new debtor is a person (domain/debtType.debtorGroupOf)
+  type: 'Person', // a debtor with no heading of its own is listed as a person
 } as const;

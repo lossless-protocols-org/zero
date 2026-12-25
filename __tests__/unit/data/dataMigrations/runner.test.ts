@@ -64,7 +64,11 @@ it('gives up after three attempts, then only an app update or the user retries i
   await runner.runMigrations();
   await runner.runMigrations();
   expect(runner.hasMigrationFailed()).toBe(true);
-  expect(errorLog.getErrorLog().some(e => e.fatal && e.message.includes('permanently failed'))).toBe(true);
+  // B189 (ERRS-009): not a crash (zero kept running and shows a banner), so not logged as one: the next
+  // start must not say "zero closed unexpectedly". It is still asked about, as an error nobody handled.
+  const gaveUp = errorLog.getErrorLog().find(e => e.message.includes('permanently failed'));
+  expect(gaveUp).toMatchObject({fatal: false, unhandled: true});
+  expect(errorLog.getErrorLog().some(e => e.fatal)).toBe(false);
 
   await runner.runMigrations();
   expect(mockState.calls).toEqual([1, 1, 1]); // poisoned for this app version

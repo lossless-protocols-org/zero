@@ -16,6 +16,8 @@ object QuickAdd {
   /** "Add again": the sheet opens filled in (amount as typed, e.g. "20", and the title). */
   const val EXTRA_AMOUNT = "amount"
   const val EXTRA_TITLE = "title"
+  /** "Add again": the account the repeated entry was paid from ("" = the default), F34. */
+  const val EXTRA_ACCOUNT = "accountId"
   const val KIND_EXPENSE = "expense"
   const val KIND_INCOME = "income"
 
@@ -30,6 +32,7 @@ object QuickAdd {
       categoryId: String = "",
       amount: String = "",
       title: String = "",
+      accountId: String = "",
   ): Intent =
       Intent(context, QuickAddActivity::class.java)
           .setAction(Intent.ACTION_VIEW)
@@ -38,6 +41,7 @@ object QuickAdd {
           .putExtra(EXTRA_CATEGORY, categoryId)
           .putExtra(EXTRA_AMOUNT, amount)
           .putExtra(EXTRA_TITLE, title)
+          .putExtra(EXTRA_ACCOUNT, accountId)
           .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
 
   fun pendingIntent(
@@ -47,11 +51,12 @@ object QuickAdd {
       categoryId: String = "",
       amount: String = "",
       title: String = "",
+      accountId: String = "",
   ): PendingIntent =
       PendingIntent.getActivity(
           context,
           requestCode,
-          intent(context, kind, categoryId, amount, title),
+          intent(context, kind, categoryId, amount, title, accountId),
           PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
       )
 }

@@ -1,0 +1,84 @@
+# iOS, Pro forced: Categories (M14b). Restores the small fixture, then
+#  archive a used category (Transportation: Metro card 300), see it under Archived,
+#  its entry keeps it and Spent does not move; bring it back;
+#  merge still works (Utilities: Electricity 1,500 → Other).
+# Hand figures: Spent this month 4,000 (small_fixture.expected).
+appId: ${APP_ID}
+---
+# Guard: a test build only, never the store app. It runs before anything is launched or cleared,
+# and fails when APP_ID is not given (-e APP_ID=com.anotherwhy.zero.<suffix>).
+- assertTrue:
+    condition: ${typeof APP_ID === 'string' && ['com.anotherwhy.zero.e2e', 'com.anotherwhy.zero.e2efree', 'com.anotherwhy.zero.upgrade', 'com.anotherwhy.zero.pro', 'com.anotherwhy.zero.free', 'com.anotherwhy.zero.prodata', 'com.anotherwhy.zero.freedata'].indexOf(APP_ID) >= 0}
+    label: 'APP_ID is one of the disposable test ids (__tests__/e2e/test-app-ids.json), never the store app or an owner build'
+- runFlow: common/restore-small.yaml
+- assertVisible: 'Spent, ₹4,000, .*' # Home's summary (2026-12: the month is the AppBar title, no count); the small fixture is rebuilt for today
+- tapOn: 'Categories'
+- tapOn:
+    text: 'Got it'
+    optional: true
+- assertVisible: 'Expense, 5'
+
+# --- archive a used one ---
+- swipe:
+    from: 'Transportation'
+    direction: LEFT
+- tapOn:
+    text: 'Delete'
+    index: 1 # the second row's
+- assertVisible: '1 entry or plan uses Transportation.*'
+- tapOn: 'Archive instead'
+- assertVisible: '.*Archive Transportation\?.*'
+- tapOn: 'Archive'
+- assertVisible: 'Expense, 4'
+- assertVisible: 'Archived'
+- assertVisible: 'Transportation'
+# its entry keeps it, Spent unchanged; the add form no longer offers it
+- tapOn: 'Home'
+- assertVisible: 'Spent, ₹4,000, .*' # Home's summary (2026-12: the month is the AppBar title, no count); the small fixture is rebuilt for today
+- scrollUntilVisible:
+    element: 'Metro card, ₹300, Transportation, .*'
+- tapOn: 'Add new transaction'
+- runFlow: # D-G: the chips are the most used five, then More; open the full list so the check is not vacuous
+    when:
+      visible: 'More'
+    commands:
+      - tapOn: 'More'
+- assertNotVisible: 'Transportation'
+- tapOn: 'Go back'
+
+# --- bring it back ---
+- tapOn: 'Categories'
+- tapOn: 'Transportation'
+- assertVisible: '.*Bring back Transportation\?.*'
+- tapOn: 'Bring back'
+- assertVisible: 'Expense, 5'
+- assertNotVisible: 'Archived'
+- tapOn: 'Home'
+- tapOn: 'Add new transaction'
+- runFlow: # D-G: the chips are the most used five, then More; open the full list so the check is not vacuous
+    when:
+      visible: 'More'
+    commands:
+      - tapOn: 'More'
+- assertVisible: 'Transportation'
+- tapOn: 'Go back'
+
+# --- merge Utilities into Other ---
+- tapOn: 'Categories'
+- swipe:
+    from: 'Utilities'
+    direction: LEFT
+- tapOn:
+    text: 'Delete'
+    index: 2 # the third row's
+- tapOn: 'Other'
+- assertVisible: '.*Move 1 entry or plan from Utilities to Other and remove Utilities\?.*'
+- tapOn: 'Merge'
+- assertVisible: 'Expense, 4'
+- assertNotVisible: 'Utilities'
+- tapOn: 'Home'
+- scrollUntilVisible: # Home keeps its scroll from the earlier visit
+    element: 'Spent, ₹4,000, .*' # Home's summary (2026-12: the month is the AppBar title, no count)
+    direction: UP
+- scrollUntilVisible:
+    element: 'Electricity, ₹1,500, Other, .*'

@@ -29,6 +29,13 @@ const CATEGORY_KEYS: ReadonlyMap<string, ParseKeys> = new Map<string, ParseKeys>
   ['Education', 'defaultCategories.education'],
   ['Gifts', 'defaultCategories.gifts'],
   ['Other', 'defaultCategories.other'],
+  // Offered by the add form only (features/categories/moreSuggestions.ts).
+  ['Rent', 'defaultCategories.rent'],
+  ['Pets', 'defaultCategories.pets'],
+  ['Insurance', 'defaultCategories.insurance'],
+  ['Fitness', 'defaultCategories.fitness'],
+  ['Personal care', 'defaultCategories.personalCare'],
+  ['Electronics', 'defaultCategories.electronics'],
   // Seeded on first use of money in (categoryService.DEFAULT_INCOME_CATEGORY).
   ['Income', 'money.incomeCategory'],
   [UNKNOWN_NAME, 'common.unknown'],
@@ -36,7 +43,9 @@ const CATEGORY_KEYS: ReadonlyMap<string, ParseKeys> = new Map<string, ParseKeys>
 
 const DEBT_ACCOUNT_KEYS: ReadonlyMap<string, ParseKeys> = new Map<string, ParseKeys>([
   ['Credit Card', 'defaultDebtAccounts.creditCard'],
-  ['Person', 'defaultDebtAccounts.person'],
+  // A 2.8 person's stored type, shown as the heading every person without one gets ("People", D8): one heading,
+  // in every language. The stored value is unchanged.
+  ['Person', 'debtsTab.noHeading'],
   ['Emi', 'defaultDebtAccounts.emi'],
   ['Loan', 'defaultDebtAccounts.loan'],
   ['Other', 'defaultDebtAccounts.other'],
@@ -58,3 +67,16 @@ export const displayUserName = (name: string | null | undefined, t: TFunction): 
 
 export const displayDebtDescription = (description: string, t: TFunction): string =>
   description === SETTLEMENT_DESCRIPTION ? t('debts.settlementDescription') : description;
+
+/**
+ * The default account is stored as 'Cash' (data/database/defaultAccount.ts;
+ * i18n sits below data, so the name is repeated here) and shown translated.
+ * A restored account the file lacked is named Unknown. Any other name is the
+ * user's own.
+ */
+export const displayAccountName = (name: string, t: TFunction): string => {
+  if (name === 'Cash') {
+    return t('accounts.cash');
+  }
+  return name === UNKNOWN_NAME ? t('common.unknown') : name;
+};

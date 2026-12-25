@@ -1,3 +1,4 @@
+import {getCountry} from 'react-native-localize';
 import {getFormatLocale, getDeviceLocaleInfo} from './locale';
 
 /**
@@ -29,6 +30,26 @@ const LAKH_LANGUAGE_CODES = new Set([
 ]);
 
 /**
+ * The device REGION (iOS Settings > Region, Android's locale country), read
+ * once per device-locale read: getDeviceLocaleInfo hands out a new object
+ * after invalidateLocaleCache, so a region change is picked up with it.
+ */
+let regionFor: object | null = null;
+let deviceRegion = '';
+const getDeviceRegion = (): string => {
+  const info = getDeviceLocaleInfo();
+  if (regionFor !== info) {
+    regionFor = info;
+    try {
+      deviceRegion = getCountry().toUpperCase();
+    } catch {
+      deviceRegion = info.countryCode.toUpperCase(); // the native call failed: the tag's region
+    }
+  }
+  return deviceRegion;
+};
+
+/**
  * Returns the correct locale for currency formatting.
  * Prevents Indian lakh/crore grouping from leaking into non-South-Asian currencies.
  *
@@ -53,9 +74,21 @@ export const getEffectiveLocaleForCurrency = (currencyCode?: string): string => 
     return 'en-US';
   }
 
+  // F96 (I-015): an iPhone in English (US) with its Region set to India reports the tag "en-US"
+  // while its region is IN. Rupees are then written the way the person's region writes them
+  // (en-IN: 1,25,000). Only when the format locale is the device's own, not one chosen in Settings.
+  if (isLakhCurrency && !isLakhLocale && formatLocale === getDeviceLocaleInfo().languageTag) {
+    const home = getDeviceRegion();
+    if (LAKH_COUNTRY_CODES.has(home)) {
+      return `${languageSubtag ?? 'en'}-${home}`;
+    }
+  }
+
   return formatLocale;
 };
 
+// B192: ZMW and ZWG are not here. Both have a minor unit of 2 (ISO 4217; ICU agrees), and listed
+// with 0 they refused 12.50 kwacha.
 const CURRENCY_DECIMALS: Record<string, number> = {
   JPY: 0,
   KRW: 0,
@@ -87,8 +120,6 @@ const CURRENCY_DECIMALS: Record<string, number> = {
   TZS: 0,
   UZS: 0,
   YER: 0,
-  ZMW: 0,
-  ZWG: 0,
   AFN: 0,
   ALL: 0,
   AMD: 0,

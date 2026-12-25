@@ -3,16 +3,12 @@ import {View} from 'react-native';
 import {useTranslation} from 'react-i18next';
 import type {SwipeableMethods} from 'react-native-gesture-handler/ReanimatedSwipeable';
 import {displayCategoryName} from '../../../i18n/displayNames';
-import {Icon} from '../../../ui/atoms/Icons';
-import type {IconName} from '../../../ui/atoms/IconRegistry';
-import {PrimaryText} from '../../../ui/atoms/PrimaryText';
+import {Row, rowCardGap} from '../../../ui/molecules/Row';
 import {SwipeableRow} from '../../../ui/atoms/SwipeableRow';
 import type {RowExtraAction} from '../../../ui/hooks/useRowActions';
 import type {ThemeColors} from '../../../ui/hooks/useThemeColors';
 import type {CategoryData, CategoryKind} from '../../../domain/types';
 import type {OrderMove} from '../../../domain/categoryOrder';
-import {gs} from '../../../ui/globalStyles';
-import {hexToRgba} from '../../../ui/colorUtils';
 
 type Category = CategoryData;
 
@@ -24,13 +20,14 @@ const MOVE_LABEL = {
   down: 'categories.moveDown',
 } as const satisfies Record<OrderMove, string>;
 
-/** One category in the Categories tab: swipe to edit or delete, long-press to move it. */
+/** One category in the Categories tab: tap or swipe to edit, swipe to delete, hold for Edit, Delete, Archive and the moves (X18). */
 export const CategoryRow = memo(
   ({
     category,
     colors,
     onEdit,
     onDelete,
+    onArchive,
     onMove,
     isFirst,
     isLast,
@@ -42,6 +39,8 @@ export const CategoryRow = memo(
     onEdit: (id: string) => void;
     /** Absent for the only income category: money in always needs one. */
     onDelete?: (id: string) => void;
+    /** Archive (M14b): absent where Delete is (the only income category stays). */
+    onArchive?: (id: string) => void;
     onMove: (kind: CategoryKind, id: string, move: OrderMove) => void;
     isFirst: boolean;
     isLast: boolean;
@@ -60,22 +59,24 @@ export const CategoryRow = memo(
     }, [onDelete, category.id]);
 
     // Reorder (bug sheet #15): in the long-press menu and as screen-reader actions.
+    // Plain rows under Edit and Delete, as drawn (canvas a-cat-actions).
     const extraActions = useMemo<RowExtraAction[]>(() => {
-      const action = (move: OrderMove, icon: IconName): RowExtraAction => ({
+      const action = (move: OrderMove): RowExtraAction => ({
         name: MOVE_ACTION[move],
         label: t(MOVE_LABEL[move]),
-        icon,
         onPress: () => onMove(category.kind, category.id, move),
       });
-      return [
-        ...(isFirst ? [] : [action('top', 'arrow-up-circle'), action('up', 'arrow-up-circle')]),
-        ...(isLast ? [] : [action('down', 'arrow-down-circle')]),
-      ];
-    }, [onMove, category.kind, category.id, isFirst, isLast, t]);
+      // M14b: archive keeps the entries where they are; Delete on a used category merges.
+      const archive: RowExtraAction[] = onArchive
+        ? [{name: 'archive', label: t('categories.archive'), onPress: () => onArchive(category.id)}]
+        : [];
+      return [...archive, ...(isFirst ? [] : [action('top'), action('up')]), ...(isLast ? [] : [action('down')])];
+    }, [onMove, onArchive, category.kind, category.id, isFirst, isLast, t]);
 
     return (
-      <View style={gs.mb5}>
+      <View style={rowCardGap}>
         <SwipeableRow
+          onPress={handleEdit}
           onEdit={handleEdit}
           onDelete={onDelete ? handleDelete : undefined}
           extraActions={extraActions}
@@ -84,20 +85,14 @@ export const CategoryRow = memo(
           colors={colors}
           swipeRef={tutorialSwipeRef}
           openSwipeableRef={openSwipeableRef}>
-          <View style={[gs.rounded12, gs.rowCenter, gs.px14, gs.py12, {backgroundColor: colors.containerColor}]}>
-            <View
-              style={[
-                gs.size36,
-                gs.rounded10,
-                gs.center,
-                {backgroundColor: hexToRgba(category.color || colors.primaryText, 0.094)},
-              ]}>
-              <Icon dynamicName={category.icon || 'shapes'} size={18} color={category.color || colors.primaryText} />
-            </View>
-            <PrimaryText weight="medium" size={14} style={gs.ml12} numberOfLines={1}>
-              {name}
-            </PrimaryText>
-          </View>
+          <Row
+            container="card"
+            gapBelow={false}
+            accessible={false}
+            dynamicIcon={category.icon || 'shapes'}
+            tint={category.color || colors.primaryText}
+            title={name}
+          />
         </SwipeableRow>
       </View>
     );

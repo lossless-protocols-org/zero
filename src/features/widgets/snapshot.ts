@@ -1,4 +1,5 @@
 import {keptOf} from '../../domain/periodMath';
+import {freeOf} from '../../domain/budgetMath';
 import type {MoneyFormatSpec} from '../../platform/moneyFormatSpec';
 import type {AgainEntry} from './again';
 import widgetAssets from '../../../contracts/widget-assets.json';
@@ -12,7 +13,8 @@ import widgetAssets from '../../../contracts/widget-assets.json';
  *
  * Privacy: with amounts hidden, every figure is replaced by "••••" HERE, so
  * no amount is ever written to the widget's storage, and the budget bar is
- * left out (its length would give the figure away).
+ * left out (its length would give the figure away). No line changes its words
+ * with a hidden figure's sign either: the money-in line always says "Kept".
  */
 /** @internal test */
 export const WIDGET_SNAPSHOT_VERSION = 1;
@@ -25,6 +27,12 @@ export interface WidgetSnapshot {
   /** 'YYYY-MM' and 'YYYY-MM-DD' the figures belong to; older ones read as 0 on the widget. */
   monthKey: string;
   todayKey: string;
+  /**
+   * The day of the month the user's month starts on, 1 to 28 (3.0, P11; 1 without Pro).
+   * `monthKey` names the month it starts in. The widget needs it to know, after midnight
+   * and before zero has run, whether a new month has begun and what to call it.
+   */
+  monthStartDay: number;
   monthLabel: string;
   spentMonth: string;
   spentToday: string;
@@ -34,7 +42,23 @@ export interface WidgetSnapshot {
   budget: {progress: number; over: boolean; text: string} | null;
   /** "Received ₹50,000 · Kept ₹4,971" once the month has money in. */
   incomeLine: string | null;
-  labels: {today: string; addExpense: string; addIncome: string; summary: string};
+  labels: {
+    today: string;
+    addExpense: string;
+    addIncome: string;
+    /** What a screen reader says for the figures; with amounts hidden it says so, never the mask (C7). */
+    summary: string;
+    /**
+     * With amounts hidden, the spoken summary with %@ for the month ("%@ spending hidden"), so the
+     * native side can say it for a new month after a rollover; "" while amounts show.
+     */
+    hiddenSummary: string;
+    /**
+     * With amounts hidden, what a screen reader says for the money-in line ("Money in hidden")
+     * instead of its mask (N-56, ruling C7); "" while amounts show (the line is read as written).
+     */
+    hiddenIncome: string;
+  };
   /**
    * Category chips for a one-tap quick add, most used first (at most
    * QUICK_CHIPS). Names only, never amounts, so they show with amounts hidden.
@@ -73,6 +97,8 @@ interface WidgetLive {
   spentToday: number;
   received: number;
   budget: number | null;
+  /** Bills still due this month, so a figure redone outside the app is still Home's "Free". */
+  billsStillDue: number;
   templates: {
     left: string;
     over: string;
@@ -91,6 +117,8 @@ interface WidgetAgain {
   amount: number;
   /** The amount as the app writes it ("₹20"). */
   amountText: string;
+  /** The account the repeated entry was paid from, so the copy lands there too (F34); null when unknown. */
+  accountId: string | null;
 }
 
 /** How many category chips the widget can show at most. */
@@ -105,6 +133,7 @@ const PREVIEW = widgetAssets.preview;
 interface WidgetFigures {
   monthKey: string;
   todayKey: string;
+  monthStartDay: number;
   monthLabel: string;
   locale: string;
   /** Net of refunds (R2). */
@@ -113,6 +142,8 @@ interface WidgetFigures {
   received: number;
   /** The month's overall budget in force, or null. */
   budget: number | null;
+  /** Recurring expenses still due this month (Pro, as Home's budget card reads them; 0 otherwise). */
+  billsStillDue: number;
   /** Expense categories in quick-add order, names already translated. */
   quick: ReadonlyArray<{id: string; name: string}>;
   incomeCategoryId: string | null;
@@ -134,6 +165,10 @@ interface WidgetText {
   addExpense: string;
   addIncome: string;
   hidden: string;
+  /** The spoken summary with amounts hidden, %@ for the month ("%@ spending hidden"). */
+  hiddenSummary: string;
+  /** The money-in line as spoken with amounts hidden ("Money in hidden"). */
+  hiddenIncome: string;
   left: (amount: string) => string;
   over: (amount: string) => string;
   incomeLine: (received: string, kept: number, keptText: string) => string;
@@ -142,6 +177,9 @@ interface WidgetText {
   templates: WidgetLive['templates'];
 }
 
+/** Puts the month into a "%@" template, as the native side does after a rollover. */
+const fill = (template: string, month: string): string => template.split('%@').join(month);
+
 /** The snapshot for a device with no user yet: the widget shows "Open zero to start". */
 export const setupSnapshot = (locale: string, now: number): WidgetSnapshot => ({
   v: WIDGET_SNAPSHOT_VERSION,
@@ -149,13 +187,14 @@ export const setupSnapshot = (locale: string, now: number): WidgetSnapshot => ({
   locale,
   monthKey: '',
   todayKey: '',
+  monthStartDay: 1,
   monthLabel: '',
   spentMonth: '',
   spentToday: '',
   zero: '',
   budget: null,
   incomeLine: null,
-  labels: {today: '', addExpense: '', addIncome: '', summary: ''},
+  labels: {today: '', addExpense: '', addIncome: '', summary: '', hiddenSummary: '', hiddenIncome: ''},
   quick: [],
   categories: [],
   incomeCategoryId: null,
@@ -169,16 +208,20 @@ export const setupSnapshot = (locale: string, now: number): WidgetSnapshot => ({
 
 export const buildWidgetSnapshot = (f: WidgetFigures, text: WidgetText): WidgetSnapshot => {
   const show = (value: string): string => (f.hideAmounts ? text.hidden : value);
-  const spentMonth = show(text.spend(f.spentMonth));
-  const spentToday = show(text.spend(f.spentToday));
+  // Below zero only once rounded to the currency (F89): −0.004 is "₹0", never "₹0 back" or "₹0 over".
+  const belowZero = (amount: number): boolean => amount < 0 && text.money(-amount) !== text.money(0);
+  const signed = (amount: number): number => (belowZero(amount) ? amount : Math.abs(amount));
+  const spentMonth = show(text.spend(signed(f.spentMonth)));
+  const spentToday = show(text.spend(signed(f.spentToday)));
 
   let budget: WidgetSnapshot['budget'] = null;
   if (f.budget !== null && f.budget > 0 && !f.hideAmounts) {
-    const left = keptOf(f.budget, f.spentMonth);
+    const left = signed(keptOf(f.budget, f.spentMonth));
     budget = {
       progress: Math.max(0, Math.min(1, f.spentMonth / f.budget)),
       over: left < 0,
-      text: left < 0 ? text.over(text.money(-left)) : text.left(text.money(left)),
+      // "left" is Home's "Free": bills still due are already promised (WID-1).
+      text: left < 0 ? text.over(text.money(-left)) : text.left(text.money(freeOf(left, f.billsStillDue))),
     };
   }
 
@@ -194,12 +237,14 @@ export const buildWidgetSnapshot = (f: WidgetFigures, text: WidgetText): WidgetS
       categoryName,
       amount: entry.amount,
       amountText: text.money(entry.amount),
+      accountId: entry.accountId ?? null,
     };
   };
   const again = f.hideAmounts ? [] : f.again.flatMap(entry => offer(entry) ?? []);
   const last = f.hideAmounts || !f.last ? null : offer(f.last);
 
-  const kept = keptOf(f.received, f.spentMonth);
+  // Hidden: always the neutral "kept" form, or "Spent •••• more than came in" would give the figure away.
+  const kept = f.hideAmounts ? 0 : signed(keptOf(f.received, f.spentMonth));
   const incomeLine =
     f.received > 0 ? text.incomeLine(show(text.money(f.received)), kept, show(text.money(Math.abs(kept)))) : null;
 
@@ -209,6 +254,7 @@ export const buildWidgetSnapshot = (f: WidgetFigures, text: WidgetText): WidgetS
     locale: f.locale,
     monthKey: f.monthKey,
     todayKey: f.todayKey,
+    monthStartDay: f.monthStartDay,
     monthLabel: f.monthLabel,
     spentMonth,
     spentToday,
@@ -219,7 +265,13 @@ export const buildWidgetSnapshot = (f: WidgetFigures, text: WidgetText): WidgetS
       today: text.today,
       addExpense: text.addExpense,
       addIncome: text.addIncome,
-      summary: text.summary(f.monthLabel, spentMonth, spentToday),
+      // Amounts hidden: say so, never "••••" (C7, F35).
+      summary: f.hideAmounts
+        ? fill(text.hiddenSummary, f.monthLabel)
+        : text.summary(f.monthLabel, spentMonth, spentToday),
+      hiddenSummary: f.hideAmounts ? text.hiddenSummary : '',
+      // The money-in line too: its mask is never read out (N-56).
+      hiddenIncome: f.hideAmounts ? text.hiddenIncome : '',
     },
     quick: f.quick.slice(0, QUICK_CHIPS).map(({id, name}) => ({id, name})),
     categories: f.quick.map(({id, name}) => ({id, name})),
@@ -232,6 +284,7 @@ export const buildWidgetSnapshot = (f: WidgetFigures, text: WidgetText): WidgetS
           spentToday: f.spentToday,
           received: f.received,
           budget: f.budget !== null && f.budget > 0 ? f.budget : null,
+          billsStillDue: Math.max(f.billsStillDue, 0),
           templates: text.templates,
         },
     again,

@@ -29,6 +29,8 @@ react {
     //   skip the bundling of the JS bundle and the assets. Default is "debug", "debugOptimized".
     //   If you add flavors like lite, prod, etc. you'll have to list your debuggableVariants.
     // debuggableVariants = ["liteDebug", "liteDebugOptimized", "prodDebug", "prodDebugOptimized"]
+    //   zero has the `store` flavours (play, foss) below, so the debug variants are named here.
+    debuggableVariants = ["playDebug", "playDebugOptimized", "fossDebug", "fossDebugOptimized"]
 
     /* Bundling */
     //   A list containing the node command and its flags. Default is just 'node'.
@@ -84,9 +86,35 @@ def enableProguardInReleaseBuilds = true
  * "zero QA" (src/qa/res), so it installs beside the store build and never
  * touches its data (its launcher shortcuts: src/qa/res/xml). iOS has the same
  * split (ZERO_BUNDLE_ID, "zero QA").
- * `./gradlew assembleQa`.
+ * `./gradlew assemblePlayQa`.
  */
 def qaIdSuffix = ".qa"
+
+/**
+ * Two builds of one app (3.0 plan, P2): `play` is the store build and the
+ * only one that links Google Play Billing (src/play, in since 3.0); `foss` is
+ * the build without it (src/foss): the free app only, and what proves the app
+ * needs no store code. `foss` is also the GitHub release of 3.0, under the
+ * same application id and upload key as the sideloaded 2.8 APK, so it installs
+ * over that one (launch decision 4; `scripts/release.sh android --foss`).
+ * CI checks the permissions of each against its own allow list
+ * (scripts/check-no-read.mjs --flavour).
+ * Every variant now carries its flavour: assemblePlayRelease, bundlePlayRelease,
+ * assemblePlayQa, testPlayDebugUnitTest, lintPlayDebug, and the same for Foss.
+ */
+
+/**
+ * The purchase-sample capture build (launch items B-11, B-17): `./gradlew bundlePlayRelease
+ * -PzeroCapturePurchaseSample` sets BuildConfig.LOG_PURCHASE_SAMPLE, and the Play billing module
+ * then logs each purchase's signed JSON and signature (tag ZeroPurchaseSample) and opens Play's
+ * sheet without a licence key. Read from gradle's own command line only, never from
+ * gradle.properties or ORG_GRADLE_PROJECT_ variables, so nothing but a deliberate -P turns it on;
+ * no script passes it, and scripts/release.sh refuses an environment that names it
+ * (__tests__/scripts/capturePurchaseSample.test.ts). Any value turns it on. Never upload such a
+ * build beyond the internal testing track. The same switch enables the play-only KeyCheckActivity
+ * (its manifest placeholder below), which buys the hidden one-time product zero_key_check from adb.
+ */
+def capturePurchaseSample = gradle.startParameter.projectProperties.containsKey("zeroCapturePurchaseSample")
 
 android {
     ndkVersion rootProject.ext.ndkVersion
@@ -98,8 +126,22 @@ android {
         applicationId "com.anotherwhy.zero"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
-        versionCode 24
-        versionName "2.8.0"
+        versionCode 47
+        versionName "3.0.0"
+    }
+
+    flavorDimensions "store"
+    productFlavors {
+        play {
+            dimension "store"
+            isDefault = true
+            buildConfigField "boolean", "LOG_PURCHASE_SAMPLE", capturePurchaseSample.toString()
+            // The key check activity (src/play/AndroidManifest.xml, CAPTURE.md §7): disabled unless the same switch is on.
+            manifestPlaceholders = [keyCheckEnabled: capturePurchaseSample.toString()]
+        }
+        foss {
+            dimension "store"
+        }
     }
 
     // 16 KB page size support (required for Android 15+ / Play submissions):
@@ -151,21 +193,26 @@ android {
         debug {
             signingConfig signingConfigs.debug
         }
+        release {
+            // Signed only when the upload keystore is here. Without it (CI) the build is an
+            // explicit unsigned release, app-<flavour>-release-unsigned.apk, used to check the merged
+            // manifest (scripts/check-no-read.mjs --apk); it can never be uploaded by mistake.
+            // -PzeroUnsigned makes the same unsigned build on a Mac that holds the keystore (to check
+            // an APK's manifest and code without making an installable store-id build).
+            signingConfig keystorePropertiesFile.exists() && !project.hasProperty("zeroUnsigned") ? signingConfigs.release : null
+            minifyEnabled enableProguardInReleaseBuilds
+            shrinkResources enableProguardInReleaseBuilds
+            proguardFiles getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro"
+        }
+        // After `release`, not before it: initWith copies what release holds at that point. Declared
+        // first (as it was until 3.0), QA was copied before R8 was switched on and shipped unshrunk,
+        // three times the size of the store build and not the code a user runs.
         qa {
             initWith release
             applicationIdSuffix qaIdSuffix
             versionNameSuffix "-qa"
             signingConfig signingConfigs.debug
             matchingFallbacks = ["release"]
-        }
-        release {
-            // Signed only when the upload keystore is here. Without it (CI) the build is an
-            // explicit unsigned release, app-release-unsigned.apk, used to check the merged
-            // manifest (scripts/check-no-read.mjs --apk); it can never be uploaded by mistake.
-            signingConfig keystorePropertiesFile.exists() ? signingConfigs.release : null
-            minifyEnabled enableProguardInReleaseBuilds
-            shrinkResources enableProguardInReleaseBuilds
-            proguardFiles getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro"
         }
     }
 }
@@ -178,6 +225,22 @@ dependencies {
         throw new GradleException("zero ships on Hermes only: keep hermesEnabled=true in gradle.properties.")
     }
     implementation("com.facebook.react:hermes-android")
+
+    // Google Play Billing (3.0), in the store flavour only: the foss build links no store code
+    // (__tests__/arch/storeCodeInPlayOnly.test.ts).
+    //
+    // Without Google's usage uploader. The billing library itself asks for one permission,
+    // com.android.vending.BILLING, and talks to the Play Store app over IPC. INTERNET and
+    // ACCESS_NETWORK_STATE come only from the two datatransport libraries below, which upload
+    // the library's own usage statistics from inside the app. Left out, the library logs
+    // "Skipping logging since initialization failed" and carries on (proved on a Moto g84,
+    // Android 15, library 9.1.0: docs/NATIVE.md). This is not a configuration Google supports:
+    // every version bump of the line below re-runs that check before it ships, and
+    // scripts/check-no-read.mjs fails the build if a network permission comes back.
+    playImplementation("com.android.billingclient:billing:9.1.0") {
+        exclude group: "com.google.android.datatransport", module: "transport-backend-cct"
+        exclude group: "com.google.android.datatransport", module: "transport-runtime"
+    }
 
     // Local JVM tests for the widget's Kotlin (src/test): test classpath only,
     // nothing ships. org.json is the real library because android.jar's copy

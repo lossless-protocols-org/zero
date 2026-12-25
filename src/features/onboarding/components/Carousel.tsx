@@ -1,11 +1,8 @@
 import React, {memo, useCallback, useRef, useState} from 'react';
-import {FlatList, StyleSheet, useWindowDimensions, View, type ListViewToken} from 'react-native';
+import {FlatList, StyleSheet, View, type LayoutChangeEvent, type ListViewToken} from 'react-native';
 import {useTranslation} from 'react-i18next';
 import {PrimaryText} from '../../../ui/atoms/PrimaryText';
 import {useThemeColors} from '../../../ui/hooks/useThemeColors';
-import SvgImage from '../../../../assets/images/4.svg';
-import SvgImage1 from '../../../../assets/images/5.svg';
-import SvgImage2 from '../../../../assets/images/6.svg';
 import {gs} from '../../../ui/globalStyles';
 
 const SLIDES = [
@@ -16,25 +13,25 @@ const SLIDES = [
 
 type Slide = (typeof SLIDES)[number];
 
-const SLIDE_IMAGES: Record<Slide['id'], React.FC<{width: string; height: string}>> = {
-  '1': SvgImage,
-  '2': SvgImage1,
-  '3': SvgImage2,
-};
-
-const CAROUSEL_HEIGHT = 300;
 const VIEWABILITY_CONFIG = {itemVisiblePercentThreshold: 50};
 
 /**
  * Onboarding pager built on FlatList's native paging — no carousel library.
  * Three static slides need snapping and a dot indicator, both of which the
  * platform ScrollView already provides.
+ *
+ * O2 (design audit 2026-12): the slides are words only. The three pictures
+ * had fixed dark fills, so in dark mode they vanished into the page. A page
+ * is the pager's own width (it sits inside the screen's gutters), so each
+ * snap lands on a whole slide.
  */
 const CarouselComponent = () => {
   const colors = useThemeColors();
   const {t} = useTranslation();
-  const {width} = useWindowDimensions();
+  const [width, setWidth] = useState(0);
   const [activeIndex, setActiveIndex] = useState(0);
+
+  const onLayout = useCallback((e: LayoutChangeEvent) => setWidth(e.nativeEvent.layout.width), []);
 
   // Kept in a ref: FlatList treats a changed onViewableItemsChanged identity
   // as a fatal error, so this callback must be stable for the list's lifetime.
@@ -47,25 +44,21 @@ const CarouselComponent = () => {
   }).current;
 
   const renderItem = useCallback(
-    ({item}: {item: Slide}) => {
-      const ImageComponent = SLIDE_IMAGES[item.id];
-      return (
-        <View style={[gs.center, {width}]}>
-          <ImageComponent width="220" height="220" />
-          <PrimaryText size={16} weight="semibold" style={gs.mt15}>
-            {t(item.titleKey)}
-          </PrimaryText>
-          <PrimaryText size={12} color={colors.secondaryText} style={gs.mt4}>
-            {t(item.subtitleKey)}
-          </PrimaryText>
-        </View>
-      );
-    },
+    ({item}: {item: Slide}) => (
+      <View style={[gs.center, {width}]}>
+        <PrimaryText token="barTitle" weight="semibold" style={gs.textCenter}>
+          {t(item.titleKey)}
+        </PrimaryText>
+        <PrimaryText token="body" color={colors.secondaryText} style={[gs.mt4, gs.textCenter]}>
+          {t(item.subtitleKey)}
+        </PrimaryText>
+      </View>
+    ),
     [width, t, colors.secondaryText],
   );
 
   return (
-    <View style={gs.mt30p}>
+    <View onLayout={onLayout}>
       <FlatList
         data={SLIDES}
         renderItem={renderItem}
@@ -74,10 +67,10 @@ const CarouselComponent = () => {
         pagingEnabled
         showsHorizontalScrollIndicator={false}
         initialNumToRender={1}
-        style={{height: CAROUSEL_HEIGHT}}
         onViewableItemsChanged={onViewableItemsChanged}
         viewabilityConfig={VIEWABILITY_CONFIG}
         getItemLayout={(_, index) => ({length: width, offset: width * index, index})}
+        extraData={width}
       />
       <View style={[gs.rowCenter, gs.justifyCenter, gs.mt10]}>
         {SLIDES.map((slide, index) => {
@@ -85,11 +78,13 @@ const CarouselComponent = () => {
           return (
             <View
               key={slide.id}
+              testID={isActive ? 'carousel-dot-active' : 'carousel-dot'}
               style={[
                 gs.m3,
                 gs.roundedFull,
                 isActive ? styles.activeDot : styles.dot,
-                {backgroundColor: isActive ? colors.primaryText : colors.secondaryAccent},
+                // NEW-13: an inactive dot is a non-text indicator, 3:1 on the page (contrast-check pins the pair).
+                {backgroundColor: isActive ? colors.primaryText : colors.inputBorder},
               ]}
             />
           );

@@ -1,6 +1,7 @@
 import {StorageService} from '../../platform/storage';
 import {getAvailableExpenseYears} from './expenseService';
 import {appendErrorLog} from '../../platform/errorLog';
+import {observeTables} from './tableChanges';
 
 /**
  * Per-user cache of the years that have expenses, used to populate the
@@ -51,14 +52,45 @@ type YearsListener = (userId: string, years: number[]) => void;
 const listeners = new Set<YearsListener>();
 
 /**
+ * A deleted expense, or one moved to another day, can take a year's last
+ * entry with it (F50, A-015, A-104, I-034: the year stayed in the picker for
+ * good). Saves add their year themselves (ensureYearInCache); any other
+ * change to an expense of a user with a known list rebuilds it, with the one
+ * distinct-years read. Watched while a month picker's screen is mounted.
+ */
+let watching: {unsubscribe: () => void} | null = null;
+
+const watchExpenses = (): void => {
+  watching ??= observeTables(['expenses']).subscribe(changes => {
+    const users = new Set<string>();
+    for (const change of changes ?? []) {
+      // A raw expense row carries its user_id column (schema); destroyed records keep theirs.
+      const userId = (change.record._raw as {user_id?: unknown}).user_id;
+      if (change.type !== 'created' && typeof userId === 'string' && readCachedYears(userId)) {
+        users.add(userId);
+      }
+    }
+    users.forEach(userId => {
+      refreshYearsCache(userId).catch((error: unknown) => appendErrorLog(error, false));
+    });
+  });
+};
+
+/**
  * Called with the new list whenever a user's years change (an expense in a
- * new year, a rebuild after a restore), so every month picker follows without
- * a remount. Returns the unsubscribe.
+ * new year, a year's last expense deleted or moved, a rebuild after a
+ * restore), so every month picker follows without a remount. Returns the
+ * unsubscribe.
  */
 export const subscribeToYears = (listener: YearsListener): (() => void) => {
   listeners.add(listener);
+  watchExpenses();
   return () => {
     listeners.delete(listener);
+    if (listeners.size === 0) {
+      watching?.unsubscribe();
+      watching = null;
+    }
   };
 };
 

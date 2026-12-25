@@ -24,7 +24,7 @@ let package = Package(
       name: "ZeroShared",
       path: ".",
       exclude: ["Tests"],
-      sources: ["MoneyFormat.swift", "SharedStore.swift", "WidgetSnapshot.swift", "ZeroIntents.swift", "ZeroCards.swift"],
+      sources: ["MoneyFormat.swift", "SharedStore.swift", "WidgetSnapshot.swift", "ZeroIntents.swift", "ZeroCards.swift", "ReminderTrigger.swift"],
       resources: [.process("Localizable.xcstrings")],
       // Swift 6's data-race checks, on the package first (audit 2026-11-08
       // §6.3): what passes here is what the app and widget compile.

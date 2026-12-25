@@ -6,11 +6,14 @@ import {useTranslation} from 'react-i18next';
 import {PrimaryText} from '../../../ui/atoms/PrimaryText';
 import {Amount} from '../../../ui/atoms/Amount';
 import {Icon} from '../../../ui/atoms/Icons';
+import {IconButton} from '../../../ui/atoms/IconButton';
 import type {ThemeColors} from '../../../ui/hooks/useThemeColors';
 import {useFormatAmount} from '../../../ui/hooks/useFormatAmount';
-import {hexToRgba} from '../../../ui/colorUtils';
 import {formatPercent} from '../../../platform/numberFormat';
-import {gs} from '../../../ui/globalStyles';
+import {categoryShare, shareBase} from '../../../domain/categoryShare';
+import {gs, SPACE} from '../../../ui/globalStyles';
+import {rowCardGap} from '../../../ui/molecules/Row';
+import {useLargeText} from '../../../ui/hooks/useLargeText';
 
 interface Label {
   /** Identity (the category id): selection and hiding match on it. */
@@ -43,8 +46,10 @@ export const PieChartLabels: React.FC<PieChartLabelsProps> = React.memo(
     // Percentages are of what is SHOWN: hiding a category re-bases the rest,
     // which is the point of hiding it (the review asked to drop a dominant
     // slice to read the others).
+    // Only the wedges: a category below zero (refunds past its spending, thesis §19 G16) has none, and no share.
+    // One rule with the PDFs (domain/categoryShare, M10).
     const total = useMemo(
-      () => slices.reduce((sum, s) => (excludedKeys?.has(s.key) ? sum : sum + s.value), 0),
+      () => shareBase(slices.filter(s => !excludedKeys?.has(s.key)).map(s => s.value)),
       [slices, excludedKeys],
     );
     const sorted = useMemo(() => [...slices].sort((a, b) => b.value - a.value), [slices]);
@@ -59,55 +64,93 @@ export const PieChartLabels: React.FC<PieChartLabelsProps> = React.memo(
     );
 
     const isTappable = !!onCategoryPress;
+    // F78 (A-039, I-042): at large text the name takes a line of its own and wraps, where it was cut
+    // to "Shopp…" or "S." beside the figures, the eye and the chevron.
+    const largeText = useLargeText();
+    const nameLine = (slice: Label, own: boolean) => {
+      const name = (
+        <PrimaryText
+          token="meta"
+          color={colors.primaryText}
+          numberOfLines={own ? undefined : 1}
+          style={own ? gs.flexShrink : gs.flex1}>
+          {slice.label}
+        </PrimaryText>
+      );
+      return own ? (
+        <View style={[gs.rowCenter, gs.gap8]}>
+          <View style={[gs.size10, gs.roundedFull, {backgroundColor: slice.color}]} />
+          {name}
+        </View>
+      ) : (
+        <>
+          <View style={[gs.size10, gs.roundedFull, {backgroundColor: slice.color}]} />
+          {name}
+        </>
+      );
+    };
 
     return (
       <View style={gs.mt20}>
         {sorted.map(slice => {
           const excluded = excludedKeys?.has(slice.key) ?? false;
-          const pct = !excluded && total > 0 ? Math.round((slice.value / total) * 100) : 0;
+          const below = slice.value < 0;
+          const share = excluded ? null : categoryShare(slice.value, total);
+          // A share under one percent is "<1%" (board a-reports): never "0%", and never
+          // rounded up to "1%" (REP-2).
+          const pctText =
+            excluded || below
+              ? '–'
+              : share?.kind === 'underOne'
+                ? t('reports.underOnePercent', {percent: formatPercent(1)})
+                : formatPercent(share?.kind === 'percent' ? share.percent : 0);
+          // The total as it is: below zero it carries its sign.
+          const amountText = below ? `−${formatAmount(-slice.value)}` : formatAmount(slice.value);
           const isActive = activeKey === slice.key;
           const budget = slice.categoryId ? categoryBudgets?.[slice.categoryId] : undefined;
           const budgetRatio = budget ? slice.value / budget.amount : 0;
           const overBudget = !!budget && slice.value > budget.amount;
           const content = (
             <View
+              testID={`category-card-${slice.key}`}
               style={[
                 gs.rounded12,
-                gs.mb6,
+                rowCardGap,
                 gs.px14,
-                gs.py10,
                 styles.row,
+                // Owner walk 2026-12-12: the eye's 48 box is the card's height (it was 70, 10 above and
+                // below the box). A budget line, or the stacked large-text layout, keeps room of its own.
+                largeText ? styles.roomAbove : undefined,
+                budget || largeText ? styles.roomBelow : undefined,
                 excluded ? styles.excluded : undefined,
                 // Mirrors the chart's selection so the two read as one control.
                 {backgroundColor: colors.secondaryAccent, borderColor: isActive ? slice.color : TRANSPARENT},
               ]}>
-              <View style={[gs.rowCenter, gs.gap8]}>
-                <View style={[gs.size10, gs.roundedFull, {backgroundColor: slice.color}]} />
-                <PrimaryText size={13} color={colors.primaryText} numberOfLines={1} style={gs.flex1}>
-                  {slice.label}
-                </PrimaryText>
-                <Amount size={13} weight="semibold" color={colors.primaryText}>
-                  {formatAmount(slice.value)}
+              {largeText ? nameLine(slice, true) : null}
+              <View style={[gs.rowCenter, gs.gap8, largeText ? styles.figuresBelow : undefined]}>
+                {largeText ? null : nameLine(slice, false)}
+                <Amount token="meta" weight="semibold" color={colors.primaryText}>
+                  {amountText}
                 </Amount>
+                {/* RP4: ink on a neutral pill (the colour on its own tint failed 4.5:1); the colour is the dot's. */}
                 <View
-                  style={[gs.px5, gs.py3, gs.rounded5, styles.pct, {backgroundColor: hexToRgba(slice.color, 0.125)}]}>
-                  <PrimaryText size={11} weight="semibold" variant="number" color={slice.color}>
-                    {excluded ? '–' : formatPercent(pct)}
+                  style={[gs.px5, gs.py3, gs.rounded5, styles.pct, {backgroundColor: colors.secondaryContainerColor}]}>
+                  <PrimaryText token="micro" weight="semibold" variant="number" color={colors.primaryText}>
+                    {pctText}
                   </PrimaryText>
                 </View>
-                {onToggleExclude ? (
-                  <TouchableOpacity
+                {/* RP3: the eye owns its 48 box; slop never reached past the row on Android. */}
+                {onToggleExclude && !below ? (
+                  <IconButton
+                    icon={excluded ? 'eye-off' : 'eye'}
                     onPress={() => onToggleExclude(slice.key)}
-                    hitSlop={EYE_HIT_SLOP}
-                    accessibilityRole="button"
-                    accessibilityState={{selected: !excluded}}
+                    color={colors.secondaryText}
                     accessibilityLabel={
                       excluded
                         ? t('reports.showCategory', {name: slice.label})
                         : t('reports.hideCategory', {name: slice.label})
-                    }>
-                    <Icon name={excluded ? 'eye-off' : 'eye'} size={15} color={colors.secondaryText} />
-                  </TouchableOpacity>
+                    }
+                  />
                 ) : null}
                 {isTappable && <Icon name="chevron-right" size={14} color={colors.secondaryText} />}
               </View>
@@ -119,19 +162,19 @@ export const PieChartLabels: React.FC<PieChartLabelsProps> = React.memo(
                         gs.rounded4,
                         gs.h4,
                         {
-                          width: `${Math.min(budgetRatio * 100, 100)}%`,
-                          backgroundColor: overBudget ? colors.accentOrange : slice.color,
+                          width: `${Math.max(0, Math.min(budgetRatio * 100, 100))}%`,
+                          backgroundColor: overBudget ? colors.attention : slice.color,
                         },
                       ]}
                     />
                   </View>
                   <Amount
                     weight="medium"
-                    size={10}
-                    color={overBudget ? colors.accentOrange : colors.secondaryText}
+                    token="micro"
+                    color={overBudget ? colors.attention : colors.secondaryText}
                     style={gs.mt3}>
                     {t('reports.categoryBudgetLine', {
-                      spent: formatAmount(slice.value),
+                      spent: amountText,
                       budget: formatAmount(budget.amount),
                     })}
                   </Amount>
@@ -155,18 +198,18 @@ export const PieChartLabels: React.FC<PieChartLabelsProps> = React.memo(
                 // a category from the chart (found on the iPhone, 2026-11-09).
                 accessibilityLabel={[
                   slice.label,
-                  formatAmount(slice.value),
-                  excluded ? '' : formatPercent(pct),
+                  amountText,
+                  excluded || below ? '' : pctText,
                   budget
                     ? t('reports.categoryBudgetLine', {
-                        spent: formatAmount(slice.value),
+                        spent: amountText,
                         budget: formatAmount(budget.amount),
                       })
                     : '',
                 ]
                   .filter(Boolean)
                   .join(', ')}
-                accessibilityActions={onToggleExclude ? [{name: 'toggle', label: toggleLabel}] : undefined}
+                accessibilityActions={onToggleExclude && !below ? [{name: 'toggle', label: toggleLabel}] : undefined}
                 onAccessibilityAction={event => {
                   if (event.nativeEvent.actionName === 'toggle') {
                     onToggleExclude?.(slice.key);
@@ -185,12 +228,13 @@ export const PieChartLabels: React.FC<PieChartLabelsProps> = React.memo(
   },
 );
 
-/** The eye is 15 dp: the shared 14 dp slop made it 43, one short of 44 (audit 2026-11-08 §9). */
-const EYE_HIT_SLOP = {top: 15, bottom: 15, left: 15, right: 15};
-
 const styles = StyleSheet.create({
-  row: {borderWidth: 1},
+  // Row's regular measure (52): the 48 eye box and the 1 border, and a 48 target without the eye.
+  row: {borderWidth: 1, minHeight: 52, justifyContent: 'center'},
+  roomAbove: {paddingTop: SPACE.sm},
+  roomBelow: {paddingBottom: SPACE.sm},
   // 0.65 keeps a hidden row's text at 4.5:1 (M31: 0.45 was 2.74).
   excluded: {opacity: 0.65},
   pct: {minWidth: 40, alignItems: 'center'},
+  figuresBelow: {justifyContent: 'flex-end', marginTop: 4},
 });

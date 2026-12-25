@@ -40,6 +40,14 @@ class QuickAddTest {
     assertTrue(!food.filterEquals(fuel))
   }
 
+  /** manual-2026-12 F34: the copy is saved on the account the repeated entry was paid from. */
+  @Test
+  fun `an add-again intent carries the repeated entry's account, and none otherwise`() {
+    val again = QuickAdd.intent(context, QuickAdd.KIND_EXPENSE, "cat_food", "60", "Milk", "acc_bank")
+    assertEquals("acc_bank", again.getStringExtra(QuickAdd.EXTRA_ACCOUNT))
+    assertEquals("", QuickAdd.intent(context, QuickAdd.KIND_EXPENSE, "cat_food").getStringExtra(QuickAdd.EXTRA_ACCOUNT))
+  }
+
   @Test
   fun `money in opens the sheet as money in, with nothing filled`() {
     val intent = QuickAdd.intent(context, QuickAdd.KIND_INCOME)

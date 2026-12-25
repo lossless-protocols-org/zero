@@ -11,7 +11,8 @@ it('reads each kind of row by id, with the category joined, and null for a missi
   });
   const categoryId = await services.createCategory('Food', 'u1', 'pizza', '#111111', 'expense');
   const expenseId = await services.createExpense('u1', 'Lunch', 12, '', categoryId, '2026-10-30T12:00:00');
-  const debtId = await services.createDebt('u1', 5, 'loan', 'p1', '2026-10-30T12:00:00', 'Lend');
+  const ravi = await services.createDebtor('Ravi', 'u1', 'user', 'Friends', '');
+  const debtId = await services.createDebt('u1', 5, 'loan', ravi, '2026-10-30T12:00:00', 'Lend');
 
   const expense = await services.getExpenseById(expenseId);
   expect(expense?.title).toBe('Lunch');

@@ -1,0 +1,37 @@
+# iOS, Pro forced. Finding IOS-3, written as the right behaviour, so it fails while the bug exists:
+# a lend made through Move with no note cannot be edited. Edit debt keeps Update dim until a
+# description is typed, and says nothing. Starts from the small fixture.
+# Design audit 2026-12 D6: with Pro the row now opens Move money ('Edit move'), not Edit debt.
+appId: ${APP_ID}
+---
+# Guard: a test build only, never the store app. It runs before anything is launched or cleared,
+# and fails when APP_ID is not given (-e APP_ID=com.anotherwhy.zero.<suffix>).
+- assertTrue:
+    condition: ${typeof APP_ID === 'string' && ['com.anotherwhy.zero.e2e', 'com.anotherwhy.zero.e2efree', 'com.anotherwhy.zero.upgrade', 'com.anotherwhy.zero.pro', 'com.anotherwhy.zero.free', 'com.anotherwhy.zero.prodata', 'com.anotherwhy.zero.freedata'].indexOf(APP_ID) >= 0}
+    label: 'APP_ID is one of the disposable test ids (__tests__/e2e/test-app-ids.json), never the store app or an owner build'
+- runFlow: common/restore-small.yaml
+
+# IOS-3: lend 300 from Wallet to Asha through Move, no note, then edit only its amount
+- tapOn: 'Money'
+- tapOn: 'Wallet, .*'
+- tapOn: 'Move'
+- tapOn: 'To, .*'
+- tapOn: 'Asha, .*' # CU3: picker rows read "name, balance"
+- tapOn: # the amount field (2026-12: no "0" hint; not its "Amount" label above it)
+    text: 'Amount'
+    below:
+      text: 'Amount'
+- inputText: '300'
+- runFlow: common/close-pad.yaml
+- tapOn:
+    text: 'Move'
+    below: 'After this: .*'
+- tapOn: 'Go back'
+- tapOn: 'Debts'
+- tapOn: 'Asha, .*'
+# D6: a person's row reads 'You lent ₹X · from <account>' and opens Move money to edit it ('Edit move')
+- tapOn: 'You lent ₹300 · from Wallet.*'
+- assertVisible: 'Edit move'
+# change nothing and save: the form must save (or say what it needs), not sit there
+- tapOn: 'Update'
+- assertNotVisible: 'Edit move'

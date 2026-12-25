@@ -1,0 +1,1492 @@
+{
+  "about": "Store facts and what they mean, read by every side of the billing contract (3.0). zero sells two subscriptions on each store, monthly and yearly, and nothing else (pricing change 2026-12-13). Each platform turns its own store facts into the same answer shape (src/pro/schema.ts StoreAnswer); the app then decides the entitlement from the answer alone (src/pro/entitlement.ts). Swift maps ios.facts to ios.answer (ios/ZeroBilling); Kotlin maps android.facts to android.answer (android/app/src/play, PlayAnswer). The JS test checks each answer is well-formed and reduces, from a phone that never had Pro, to `entitlement` (its state, and its product where the scenario names one), and from a phone that had Pro to `whenProBefore`: `renewingMonthly` is a phone showing a renewing monthly subscription, `renewingYearly` one showing a renewing yearly subscription. On iOS that subscription's stored period ended a day before `nowMs` (so the offline allowance is in play); on Android no end date is ever stored, because Google Play's client reports none. The two stores differ where a scenario says so: on the App Store every ending leaves a transaction, so an empty store cannot say; on Google Play a purchase that ended is simply no longer returned, so an empty answer is an answer. Google Play also cannot tell a free trial or a grace period from a paid, renewing subscription.",
+  "nowMs": 1800000000000,
+  "products": {
+    "ios": {
+      "subscription": [
+        "zero_pro_monthly",
+        "zero_pro_yearly"
+      ]
+    },
+    "android": {
+      "subscription": [
+        "zero_pro",
+        "zero_pro_yearly"
+      ]
+    }
+  },
+  "scenarios": [
+    {
+      "name": "nothing owned",
+      "ios": {
+        "facts": [],
+        "answer": {
+          "kind": "unknown",
+          "reason": "noTransactions"
+        }
+      },
+      "entitlement": {
+        "state": "none"
+      },
+      "whenProBefore": {
+        "renewingMonthly": "subscribed",
+        "renewingYearly": "subscribed"
+      }
+    },
+    {
+      "name": "yearly the store could not verify",
+      "ios": {
+        "facts": [
+          {
+            "productId": "zero_pro_yearly",
+            "verified": false,
+            "entitled": true,
+            "revoked": false,
+            "expiresAtMs": 1830000000000,
+            "freeTrial": false,
+            "renewalState": "subscribed",
+            "willAutoRenew": true,
+            "pending": false
+          }
+        ],
+        "answer": {
+          "kind": "known",
+          "entitlements": [
+            {
+              "productId": "zero_pro_yearly",
+              "status": "active",
+              "expiresAtMs": 1830000000000,
+              "willRenew": true,
+              "verified": false
+            }
+          ]
+        }
+      },
+      "entitlement": {
+        "state": "none"
+      },
+      "why": "reported as it is, marked unverified: it grants nothing, and it takes nothing away from someone who had Pro",
+      "whenProBefore": {
+        "renewingMonthly": "subscribed",
+        "renewingYearly": "subscribed"
+      }
+    },
+    {
+      "name": "monthly in its free trial",
+      "ios": {
+        "facts": [
+          {
+            "productId": "zero_pro_monthly",
+            "verified": true,
+            "entitled": true,
+            "revoked": false,
+            "expiresAtMs": 1801728000000,
+            "freeTrial": true,
+            "renewalState": "subscribed",
+            "willAutoRenew": true,
+            "pending": false
+          }
+        ],
+        "answer": {
+          "kind": "known",
+          "entitlements": [
+            {
+              "productId": "zero_pro_monthly",
+              "status": "trial",
+              "expiresAtMs": 1801728000000,
+              "willRenew": true,
+              "verified": true
+            }
+          ]
+        }
+      },
+      "entitlement": {
+        "state": "trial"
+      },
+      "whenProBefore": {
+        "renewingMonthly": "trial",
+        "renewingYearly": "trial"
+      }
+    },
+    {
+      "name": "monthly paid and renewing",
+      "ios": {
+        "facts": [
+          {
+            "productId": "zero_pro_monthly",
+            "verified": true,
+            "entitled": true,
+            "revoked": false,
+            "expiresAtMs": 1801728000000,
+            "freeTrial": false,
+            "renewalState": "subscribed",
+            "willAutoRenew": true,
+            "pending": false
+          }
+        ],
+        "answer": {
+          "kind": "known",
+          "entitlements": [
+            {
+              "productId": "zero_pro_monthly",
+              "status": "active",
+              "expiresAtMs": 1801728000000,
+              "willRenew": true,
+              "verified": true
+            }
+          ]
+        }
+      },
+      "entitlement": {
+        "state": "subscribed"
+      },
+      "whenProBefore": {
+        "renewingMonthly": "subscribed",
+        "renewingYearly": "subscribed"
+      }
+    },
+    {
+      "name": "monthly paid, renewal switched off",
+      "ios": {
+        "facts": [
+          {
+            "productId": "zero_pro_monthly",
+            "verified": true,
+            "entitled": true,
+            "revoked": false,
+            "expiresAtMs": 1801728000000,
+            "freeTrial": false,
+            "renewalState": "subscribed",
+            "willAutoRenew": false,
+            "pending": false
+          }
+        ],
+        "answer": {
+          "kind": "known",
+          "entitlements": [
+            {
+              "productId": "zero_pro_monthly",
+              "status": "active",
+              "expiresAtMs": 1801728000000,
+              "willRenew": false,
+              "verified": true
+            }
+          ]
+        }
+      },
+      "entitlement": {
+        "state": "subscribed"
+      },
+      "whenProBefore": {
+        "renewingMonthly": "subscribed",
+        "renewingYearly": "subscribed"
+      }
+    },
+    {
+      "name": "monthly in the billing grace period",
+      "ios": {
+        "facts": [
+          {
+            "productId": "zero_pro_monthly",
+            "verified": true,
+            "entitled": true,
+            "revoked": false,
+            "expiresAtMs": 1799913600000,
+            "freeTrial": false,
+            "renewalState": "inGracePeriod",
+            "willAutoRenew": true,
+            "pending": false
+          }
+        ],
+        "answer": {
+          "kind": "known",
+          "entitlements": [
+            {
+              "productId": "zero_pro_monthly",
+              "status": "grace",
+              "expiresAtMs": 1799913600000,
+              "willRenew": true,
+              "verified": true
+            }
+          ]
+        }
+      },
+      "entitlement": {
+        "state": "grace"
+      },
+      "whenProBefore": {
+        "renewingMonthly": "grace",
+        "renewingYearly": "grace"
+      }
+    },
+    {
+      "name": "monthly in billing retry, grace over",
+      "ios": {
+        "facts": [
+          {
+            "productId": "zero_pro_monthly",
+            "verified": true,
+            "entitled": false,
+            "revoked": false,
+            "expiresAtMs": 1799913600000,
+            "freeTrial": false,
+            "renewalState": "inBillingRetryPeriod",
+            "willAutoRenew": true,
+            "pending": false
+          }
+        ],
+        "answer": {
+          "kind": "known",
+          "entitlements": [
+            {
+              "productId": "zero_pro_monthly",
+              "status": "onHold",
+              "expiresAtMs": 1799913600000,
+              "willRenew": true,
+              "verified": true
+            }
+          ]
+        }
+      },
+      "entitlement": {
+        "state": "onHold"
+      },
+      "whenProBefore": {
+        "renewingMonthly": "onHold",
+        "renewingYearly": "subscribed"
+      }
+    },
+    {
+      "name": "monthly expired",
+      "ios": {
+        "facts": [
+          {
+            "productId": "zero_pro_monthly",
+            "verified": true,
+            "entitled": false,
+            "revoked": false,
+            "expiresAtMs": 1799913600000,
+            "freeTrial": false,
+            "renewalState": "expired",
+            "willAutoRenew": false,
+            "pending": false
+          }
+        ],
+        "answer": {
+          "kind": "known",
+          "entitlements": [
+            {
+              "productId": "zero_pro_monthly",
+              "status": "expired",
+              "expiresAtMs": 1799913600000,
+              "willRenew": false,
+              "verified": true
+            }
+          ]
+        }
+      },
+      "entitlement": {
+        "state": "expired"
+      },
+      "whenProBefore": {
+        "renewingMonthly": "expired",
+        "renewingYearly": "subscribed"
+      }
+    },
+    {
+      "name": "monthly refunded",
+      "ios": {
+        "facts": [
+          {
+            "productId": "zero_pro_monthly",
+            "verified": true,
+            "entitled": false,
+            "revoked": true,
+            "expiresAtMs": 1801728000000,
+            "freeTrial": false,
+            "renewalState": "revoked",
+            "willAutoRenew": false,
+            "pending": false
+          }
+        ],
+        "answer": {
+          "kind": "known",
+          "entitlements": [
+            {
+              "productId": "zero_pro_monthly",
+              "status": "revoked",
+              "expiresAtMs": 1801728000000,
+              "willRenew": false,
+              "verified": true
+            }
+          ]
+        }
+      },
+      "entitlement": {
+        "state": "revoked"
+      },
+      "whenProBefore": {
+        "renewingMonthly": "revoked",
+        "renewingYearly": "subscribed"
+      }
+    },
+    {
+      "name": "yearly in its free trial",
+      "ios": {
+        "facts": [
+          {
+            "productId": "zero_pro_yearly",
+            "verified": true,
+            "entitled": true,
+            "revoked": false,
+            "expiresAtMs": 1830000000000,
+            "freeTrial": true,
+            "renewalState": "subscribed",
+            "willAutoRenew": true,
+            "pending": false
+          }
+        ],
+        "answer": {
+          "kind": "known",
+          "entitlements": [
+            {
+              "productId": "zero_pro_yearly",
+              "status": "trial",
+              "expiresAtMs": 1830000000000,
+              "willRenew": true,
+              "verified": true
+            }
+          ]
+        }
+      },
+      "entitlement": {
+        "state": "trial"
+      },
+      "whenProBefore": {
+        "renewingMonthly": "trial",
+        "renewingYearly": "trial"
+      }
+    },
+    {
+      "name": "yearly paid and renewing",
+      "ios": {
+        "facts": [
+          {
+            "productId": "zero_pro_yearly",
+            "verified": true,
+            "entitled": true,
+            "revoked": false,
+            "expiresAtMs": 1830000000000,
+            "freeTrial": false,
+            "renewalState": "subscribed",
+            "willAutoRenew": true,
+            "pending": false
+          }
+        ],
+        "answer": {
+          "kind": "known",
+          "entitlements": [
+            {
+              "productId": "zero_pro_yearly",
+              "status": "active",
+              "expiresAtMs": 1830000000000,
+              "willRenew": true,
+              "verified": true
+            }
+          ]
+        }
+      },
+      "entitlement": {
+        "state": "subscribed"
+      },
+      "whenProBefore": {
+        "renewingMonthly": "subscribed",
+        "renewingYearly": "subscribed"
+      }
+    },
+    {
+      "name": "yearly refunded",
+      "ios": {
+        "facts": [
+          {
+            "productId": "zero_pro_yearly",
+            "verified": true,
+            "entitled": false,
+            "revoked": true,
+            "expiresAtMs": 1830000000000,
+            "freeTrial": false,
+            "renewalState": "revoked",
+            "willAutoRenew": false,
+            "pending": false
+          }
+        ],
+        "answer": {
+          "kind": "known",
+          "entitlements": [
+            {
+              "productId": "zero_pro_yearly",
+              "status": "revoked",
+              "expiresAtMs": 1830000000000,
+              "willRenew": false,
+              "verified": true
+            }
+          ]
+        }
+      },
+      "entitlement": {
+        "state": "revoked"
+      },
+      "whenProBefore": {
+        "renewingMonthly": "subscribed",
+        "renewingYearly": "revoked"
+      }
+    },
+    {
+      "name": "two subscriptions held",
+      "ios": {
+        "facts": [
+          {
+            "productId": "zero_pro_monthly",
+            "verified": true,
+            "entitled": true,
+            "revoked": false,
+            "expiresAtMs": 1801728000000,
+            "freeTrial": false,
+            "renewalState": "subscribed",
+            "willAutoRenew": true,
+            "pending": false
+          },
+          {
+            "productId": "zero_pro_yearly",
+            "verified": true,
+            "entitled": true,
+            "revoked": false,
+            "expiresAtMs": 1830000000000,
+            "freeTrial": false,
+            "renewalState": "subscribed",
+            "willAutoRenew": true,
+            "pending": false
+          }
+        ],
+        "answer": {
+          "kind": "known",
+          "entitlements": [
+            {
+              "productId": "zero_pro_monthly",
+              "status": "active",
+              "expiresAtMs": 1801728000000,
+              "willRenew": true,
+              "verified": true
+            },
+            {
+              "productId": "zero_pro_yearly",
+              "status": "active",
+              "expiresAtMs": 1830000000000,
+              "willRenew": true,
+              "verified": true
+            }
+          ]
+        }
+      },
+      "entitlement": {
+        "state": "subscribed",
+        "productId": "zero_pro_yearly"
+      },
+      "why": "the store does not link the two: both renew until the user cancels one. Equal states: the one paid further ahead decides",
+      "whenProBefore": {
+        "renewingMonthly": "subscribed",
+        "renewingYearly": "subscribed"
+      }
+    },
+    {
+      "name": "two subscriptions held, the monthly one paid further ahead",
+      "ios": {
+        "facts": [
+          {
+            "productId": "zero_pro_yearly",
+            "verified": true,
+            "entitled": true,
+            "revoked": false,
+            "expiresAtMs": 1801000000000,
+            "freeTrial": false,
+            "renewalState": "subscribed",
+            "willAutoRenew": false,
+            "pending": false
+          },
+          {
+            "productId": "zero_pro_monthly",
+            "verified": true,
+            "entitled": true,
+            "revoked": false,
+            "expiresAtMs": 1801728000000,
+            "freeTrial": false,
+            "renewalState": "subscribed",
+            "willAutoRenew": true,
+            "pending": false
+          }
+        ],
+        "answer": {
+          "kind": "known",
+          "entitlements": [
+            {
+              "productId": "zero_pro_yearly",
+              "status": "active",
+              "expiresAtMs": 1801000000000,
+              "willRenew": false,
+              "verified": true
+            },
+            {
+              "productId": "zero_pro_monthly",
+              "status": "active",
+              "expiresAtMs": 1801728000000,
+              "willRenew": true,
+              "verified": true
+            }
+          ]
+        }
+      },
+      "entitlement": {
+        "state": "subscribed",
+        "productId": "zero_pro_monthly"
+      },
+      "why": "the yearly plan was cancelled and a monthly one bought: the later end decides, not the plan",
+      "whenProBefore": {
+        "renewingMonthly": "subscribed",
+        "renewingYearly": "subscribed"
+      }
+    },
+    {
+      "name": "a trial that was refunded reads as refunded, not as a trial",
+      "ios": {
+        "facts": [
+          {
+            "productId": "zero_pro_monthly",
+            "verified": true,
+            "entitled": false,
+            "revoked": true,
+            "expiresAtMs": 1801728000000,
+            "freeTrial": true,
+            "renewalState": "subscribed",
+            "willAutoRenew": true,
+            "pending": false
+          }
+        ],
+        "answer": {
+          "kind": "known",
+          "entitlements": [
+            {
+              "productId": "zero_pro_monthly",
+              "status": "revoked",
+              "expiresAtMs": 1801728000000,
+              "willRenew": true,
+              "verified": true
+            }
+          ]
+        }
+      },
+      "entitlement": {
+        "state": "revoked"
+      },
+      "whenProBefore": {
+        "renewingMonthly": "revoked",
+        "renewingYearly": "subscribed"
+      }
+    },
+    {
+      "name": "a status that says subscribed while the store lists no entitlement",
+      "ios": {
+        "facts": [
+          {
+            "productId": "zero_pro_monthly",
+            "verified": true,
+            "entitled": false,
+            "revoked": false,
+            "expiresAtMs": 1801728000000,
+            "freeTrial": false,
+            "renewalState": "subscribed",
+            "willAutoRenew": true,
+            "pending": false
+          }
+        ],
+        "answer": {
+          "kind": "known",
+          "entitlements": [
+            {
+              "productId": "zero_pro_monthly",
+              "status": "active",
+              "expiresAtMs": 1801728000000,
+              "willRenew": true,
+              "verified": false
+            }
+          ]
+        }
+      },
+      "entitlement": {
+        "state": "none"
+      },
+      "why": "the two sources disagree: not reported as owned, and not reported as ended either",
+      "whenProBefore": {
+        "renewingMonthly": "subscribed",
+        "renewingYearly": "subscribed"
+      }
+    },
+    {
+      "name": "yearly waiting for approval",
+      "ios": {
+        "facts": [
+          {
+            "productId": "zero_pro_yearly",
+            "verified": true,
+            "entitled": false,
+            "revoked": false,
+            "expiresAtMs": null,
+            "freeTrial": false,
+            "renewalState": null,
+            "willAutoRenew": null,
+            "pending": true
+          }
+        ],
+        "answer": {
+          "kind": "known",
+          "entitlements": [
+            {
+              "productId": "zero_pro_yearly",
+              "status": "pending",
+              "expiresAtMs": null,
+              "willRenew": null,
+              "verified": true
+            }
+          ]
+        }
+      },
+      "entitlement": {
+        "state": "pending"
+      },
+      "why": "Ask to Buy or a bank approval: paid for but not cleared, so Pro stays off",
+      "whenProBefore": {
+        "renewingMonthly": "subscribed",
+        "renewingYearly": "subscribed"
+      }
+    },
+    {
+      "name": "a purchase that was waiting and has gone through",
+      "ios": {
+        "facts": [
+          {
+            "productId": "zero_pro_yearly",
+            "verified": true,
+            "entitled": true,
+            "revoked": false,
+            "expiresAtMs": 1830000000000,
+            "freeTrial": false,
+            "renewalState": "subscribed",
+            "willAutoRenew": true,
+            "pending": false
+          },
+          {
+            "productId": "zero_pro_yearly",
+            "verified": true,
+            "entitled": false,
+            "revoked": false,
+            "expiresAtMs": null,
+            "freeTrial": false,
+            "renewalState": null,
+            "willAutoRenew": null,
+            "pending": true
+          }
+        ],
+        "answer": {
+          "kind": "known",
+          "entitlements": [
+            {
+              "productId": "zero_pro_yearly",
+              "status": "active",
+              "expiresAtMs": 1830000000000,
+              "willRenew": true,
+              "verified": true
+            }
+          ]
+        }
+      },
+      "entitlement": {
+        "state": "subscribed"
+      },
+      "whenProBefore": {
+        "renewingMonthly": "subscribed",
+        "renewingYearly": "subscribed"
+      }
+    },
+    {
+      "name": "renewal information the store could not verify",
+      "ios": {
+        "facts": [
+          {
+            "productId": "zero_pro_monthly",
+            "verified": true,
+            "entitled": true,
+            "revoked": false,
+            "expiresAtMs": 1801728000000,
+            "freeTrial": false,
+            "renewalState": "subscribed",
+            "willAutoRenew": null,
+            "pending": false
+          }
+        ],
+        "answer": {
+          "kind": "known",
+          "entitlements": [
+            {
+              "productId": "zero_pro_monthly",
+              "status": "active",
+              "expiresAtMs": 1801728000000,
+              "willRenew": null,
+              "verified": true
+            }
+          ]
+        }
+      },
+      "entitlement": {
+        "state": "subscribed"
+      },
+      "whenProBefore": {
+        "renewingMonthly": "subscribed",
+        "renewingYearly": "subscribed"
+      }
+    },
+    {
+      "name": "no status to be had, still listed as an entitlement",
+      "ios": {
+        "facts": [
+          {
+            "productId": "zero_pro_monthly",
+            "verified": true,
+            "entitled": true,
+            "revoked": false,
+            "expiresAtMs": 1801728000000,
+            "freeTrial": false,
+            "renewalState": null,
+            "willAutoRenew": null,
+            "pending": false
+          }
+        ],
+        "answer": {
+          "kind": "known",
+          "entitlements": [
+            {
+              "productId": "zero_pro_monthly",
+              "status": "active",
+              "expiresAtMs": 1801728000000,
+              "willRenew": null,
+              "verified": true
+            }
+          ]
+        }
+      },
+      "entitlement": {
+        "state": "subscribed"
+      },
+      "whenProBefore": {
+        "renewingMonthly": "subscribed",
+        "renewingYearly": "subscribed"
+      }
+    },
+    {
+      "name": "no status to be had, a trial still listed as an entitlement",
+      "ios": {
+        "facts": [
+          {
+            "productId": "zero_pro_monthly",
+            "verified": true,
+            "entitled": true,
+            "revoked": false,
+            "expiresAtMs": 1801728000000,
+            "freeTrial": true,
+            "renewalState": null,
+            "willAutoRenew": null,
+            "pending": false
+          }
+        ],
+        "answer": {
+          "kind": "known",
+          "entitlements": [
+            {
+              "productId": "zero_pro_monthly",
+              "status": "trial",
+              "expiresAtMs": 1801728000000,
+              "willRenew": null,
+              "verified": true
+            }
+          ]
+        }
+      },
+      "entitlement": {
+        "state": "trial"
+      },
+      "whenProBefore": {
+        "renewingMonthly": "trial",
+        "renewingYearly": "trial"
+      }
+    },
+    {
+      "name": "no status to be had, no longer listed as an entitlement",
+      "ios": {
+        "facts": [
+          {
+            "productId": "zero_pro_monthly",
+            "verified": true,
+            "entitled": false,
+            "revoked": false,
+            "expiresAtMs": 1799913600000,
+            "freeTrial": false,
+            "renewalState": null,
+            "willAutoRenew": null,
+            "pending": false
+          }
+        ],
+        "answer": {
+          "kind": "known",
+          "entitlements": [
+            {
+              "productId": "zero_pro_monthly",
+              "status": "expired",
+              "expiresAtMs": 1799913600000,
+              "willRenew": null,
+              "verified": true
+            }
+          ]
+        }
+      },
+      "entitlement": {
+        "state": "expired"
+      },
+      "why": "offline past the cached end: the app keeps a renewing subscriber on for its offline allowance",
+      "whenProBefore": {
+        "renewingMonthly": "subscribed",
+        "renewingYearly": "subscribed"
+      }
+    },
+    {
+      "name": "a renewal state this build does not know, still listed as an entitlement",
+      "ios": {
+        "facts": [
+          {
+            "productId": "zero_pro_monthly",
+            "verified": true,
+            "entitled": true,
+            "revoked": false,
+            "expiresAtMs": 1801728000000,
+            "freeTrial": false,
+            "renewalState": "unrecognised(7)",
+            "willAutoRenew": true,
+            "pending": false
+          }
+        ],
+        "answer": {
+          "kind": "known",
+          "entitlements": [
+            {
+              "productId": "zero_pro_monthly",
+              "status": "active",
+              "expiresAtMs": 1801728000000,
+              "willRenew": true,
+              "verified": true
+            }
+          ]
+        }
+      },
+      "entitlement": {
+        "state": "subscribed"
+      },
+      "why": "Apple's entitlement list is the authority on who is entitled, and it lists this one",
+      "whenProBefore": {
+        "renewingMonthly": "subscribed",
+        "renewingYearly": "subscribed"
+      }
+    },
+    {
+      "name": "a renewal state this build does not know, not listed as an entitlement",
+      "ios": {
+        "facts": [
+          {
+            "productId": "zero_pro_monthly",
+            "verified": true,
+            "entitled": false,
+            "revoked": false,
+            "expiresAtMs": 1801728000000,
+            "freeTrial": false,
+            "renewalState": "unrecognised(7)",
+            "willAutoRenew": true,
+            "pending": false
+          }
+        ],
+        "answer": {
+          "kind": "known",
+          "entitlements": [
+            {
+              "productId": "zero_pro_monthly",
+              "status": "expired",
+              "expiresAtMs": 1801728000000,
+              "willRenew": true,
+              "verified": false
+            }
+          ]
+        }
+      },
+      "entitlement": {
+        "state": "none"
+      },
+      "whenProBefore": {
+        "renewingMonthly": "subscribed",
+        "renewingYearly": "subscribed"
+      }
+    },
+    {
+      "name": "a product zero does not sell is ignored",
+      "ios": {
+        "facts": [
+          {
+            "productId": "zero_pro_gold",
+            "verified": true,
+            "entitled": true,
+            "revoked": false,
+            "expiresAtMs": 1801728000000,
+            "freeTrial": false,
+            "renewalState": "subscribed",
+            "willAutoRenew": true,
+            "pending": false
+          }
+        ],
+        "answer": {
+          "kind": "unknown",
+          "reason": "noTransactions"
+        }
+      },
+      "entitlement": {
+        "state": "none"
+      },
+      "whenProBefore": {
+        "renewingMonthly": "subscribed",
+        "renewingYearly": "subscribed"
+      }
+    },
+    {
+      "name": "bought again after it ran out, waiting for approval",
+      "ios": {
+        "facts": [
+          {
+            "productId": "zero_pro_monthly",
+            "verified": true,
+            "entitled": false,
+            "revoked": false,
+            "expiresAtMs": 1799913600000,
+            "freeTrial": false,
+            "renewalState": "expired",
+            "willAutoRenew": false,
+            "pending": false
+          },
+          {
+            "productId": "zero_pro_monthly",
+            "verified": true,
+            "entitled": false,
+            "revoked": false,
+            "expiresAtMs": null,
+            "freeTrial": false,
+            "renewalState": null,
+            "willAutoRenew": null,
+            "pending": true
+          }
+        ],
+        "answer": {
+          "kind": "known",
+          "entitlements": [
+            {
+              "productId": "zero_pro_monthly",
+              "status": "expired",
+              "expiresAtMs": 1799913600000,
+              "willRenew": false,
+              "verified": true
+            },
+            {
+              "productId": "zero_pro_monthly",
+              "status": "pending",
+              "expiresAtMs": null,
+              "willRenew": null,
+              "verified": true
+            }
+          ]
+        }
+      },
+      "entitlement": {
+        "state": "pending"
+      },
+      "whenProBefore": {
+        "renewingMonthly": "pending",
+        "renewingYearly": "subscribed"
+      }
+    },
+    {
+      "name": "play: nothing returned",
+      "android": {
+        "facts": [],
+        "answer": {
+          "kind": "known",
+          "entitlements": []
+        }
+      },
+      "entitlement": {
+        "state": "none"
+      },
+      "whenProBefore": {
+        "renewingMonthly": "expired",
+        "renewingYearly": "expired"
+      }
+    },
+    {
+      "name": "play: yearly paid for but not cleared",
+      "android": {
+        "facts": [
+          {
+            "productId": "zero_pro_yearly",
+            "purchaseState": "pending",
+            "suspended": false,
+            "autoRenewing": true,
+            "verified": true
+          }
+        ],
+        "answer": {
+          "kind": "known",
+          "entitlements": [
+            {
+              "productId": "zero_pro_yearly",
+              "status": "pending",
+              "expiresAtMs": null,
+              "willRenew": null,
+              "verified": true
+            }
+          ]
+        }
+      },
+      "entitlement": {
+        "state": "pending"
+      },
+      "why": "cash at a shop or a bank's approval: a pending subscription purchase never turns Pro on",
+      "whenProBefore": {
+        "renewingMonthly": "pending",
+        "renewingYearly": "pending"
+      }
+    },
+    {
+      "name": "play: a cleared purchase beside the same one still marked as waiting",
+      "android": {
+        "facts": [
+          {
+            "productId": "zero_pro_yearly",
+            "purchaseState": "purchased",
+            "suspended": false,
+            "autoRenewing": true,
+            "verified": true
+          },
+          {
+            "productId": "zero_pro_yearly",
+            "purchaseState": "pending",
+            "suspended": false,
+            "autoRenewing": true,
+            "verified": true
+          }
+        ],
+        "answer": {
+          "kind": "known",
+          "entitlements": [
+            {
+              "productId": "zero_pro_yearly",
+              "status": "active",
+              "expiresAtMs": null,
+              "willRenew": true,
+              "verified": true
+            }
+          ]
+        }
+      },
+      "entitlement": {
+        "state": "subscribed"
+      },
+      "whenProBefore": {
+        "renewingMonthly": "subscribed",
+        "renewingYearly": "subscribed"
+      }
+    },
+    {
+      "name": "play: subscription active and renewing (a trial and a grace period look the same)",
+      "android": {
+        "facts": [
+          {
+            "productId": "zero_pro",
+            "purchaseState": "purchased",
+            "suspended": false,
+            "autoRenewing": true,
+            "verified": true
+          }
+        ],
+        "answer": {
+          "kind": "known",
+          "entitlements": [
+            {
+              "productId": "zero_pro",
+              "status": "active",
+              "expiresAtMs": null,
+              "willRenew": true,
+              "verified": true
+            }
+          ]
+        }
+      },
+      "entitlement": {
+        "state": "subscribed"
+      },
+      "whenProBefore": {
+        "renewingMonthly": "subscribed",
+        "renewingYearly": "subscribed"
+      }
+    },
+    {
+      "name": "play: subscription cancelled, period not over",
+      "android": {
+        "facts": [
+          {
+            "productId": "zero_pro",
+            "purchaseState": "purchased",
+            "suspended": false,
+            "autoRenewing": false,
+            "verified": true
+          }
+        ],
+        "answer": {
+          "kind": "known",
+          "entitlements": [
+            {
+              "productId": "zero_pro",
+              "status": "active",
+              "expiresAtMs": null,
+              "willRenew": false,
+              "verified": true
+            }
+          ]
+        }
+      },
+      "entitlement": {
+        "state": "subscribed"
+      },
+      "whenProBefore": {
+        "renewingMonthly": "subscribed",
+        "renewingYearly": "subscribed"
+      }
+    },
+    {
+      "name": "play: yearly in its free trial",
+      "android": {
+        "facts": [
+          {
+            "productId": "zero_pro_yearly",
+            "purchaseState": "purchased",
+            "suspended": false,
+            "autoRenewing": true,
+            "verified": true
+          }
+        ],
+        "answer": {
+          "kind": "known",
+          "entitlements": [
+            {
+              "productId": "zero_pro_yearly",
+              "status": "active",
+              "expiresAtMs": null,
+              "willRenew": true,
+              "verified": true
+            }
+          ]
+        }
+      },
+      "entitlement": {
+        "state": "subscribed"
+      },
+      "why": "Play's client reports a free trial as an ordinary active, renewing subscription",
+      "whenProBefore": {
+        "renewingMonthly": "subscribed",
+        "renewingYearly": "subscribed"
+      }
+    },
+    {
+      "name": "play: yearly paid and renewing",
+      "android": {
+        "facts": [
+          {
+            "productId": "zero_pro_yearly",
+            "purchaseState": "purchased",
+            "suspended": false,
+            "autoRenewing": true,
+            "verified": true
+          }
+        ],
+        "answer": {
+          "kind": "known",
+          "entitlements": [
+            {
+              "productId": "zero_pro_yearly",
+              "status": "active",
+              "expiresAtMs": null,
+              "willRenew": true,
+              "verified": true
+            }
+          ]
+        }
+      },
+      "entitlement": {
+        "state": "subscribed"
+      },
+      "whenProBefore": {
+        "renewingMonthly": "subscribed",
+        "renewingYearly": "subscribed"
+      }
+    },
+    {
+      "name": "play: yearly refunded",
+      "android": {
+        "facts": [],
+        "answer": {
+          "kind": "known",
+          "entitlements": []
+        }
+      },
+      "entitlement": {
+        "state": "none"
+      },
+      "why": "Play stops returning a refunded purchase: it reads as ended, the same as one that ran out",
+      "whenProBefore": {
+        "renewingMonthly": "expired",
+        "renewingYearly": "expired"
+      }
+    },
+    {
+      "name": "play: two subscriptions held",
+      "android": {
+        "facts": [
+          {
+            "productId": "zero_pro",
+            "purchaseState": "purchased",
+            "suspended": false,
+            "autoRenewing": true,
+            "verified": true
+          },
+          {
+            "productId": "zero_pro_yearly",
+            "purchaseState": "purchased",
+            "suspended": false,
+            "autoRenewing": true,
+            "verified": true
+          }
+        ],
+        "answer": {
+          "kind": "known",
+          "entitlements": [
+            {
+              "productId": "zero_pro",
+              "status": "active",
+              "expiresAtMs": null,
+              "willRenew": true,
+              "verified": true
+            },
+            {
+              "productId": "zero_pro_yearly",
+              "status": "active",
+              "expiresAtMs": null,
+              "willRenew": true,
+              "verified": true
+            }
+          ]
+        }
+      },
+      "entitlement": {
+        "state": "subscribed",
+        "productId": "zero_pro_yearly"
+      },
+      "why": "separate products on Play, so both can be held. Play gives no end dates: the yearly one decides, always the same way",
+      "whenProBefore": {
+        "renewingMonthly": "subscribed",
+        "renewingYearly": "subscribed"
+      }
+    },
+    {
+      "name": "play: two subscriptions held, the yearly one suspended",
+      "android": {
+        "facts": [
+          {
+            "productId": "zero_pro_yearly",
+            "purchaseState": "purchased",
+            "suspended": true,
+            "autoRenewing": true,
+            "verified": true
+          },
+          {
+            "productId": "zero_pro",
+            "purchaseState": "purchased",
+            "suspended": false,
+            "autoRenewing": true,
+            "verified": true
+          }
+        ],
+        "answer": {
+          "kind": "known",
+          "entitlements": [
+            {
+              "productId": "zero_pro_yearly",
+              "status": "onHold",
+              "expiresAtMs": null,
+              "willRenew": true,
+              "verified": true
+            },
+            {
+              "productId": "zero_pro",
+              "status": "active",
+              "expiresAtMs": null,
+              "willRenew": true,
+              "verified": true
+            }
+          ]
+        }
+      },
+      "entitlement": {
+        "state": "subscribed",
+        "productId": "zero_pro"
+      },
+      "why": "the one that grants decides, whatever the order",
+      "whenProBefore": {
+        "renewingMonthly": "subscribed",
+        "renewingYearly": "subscribed"
+      }
+    },
+    {
+      "name": "play: subscription suspended (paused, or on hold after a failed payment)",
+      "android": {
+        "facts": [
+          {
+            "productId": "zero_pro",
+            "purchaseState": "purchased",
+            "suspended": true,
+            "autoRenewing": true,
+            "verified": true
+          }
+        ],
+        "answer": {
+          "kind": "known",
+          "entitlements": [
+            {
+              "productId": "zero_pro",
+              "status": "onHold",
+              "expiresAtMs": null,
+              "willRenew": true,
+              "verified": true
+            }
+          ]
+        }
+      },
+      "entitlement": {
+        "state": "onHold"
+      },
+      "whenProBefore": {
+        "renewingMonthly": "onHold",
+        "renewingYearly": "expired"
+      }
+    },
+    {
+      "name": "play: a subscription Play's signature does not cover",
+      "android": {
+        "facts": [
+          {
+            "productId": "zero_pro",
+            "purchaseState": "purchased",
+            "suspended": false,
+            "autoRenewing": true,
+            "verified": false
+          }
+        ],
+        "answer": {
+          "kind": "known",
+          "entitlements": [
+            {
+              "productId": "zero_pro",
+              "status": "active",
+              "expiresAtMs": null,
+              "willRenew": true,
+              "verified": false
+            }
+          ]
+        }
+      },
+      "entitlement": {
+        "state": "none"
+      },
+      "whenProBefore": {
+        "renewingMonthly": "subscribed",
+        "renewingYearly": "subscribed"
+      }
+    },
+    {
+      "name": "play: a purchase state this build does not know",
+      "android": {
+        "facts": [
+          {
+            "productId": "zero_pro_yearly",
+            "purchaseState": "unspecified",
+            "suspended": false,
+            "autoRenewing": true,
+            "verified": true
+          }
+        ],
+        "answer": {
+          "kind": "known",
+          "entitlements": [
+            {
+              "productId": "zero_pro_yearly",
+              "status": "active",
+              "expiresAtMs": null,
+              "willRenew": true,
+              "verified": false
+            }
+          ]
+        }
+      },
+      "entitlement": {
+        "state": "none"
+      },
+      "whenProBefore": {
+        "renewingMonthly": "subscribed",
+        "renewingYearly": "subscribed"
+      }
+    },
+    {
+      "name": "play: a product zero does not sell is ignored",
+      "android": {
+        "facts": [
+          {
+            "productId": "zero_pro_gold",
+            "purchaseState": "purchased",
+            "suspended": false,
+            "autoRenewing": true,
+            "verified": true
+          }
+        ],
+        "answer": {
+          "kind": "known",
+          "entitlements": []
+        }
+      },
+      "entitlement": {
+        "state": "none"
+      },
+      "whenProBefore": {
+        "renewingMonthly": "expired",
+        "renewingYearly": "expired"
+      }
+    }
+  ]
+}

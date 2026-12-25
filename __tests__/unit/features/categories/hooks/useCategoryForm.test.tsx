@@ -11,7 +11,7 @@ import {act} from '@testing-library/react-native';
 import {store} from '../../../../../src/store/store';
 import {resetSession} from '../../../../../src/store/rootReducer';
 import {fetchUserData} from '../../../../../src/store/slices/userIdSlice';
-import {fetchCategories} from '../../../../../src/store/slices/categoryDataSlice';
+import {fetchCategories, selectCategoryData} from '../../../../../src/store/slices/categoryDataSlice';
 import {useCategoryForm} from '../../../../../src/features/categories/hooks/useCategoryForm';
 import * as services from '../../../../harness/services';
 import {renderHookInApp} from '../../../../harness/render';
@@ -49,4 +49,33 @@ it('does not suggest a seeded category the user already has', async () => {
   const names = (await mount()).current.filteredCategories.map(c => c.name);
   expect(names).not.toContain('Food');
   expect(names).toContain('Travel');
+});
+
+it('also suggests the add form’s own names (canvas a-cat-add), except one the user already has', async () => {
+  const names = (await mount()).current.filteredCategories.map(c => c.name);
+  expect(names).toEqual(expect.arrayContaining(['Pets', 'Insurance', 'Fitness', 'Personal care', 'Electronics']));
+  expect(names).not.toContain('Rent');
+});
+
+it('refuses a category name of only spaces when adding and when renaming', async () => {
+  expect((await typed('   ')).isValid).toBe(false);
+  const rent = selectCategoryData(store.getState()).find(category => category.name === 'Rent');
+  expect(rent).toBeDefined();
+  // Safe: asserted defined on the line above.
+  const form = (await renderHookInApp(() => useCategoryForm(rent!))).result;
+  await act(() => form.current.setCategoryName('   '));
+  expect(form.current.isValid).toBe(false);
+});
+
+it('says nothing about a blank name while default chips are picked, and the usual errors otherwise', async () => {
+  const form = await mount();
+  expect(form.current.nameSchema.issues('')).not.toEqual([]);
+  const [chip] = form.current.filteredCategories;
+  expect(chip).toBeDefined();
+  // Safe: asserted defined on the line above.
+  await act(() => form.current.toggleCategorySelection(chip!));
+  expect(form.current.nameSchema.issues('')).toEqual([]);
+  expect(form.current.nameSchema.issues('   ')).toEqual([]);
+  // A typed name is still checked: it is saved alongside the chips.
+  expect(form.current.nameSchema.issues('-')).not.toEqual([]);
 });

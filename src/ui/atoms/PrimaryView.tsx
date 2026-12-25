@@ -1,16 +1,8 @@
-import {
-  Keyboard,
-  Platform,
-  StatusBar,
-  TouchableWithoutFeedback,
-  View,
-  ViewStyle,
-  useWindowDimensions,
-} from 'react-native';
+import {Keyboard, Platform, StatusBar, TouchableWithoutFeedback, View, ViewStyle} from 'react-native';
 import React, {ReactNode, memo} from 'react';
 import {useSafeAreaInsets} from 'react-native-safe-area-context';
 import {useTheme, ThemeColors} from '../context/ThemeContext';
-import {gs} from '../globalStyles';
+import {SPACE, gs} from '../globalStyles';
 
 interface PrimaryViewProps {
   colors?: ThemeColors;
@@ -52,9 +44,8 @@ const PrimaryViewComponent: React.FC<PrimaryViewProps> = ({
 
   const bottomPadding = useBottomPadding ? (Platform.OS === 'ios' ? insets.bottom : insets.bottom + 10) : 0;
   // Edge-to-edge means the landscape navigation bar sits over our content on
-  // one side. Pad at least the inset there; the usual 4% gutter wins otherwise.
-  const {width} = useWindowDimensions();
-  const gutter = useSidePadding ? Math.round(width * 0.04) : 0;
+  // one side. Pad at least the inset there; the 16 gutter (X15) wins otherwise.
+  const gutter = useSidePadding ? SPACE.lg : 0;
   const paddingLeft = Math.max(gutter, insets.left);
   const paddingRight = Math.max(gutter, insets.right);
 

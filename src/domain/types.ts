@@ -48,6 +48,10 @@ interface ExpenseData {
    * would need a cast. Read it through domain/dates, never by slicing.
    */
   date: string;
+  /** 3.0 (P9): the recurring rule that made it; absent or null when entered by hand. */
+  recurringId?: string | null;
+  /** The account it was paid from (schema v5), for a list row's "Category · Account" line. */
+  accountId?: string | null;
 }
 
 /**
@@ -133,7 +137,15 @@ export interface IncomeData {
   note: string;
   createdAt: number;
   updatedAt: number;
+  /** 3.0 (P9): the recurring rule that made it; absent or null when entered by hand. */
+  recurringId?: string | null;
 }
+
+/**
+ * How a checkpoint's gap is read: on an investment account a value change
+ * (never income, R15); on any other account an unexplained adjustment.
+ */
+export type CheckpointKind = 'revaluation' | 'adjustment';
 
 /**
  * The flow figures of one period (the income statement). Spent is net of the
@@ -168,6 +180,10 @@ export interface DebtData {
   userId: string;
   date: string;
   type: DebtType;
+  /** 3.0: the account the money moved through; null when it touched none. */
+  accountId: string | null;
+  /** 3.0 (D-M): a let-go settlement's expense or money in; null or absent on every other row. */
+  flowId?: string | null;
 }
 
 export interface CurrencyData {

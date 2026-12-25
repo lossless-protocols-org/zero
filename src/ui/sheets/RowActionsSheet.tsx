@@ -1,12 +1,14 @@
-import {TouchableOpacity, View} from 'react-native';
+import {StyleSheet, TouchableOpacity, View} from 'react-native';
 import React, {useCallback} from 'react';
 import {useTranslation} from 'react-i18next';
 import {SheetManager, SheetProps} from 'react-native-actions-sheet';
 import {useThemeColors} from '../hooks/useThemeColors';
-import {CustomBottomSheet} from '../atoms/CustomBottomSheet';
+import {CustomBottomSheet} from '../molecules/CustomBottomSheet';
 import {PrimaryText} from '../atoms/PrimaryText';
 import {Icon} from '../atoms/Icons';
+import type {IconName} from '../atoms/IconRegistry';
 import {gs} from '../globalStyles';
+import {logRejection} from '../../platform/errorLog';
 
 /**
  * Edit / Delete for a list row when swipe actions are turned off (Settings),
@@ -17,16 +19,44 @@ import {gs} from '../globalStyles';
 export const RowActionsSheet: React.FC<SheetProps<'row-actions-sheet'>> = React.memo(props => {
   const {t} = useTranslation();
   const colors = useThemeColors();
-  const {title, onEdit, onDelete, editLabel, deleteLabel, extraActions} = props.payload ?? {};
+  const {
+    title,
+    onEdit,
+    onDelete,
+    editLabel,
+    deleteLabel,
+    extraActions,
+    editIcon = 'pencil',
+    deleteIcon = 'trash-2',
+    deleteRemoves = true,
+  } = props.payload ?? {};
 
   const run = useCallback(
     (action?: () => void) => {
-      void SheetManager.hide(props.sheetId);
-      // Let the sheet finish closing before a dialog or navigation starts.
-      setTimeout(() => action?.(), 250);
+      // N-02: the action (a dialog, a navigation) starts once the sheet's Modal is gone, not on a
+      // timer: on iOS one started while it was still going away froze the app (I-038, as BudgetSheet).
+      logRejection(SheetManager.hide(props.sheetId).then(() => action?.()));
     },
     [props.sheetId],
   );
+
+  // As drawn (canvas a-rowactions, a-cat-actions): Edit, Delete, then the row's own actions;
+  // flat rows, an 18 dp icon where the action has one. R6: a Delete that removes data is `danger`.
+  const options: Array<{name: string; label: string; icon?: IconName; onPress?: () => void; danger?: boolean}> = [
+    ...(onEdit ? [{name: 'edit', label: editLabel ?? t('common.edit'), icon: editIcon, onPress: onEdit}] : []),
+    ...(onDelete
+      ? [
+          {
+            name: 'delete',
+            label: deleteLabel ?? t('common.delete'),
+            icon: deleteIcon,
+            onPress: onDelete,
+            danger: deleteRemoves,
+          },
+        ]
+      : []),
+    ...(extraActions ?? []),
+  ];
 
   return (
     <CustomBottomSheet
@@ -39,54 +69,33 @@ export const RowActionsSheet: React.FC<SheetProps<'row-actions-sheet'>> = React.
         },
       }}
       gestureEnabled>
-      <View style={[gs.px20, gs.pb10, gs.pt5]}>
-        {(extraActions ?? []).map(extra => (
+      <View style={[gs.px16, gs.pt10, gs.pb10]}>
+        {options.map(option => (
           <TouchableOpacity
-            key={extra.name}
-            onPress={() => run(extra.onPress)}
+            key={option.name}
+            onPress={() => run(option.onPress)}
             activeOpacity={0.6}
             accessibilityRole="button"
-            accessibilityLabel={extra.label}
-            style={[gs.rowCenter, gs.gap12, gs.py12]}>
-            <View style={[gs.size36, gs.roundedFull, gs.center, {backgroundColor: colors.lightAccent}]}>
-              <Icon name={extra.icon} size={16} color={colors.primaryText} />
-            </View>
-            <PrimaryText size={15} weight="medium">
-              {extra.label}
+            accessibilityLabel={option.label}
+            style={[gs.rowCenter, gs.gap12, styles.option]}>
+            {option.icon ? (
+              <Icon name={option.icon} size={18} color={option.danger ? colors.danger : colors.primaryText} />
+            ) : null}
+            <PrimaryText
+              token="body"
+              weight="medium"
+              color={option.danger ? colors.danger : colors.primaryText}
+              style={gs.flex1}>
+              {option.label}
             </PrimaryText>
           </TouchableOpacity>
         ))}
-        {onEdit ? (
-          <TouchableOpacity
-            onPress={() => run(onEdit)}
-            activeOpacity={0.6}
-            accessibilityRole="button"
-            accessibilityLabel={editLabel ?? t('common.edit')}
-            style={[gs.rowCenter, gs.gap12, gs.py12]}>
-            <View style={[gs.size36, gs.roundedFull, gs.center, {backgroundColor: colors.lightAccent}]}>
-              <Icon name="pencil" size={16} color={colors.accentGreen} />
-            </View>
-            <PrimaryText size={15} weight="medium">
-              {editLabel ?? t('common.edit')}
-            </PrimaryText>
-          </TouchableOpacity>
-        ) : null}
-        {onDelete ? (
-          <TouchableOpacity
-            onPress={() => run(onDelete)}
-            activeOpacity={0.6}
-            accessibilityRole="button"
-            accessibilityLabel={deleteLabel ?? t('common.delete')}
-            style={[gs.rowCenter, gs.gap12, gs.py12]}>
-            <View style={[gs.size36, gs.roundedFull, gs.center, {backgroundColor: colors.lightAccent}]}>
-              <Icon name="trash-2" size={16} color={colors.accentOrange} />
-            </View>
-            <PrimaryText size={15} weight="medium" color={colors.accentOrange}>
-              {deleteLabel ?? t('common.delete')}
-            </PrimaryText>
-          </TouchableOpacity>
-        ) : null}
       </View>
     </CustomBottomSheet>
   );
+});
+
+const styles = StyleSheet.create({
+  // N82: the shared Row height (Row.regular).
+  option: {minHeight: 56},
 });

@@ -4,6 +4,30 @@ import {StyleSheet} from 'react-native';
 // 18 pt icon plus 14 on each side is 46 (M30; it was 10, i.e. 38).
 export const hitSlop = {top: 14, bottom: 14, left: 14, right: 14};
 
+/**
+ * The smallest touch target drawn as a box (F25/F77, manual-2026-12): 48, Android's
+ * minimum and past iOS's 44. A hitSlop does not count: TalkBack, VoiceOver and
+ * uiautomator measure the box itself.
+ */
+export const MIN_TOUCH = 48;
+
+/**
+ * The spacing scale (design audit 2026-12, X15; B1 spec B): every gap, pad
+ * and margin is one of these. The matching `gs` utilities are p/px/py/m/mx/
+ * my/mt/mb/gap followed by the value (p4 … p32). Other numeric utilities are
+ * deprecated; the percentage ones (pt5p …) go once nothing uses them.
+ */
+export const SPACE = {xs: 4, sm: 8, md: 12, lg: 16, xl: 24, xxl: 32} as const;
+
+/**
+ * The gap from a tab row (a SegmentedControl with `semantics="tabs"`) to the
+ * content under it (owner walk 2026-12-12): Reports' Month and Trends, Categories.
+ */
+export const TABS_GAP = SPACE.sm;
+
+/** Corner radii: buttons, fields, rows, cards, tiles `md`; chips `full`. */
+export const RADIUS = {sm: 8, md: 12, full: 9999} as const;
+
 export const gs = StyleSheet.create({
   // LAYOUT - Flex
 
@@ -134,22 +158,7 @@ export const gs = StyleSheet.create({
   py12: {paddingVertical: 12},
   py20: {paddingVertical: 20},
 
-  // TYPOGRAPHY
-
-  text9: {fontSize: 9},
-  text10: {fontSize: 10},
-  text11: {fontSize: 11},
-  text12: {fontSize: 12},
-  text13: {fontSize: 13},
-  text14: {fontSize: 14},
-  text15: {fontSize: 15},
-  text16: {fontSize: 16},
-  text17: {fontSize: 17},
-  text18: {fontSize: 18},
-  text20: {fontSize: 20},
-  text24: {fontSize: 24},
-  text25: {fontSize: 25},
-  text30: {fontSize: 30},
+  // TYPOGRAPHY (sizes live in ui/typeScale.ts; gs.textNN removed, P4-C1)
 
   textCenter: {textAlign: 'center'},
   textLeft: {textAlign: 'left'},
@@ -349,13 +358,56 @@ export const gs = StyleSheet.create({
   /** Chip and label text that must truncate rather than push neighbours. */
   maxW160: {maxWidth: 160},
   maxW220: {maxWidth: 220},
+  /** No wider than its row: a chip whose name wraps at large text instead (I-455). */
+  maxWFull: {maxWidth: '100%'},
   /** Takes no space (a hidden sheet indicator). */
   size0: {width: 0, height: 0},
 
   // MINIMUM HEIGHTS (M30): grow with the OS font size instead of clipping it.
 
-  /** The smallest comfortable touch target. */
-  minTouch: {minHeight: 44, justifyContent: 'center'},
+  /** The smallest comfortable touch target: MIN_TOUCH tall (it was 44, under Android's 48). */
+  minTouch: {minHeight: MIN_TOUCH, justifyContent: 'center'},
+  /** A touch box MIN_TOUCH both ways, its content centred (a glyph or a small chip drawn inside). */
+  minTouchBox: {minHeight: MIN_TOUCH, minWidth: MIN_TOUCH, alignItems: 'center', justifyContent: 'center'},
   minH48: {minHeight: 48},
+  minH52: {minHeight: 52},
   minH80: {minHeight: 80},
+
+  // SPACING SCALE (SPACE): the utilities the scale had no entry for yet.
+  p4: {padding: SPACE.xs},
+  p16: {padding: SPACE.lg},
+  p24: {padding: SPACE.xl},
+  p32: {padding: SPACE.xxl},
+  px4: {paddingHorizontal: SPACE.xs},
+  px24: {paddingHorizontal: SPACE.xl},
+  px32: {paddingHorizontal: SPACE.xxl},
+  py4: {paddingVertical: SPACE.xs},
+  py16: {paddingVertical: SPACE.lg},
+  py24: {paddingVertical: SPACE.xl},
+  py32: {paddingVertical: SPACE.xxl},
+  m4: {margin: SPACE.xs},
+  m12: {margin: SPACE.md},
+  m16: {margin: SPACE.lg},
+  m24: {margin: SPACE.xl},
+  m32: {margin: SPACE.xxl},
+  mx4: {marginHorizontal: SPACE.xs},
+  mx8: {marginHorizontal: SPACE.sm},
+  mx12: {marginHorizontal: SPACE.md},
+  mx24: {marginHorizontal: SPACE.xl},
+  mx32: {marginHorizontal: SPACE.xxl},
+  my8: {marginVertical: SPACE.sm},
+  my12: {marginVertical: SPACE.md},
+  my16: {marginVertical: SPACE.lg},
+  my24: {marginVertical: SPACE.xl},
+  my32: {marginVertical: SPACE.xxl},
+  mt12: {marginTop: SPACE.md},
+  mt16: {marginTop: SPACE.lg},
+  mt24: {marginTop: SPACE.xl},
+  mt32: {marginTop: SPACE.xxl},
+  mb4: {marginBottom: SPACE.xs},
+  mb16: {marginBottom: SPACE.lg},
+  mb24: {marginBottom: SPACE.xl},
+  mb32: {marginBottom: SPACE.xxl},
+  gap24: {gap: SPACE.xl},
+  gap32: {gap: SPACE.xxl},
 });

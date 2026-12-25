@@ -5,6 +5,7 @@ import {useAppDispatch} from '../../../store/hooks';
 import {resetSession} from '../../../store/rootReducer';
 import {useDialog} from '../../../ui/context/DialogContext';
 import {retryMigrations} from '../../../data/startup';
+import {rerunProducers} from '../../../pro/producers';
 import {deleteAllData} from '../../../data/services/deleteService';
 import type {ExportOutcome} from '../../../data/backup/export/exportFiles';
 import {isOnboardedPreference} from '../../../platform/onboarding';
@@ -18,7 +19,7 @@ import {appendErrorLog} from '../../../platform/errorLog';
 export const useDataActions = () => {
   const {t} = useTranslation();
   const dispatch = useAppDispatch();
-  const {showDialog, showAlert} = useDialog();
+  const {showDialog, showChoice, showAlert} = useDialog();
 
   /**
    * Delete-everything flow, with the backup step treated as a real gate.
@@ -35,14 +36,18 @@ export const useDataActions = () => {
    */
   const handleDeleteAllData = useCallback(
     async (exportFn?: () => Promise<ExportOutcome>) => {
-      const wantsBackup = await showDialog({
+      const backupChoice = await showChoice({
         type: 'info',
         message: t('settings.deleteBackupPrompt'),
         okLabel: t('settings.export'),
         cancelLabel: t('common.skip'),
       });
+      // A dismiss (backdrop, back) is not "Skip": the delete stops here (X1).
+      if (backupChoice === 'dismissed') {
+        return;
+      }
 
-      if (wantsBackup && exportFn) {
+      if (backupChoice === 'ok' && exportFn) {
         const outcome = await exportFn();
         if (outcome !== 'saved') {
           // 'failed' has already surfaced its own error (or the storage-permission
@@ -58,7 +63,9 @@ export const useDataActions = () => {
 
       const confirmed = await showDialog({
         type: 'warning',
+        tone: 'danger',
         message: t('settings.deleteConfirm'),
+        okLabel: t('settings.deleteAllOk'),
       });
       if (!confirmed) return;
 
@@ -70,27 +77,42 @@ export const useDataActions = () => {
         await showAlert({type: 'error', message: t('settings.deleteFailed')});
         return;
       }
+      // The session ends before anything else is awaited (SET-1): the wipe has
+      // queued reads of the emptied tables, and the flag stops them
+      // (store/followSession) before they can report a missing user. The flag
+      // also has the onboarding stack replace the screens that would re-read
+      // the emptied store.
+      isOnboardedPreference.set(false);
       // The data is gone; what was derived from it goes too (audit §3.10).
-      // The flag first, so the onboarding stack replaces the screens that
-      // would otherwise re-read the emptied store in the same render.
       try {
         wipeUserStorage();
       } catch (error) {
         appendErrorLog(error, false);
       }
-      isOnboardedPreference.set(false);
       dispatch(resetSession());
+      // 3.0 (P9): no rule is left, so no reminder may stay pending. The delete
+      // already happened: a failure here is logged, not reported as a failed delete.
+      try {
+        await rerunProducers();
+      } catch (error) {
+        appendErrorLog(error, false);
+      }
     },
-    [dispatch, showAlert, showDialog, t],
+    [dispatch, showAlert, showChoice, showDialog, t],
   );
 
   const handleExportResult = useCallback(
-    async (success: boolean, message?: string) => {
+    async (success: boolean, message?: string, savedAs?: string) => {
       if (success) {
+        // BK4: name the file where zero put it (Android: Downloads); after the iOS share sheet, the person chose.
         await showAlert({
           type: 'success',
-          message: t('settings.exportSuccess'),
+          message: savedAs ? t('settings.exportSavedAndroid', {fileName: savedAs}) : t('settings.exportSharedIos'),
         });
+        // B131: the file is saved, but it is bigger than this version restores. Said after the success, never instead of it.
+        if (message) {
+          await showAlert({type: 'warning', message});
+        }
       } else {
         await showAlert({
           type: 'error',
@@ -114,6 +136,7 @@ export const useDataActions = () => {
     const confirmed = await showDialog({
       type: 'warning',
       message: t('settings.storagePermission'),
+      okLabel: t('common.openSettings'),
     });
     if (confirmed) {
       // Some OEM builds have no Settings activity to open; keep the cause in Diagnostics.

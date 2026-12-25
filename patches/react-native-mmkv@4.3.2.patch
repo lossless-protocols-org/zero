@@ -1,0 +1,56 @@
+diff --git a/cpp/HybridMMKV.cpp b/cpp/HybridMMKV.cpp
+index b6bcfed..0a37f08 100644
+--- a/cpp/HybridMMKV.cpp
++++ b/cpp/HybridMMKV.cpp
+@@ -25,12 +25,26 @@ HybridMMKV::HybridMMKV(const Configuration& config) : HybridObject(TAG) {
+   std::string* rootPathPtr = rootPath.size() > 0 ? &rootPath : nullptr;
+   bool compareBeforeSet = config.compareBeforeSet.value_or(false);
+ 
++#ifdef MMKV_DISABLE_CRYPT
++  // zero patch (C-19): MMKV is compiled without its AES (MMKV_DISABLE_CRYPT, set
++  // in ios/Podfile), so an encrypted instance cannot exist. Refuse a key loudly
++  // rather than silently storing the data in plain text.
++  if (encryptionKeyPtr != nullptr) [[unlikely]] {
++    throw std::runtime_error("Failed to create MMKV instance! This build has MMKV encryption compiled out "
++                             "(MMKV_DISABLE_CRYPT); `encryptionKey` is not supported.");
++  }
++  MMKVConfig mmkvConfig{.mode = mmkvMode,
++                        .rootPath = rootPathPtr,
++                        .enableCompareBeforeSet = compareBeforeSet,
++                        .recover = getRecoveryStrategy(config)};
++#else
+   MMKVConfig mmkvConfig{.mode = mmkvMode,
+                         .aes256 = useAes256Encryption,
+                         .cryptKey = encryptionKeyPtr,
+                         .rootPath = rootPathPtr,
+                         .enableCompareBeforeSet = compareBeforeSet,
+                         .recover = getRecoveryStrategy(config)};
++#endif
+ 
+   bool hasEncryptionKey = encryptionKey.size() > 0;
+   Logger::log(LogLevel::Info, TAG, "Creating MMKV instance \"%s\"... (Path: %s, Encrypted: %s)", config.id.c_str(), rootPath.c_str(),
+@@ -209,6 +223,16 @@ void HybridMMKV::recrypt(const std::optional<std::string>& key) {
+   }
+ }
+ 
++#ifdef MMKV_DISABLE_CRYPT
++// zero patch (C-19): MMKV is compiled without its AES (MMKV_DISABLE_CRYPT).
++void HybridMMKV::encrypt(const std::string& /* key */, std::optional<EncryptionType> /* encryptionType */) {
++  throw std::runtime_error("Failed to encrypt MMKV instance! This build has MMKV encryption compiled out (MMKV_DISABLE_CRYPT).");
++}
++
++void HybridMMKV::decrypt() {
++  throw std::runtime_error("Failed to decrypt MMKV instance! This build has MMKV encryption compiled out (MMKV_DISABLE_CRYPT).");
++}
++#else
+ void HybridMMKV::encrypt(const std::string& key, std::optional<EncryptionType> encryptionType) {
+   bool isAes256Encryption = encryptionType == EncryptionType::AES_256;
+   bool successful = instance->reKey(key, isAes256Encryption);
+@@ -223,6 +247,7 @@ void HybridMMKV::decrypt() {
+     throw std::runtime_error("Failed to decrypt MMKV instance!");
+   }
+ }
++#endif
+ 
+ void HybridMMKV::trim() {
+   instance->trim();

@@ -4,7 +4,7 @@
     <string name="widget_name">This month</string>
     <string name="widget_description">What you spent this month and today, your budget, and one tap to add an expense.</string>
     <string name="widget_today">Today</string>
-    <string name="widget_add_expense">Add expense</string>
+    <string name="widget_add_expense">Add spent</string>
     <string name="widget_add_income">Money in</string>
     <string name="widget_open_to_start">Open zero to start</string>
     <string name="widget_add_again">Add again</string>

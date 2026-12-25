@@ -1,0 +1,109 @@
+{
+  "key": "zeroBs6yL4uPf2hM8wCj",
+  "version": 3,
+  "data": {
+    "users": [
+      {
+        "username": "TestUser",
+        "email": "test@zero.app"
+      }
+    ],
+    "categories": [
+      {"name": "Food", "icon": "utensils-crossed", "color": "#6E8E55"},
+      {"name": "Shopping", "icon": "shopping-bag", "color": "#A870A8"},
+      {"name": "Travel", "icon": "plane", "color": "#D06850"},
+      {"name": "Utilities", "icon": "wifi", "color": "#BF6B30"},
+      {"name": "Entertainment", "icon": "gamepad-2", "color": "#4588BB"}
+    ],
+    "expenses": [
+      {
+        "title": "Café",
+        "amount": 8.5,
+        "description": "Small - pt-BR: R$ 8,50",
+        "category": {"name": "Food"},
+        "date": "2026-06-01T09:00:00"
+      },
+      {
+        "title": "Almoço",
+        "amount": 45.9,
+        "description": "Tens - pt-BR: R$ 45,90",
+        "category": {"name": "Food"},
+        "date": "2026-06-01T12:30:00"
+      },
+      {
+        "title": "Mercado",
+        "amount": 587.25,
+        "description": "Hundreds - pt-BR: R$ 587,25",
+        "category": {"name": "Shopping"},
+        "date": "2026-06-02T10:00:00"
+      },
+      {
+        "title": "Celular",
+        "amount": 3499.0,
+        "description": "Thousands - pt-BR: R$ 3.499,00",
+        "category": {"name": "Shopping"},
+        "date": "2026-06-03T14:00:00"
+      },
+      {
+        "title": "Aluguel",
+        "amount": 4500.0,
+        "description": "Thousands - pt-BR: R$ 4.500,00",
+        "category": {"name": "Utilities"},
+        "date": "2026-06-01T00:00:00"
+      },
+      {
+        "title": "Passagens",
+        "amount": 12450.5,
+        "description": "Ten-thousands - pt-BR: R$ 12.450,50",
+        "category": {"name": "Travel"},
+        "date": "2026-06-05T08:00:00"
+      },
+      {
+        "title": "Férias",
+        "amount": 124000.0,
+        "description": "Hundred-thousands - pt-BR: R$ 124.000,00 NOT R$ 1.24.000,00",
+        "category": {"name": "Travel"},
+        "date": "2026-06-06T10:00:00"
+      },
+      {
+        "title": "Carro",
+        "amount": 85000.0,
+        "description": "Ten-thousands - pt-BR: R$ 85.000,00",
+        "category": {"name": "Shopping"},
+        "date": "2026-06-07T11:00:00"
+      },
+      {
+        "title": "Apartamento",
+        "amount": 1500000.0,
+        "description": "Millions - pt-BR: R$ 1.500.000,00",
+        "category": {"name": "Utilities"},
+        "date": "2026-06-08T09:00:00"
+      },
+      {
+        "title": "Streaming",
+        "amount": 39.9,
+        "description": "Tens - pt-BR: R$ 39,90",
+        "category": {"name": "Entertainment"},
+        "date": "2026-06-09T08:00:00"
+      }
+    ],
+    "currencies": [{"code": "BRL", "symbol": "R$", "name": "Brazilian Real"}],
+    "debtors": [{"title": "Lucas", "icon": "user", "type": "Person", "color": "#3A85B5"}],
+    "debts": [
+      {
+        "amount": 5000.0,
+        "description": "Empréstimo",
+        "debtor": {"title": "Lucas"},
+        "date": "2026-06-01T15:00:00",
+        "type": "Lend"
+      },
+      {
+        "amount": 250000.0,
+        "description": "Entrada apartamento",
+        "debtor": {"title": "Lucas"},
+        "date": "2026-06-02T10:00:00",
+        "type": "Borrow"
+      }
+    ]
+  }
+}

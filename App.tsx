@@ -1,7 +1,8 @@
 import {i18n} from './src/i18n';
+import {reminderTitle} from './src/ui/hooks/useComingUp';
 import React, {useEffect, useRef, useState} from 'react';
-import {NavigationContainer} from '@react-navigation/native';
-import {setNavigationRef} from './src/platform/navigationUtils';
+import {NavigationContainer, type NavigationState, type PartialState} from '@react-navigation/native';
+import {currentNavigationState, setNavigationRef} from './src/platform/navigationUtils';
 import {Provider} from 'react-redux';
 import {store} from './src/store/store';
 import {MainStack} from './src/navigation/MainStack';
@@ -11,8 +12,12 @@ import {GestureHandlerRootView} from 'react-native-gesture-handler';
 import {ThemeProvider} from './src/ui/context/ThemeContext';
 import {DialogProvider} from './src/ui/context/DialogContext';
 import {DialogView} from './src/ui/molecules/DialogView';
+import {UndoProvider, undoOnNavigation} from './src/ui/context/UndoContext';
+import {UndoBar} from './src/ui/molecules/UndoBar';
+import {undoBarBottom} from './src/navigation/tabBarLayout';
 import {SheetProvider} from 'react-native-actions-sheet';
 import {ErrorBoundary} from './src/ui/atoms/ErrorBoundary';
+import {typeStyle} from './src/ui/typeScale';
 import {MigrationWarningBanner} from './src/ui/atoms/MigrationWarningBanner';
 import {CrashReportPrompt} from './src/ui/atoms/CrashReportPrompt';
 import {DataErrorDialog} from './src/ui/atoms/DataErrorDialog';
@@ -22,6 +27,10 @@ import './src/navigation/sheets';
 import './src/platform/globalErrorHandler';
 import {getReportMeta} from './src/platform/reportMeta';
 import {startWidgetPublisher} from './src/features/widgets/publish';
+import {startEntitlementSync} from './src/pro/entitlementSync';
+import {startRecurringProducers} from './src/pro/producers';
+import {startAutoBackup} from './src/pro/autoBackup';
+import {formatDisplayDate} from './src/platform/dateFormat';
 import {bootstrapSession} from './src/store/bootstrapSession';
 import {startSession} from './src/store/startSession';
 import {followSession} from './src/store/followSession';
@@ -100,11 +109,12 @@ const dbStyles = StyleSheet.create({
   lightBackground: {backgroundColor: '#ffffff'},
   lightText: {color: '#ffffff'},
   darkText: {color: '#000000'},
+  // exception: the crash face ":(" is a display glyph, not text on the scale (B5 §0).
   face: {fontSize: 40, fontWeight: 'bold'},
-  title: {fontSize: 16, fontWeight: '600', marginTop: 16, textAlign: 'center'},
-  subtitle: {fontSize: 13, color: '#888', marginTop: 8, textAlign: 'center', lineHeight: 20},
+  title: {...typeStyle('barTitle'), marginTop: 16, textAlign: 'center'},
+  subtitle: {...typeStyle('meta'), color: '#888', marginTop: 8, textAlign: 'center'},
   detail: {
-    fontSize: 11,
+    ...typeStyle('meta'),
     color: '#888',
     marginTop: 16,
     textAlign: 'center',
@@ -118,7 +128,7 @@ const dbStyles = StyleSheet.create({
     borderWidth: 1,
     borderColor: '#888',
   },
-  buttonText: {fontSize: 13, fontWeight: '600'},
+  buttonText: typeStyle('meta', 'semibold'),
 });
 
 // Module scope, once: calling this inside the component re-ran it every render.
@@ -133,6 +143,24 @@ if (!__DEV__) {
 }
 
 type InitState = 'pending' | 'upgrading' | 'ready' | 'db-failed';
+
+/** The undo strip clears the tab bar where one is shown (R2, R5: one host, over whichever screen is shown). */
+const undoBarAt = (insetBottom: number, tabBarShown: boolean): number =>
+  undoBarBottom(insetBottom, Platform.OS === 'ios' ? 'ios' : 'android', tabBarShown);
+
+/**
+ * Tells the undo host where the user is: the focused screen's key, however deep the navigators
+ * nest, and whether a tab navigator (so the tab bar) is on the way to it.
+ */
+const tellUndoWhere = (state: NavigationState | PartialState<NavigationState> | undefined, onTabs = false): void => {
+  const route = state?.routes[state.index ?? state.routes.length - 1];
+  const tabs = onTabs || state?.type === 'tab';
+  if (route?.state) {
+    tellUndoWhere(route.state, tabs);
+    return;
+  }
+  undoOnNavigation(route?.key, tabs);
+};
 
 const App = () => {
   // A pending schema change shows "Updating" first and starts once that is on screen.
@@ -174,7 +202,9 @@ const App = () => {
         return;
       }
       if (failure) {
-        appendErrorLog(failure, true);
+        // B189: not `fatal`. zero did not close, it shows the error page; a fatal entry made the next
+        // good start say "zero closed unexpectedly last time". Unhandled, so that start still asks.
+        appendErrorLog(failure, false, {unhandled: true});
         setDbError(failure);
         setInitState('db-failed');
         return;
@@ -196,6 +226,26 @@ const App = () => {
 
   // The home-screen widget follows the data from the moment the database is open.
   useEffect(() => (initState === 'ready' ? startWidgetPublisher() : undefined), [initState]);
+  // Who is paying follows the store from the same moment (3.0): at start, on every return to
+  // the foreground, and when the store reports a change. Without a store it changes nothing.
+  // Recurring entries and reminders (3.0) follow it too: registered before the first sync tells them.
+  useEffect(() => {
+    if (initState === 'ready') {
+      startRecurringProducers(({daysBefore, day, ...rule}) => ({
+        // C30, F121, B115: an untitled rule is called as its row is: by its category, or where it moves to.
+        title: reminderTitle(rule, i18n.t),
+        body:
+          daysBefore === 0
+            ? i18n.t('recurring.reminderToday')
+            : daysBefore === 1
+              ? i18n.t('recurring.reminderTomorrow')
+              : i18n.t('recurring.reminderOn', {date: formatDisplayDate(day, 'dayMonth')}),
+      }));
+      // The automatic backup (3.0, P10): follows the data and the app's state; its producer joins the rest.
+      startAutoBackup();
+      startEntitlementSync();
+    }
+  }, [initState]);
   // zero:// links (widget taps) only once onboarding is done: they must not skip it.
   const isOnboarded = usePreference(isOnboardedPreference);
   // The session (user, currency, categories) is (re)loaded every time the app
@@ -237,14 +287,20 @@ const App = () => {
             <ThemeProvider>
               <DialogProvider DialogView={DialogView}>
                 <SheetProvider>
-                  <NavigationContainer ref={setNavigationRef} linking={{...deepLinking, enabled: isOnboarded}}>
-                    <View style={dbStyles.appRoot}>
-                      <MigrationWarningBanner />
-                      <CrashReportPrompt />
-                      <DataErrorDialog />
-                      <MainStack />
-                    </View>
-                  </NavigationContainer>
+                  <UndoProvider Bar={UndoBar} barBottom={undoBarAt}>
+                    <NavigationContainer
+                      ref={setNavigationRef}
+                      linking={{...deepLinking, enabled: isOnboarded}}
+                      onReady={() => tellUndoWhere(currentNavigationState())}
+                      onStateChange={tellUndoWhere}>
+                      <View style={dbStyles.appRoot}>
+                        <MigrationWarningBanner />
+                        <CrashReportPrompt />
+                        <DataErrorDialog />
+                        <MainStack />
+                      </View>
+                    </NavigationContainer>
+                  </UndoProvider>
                 </SheetProvider>
               </DialogProvider>
             </ThemeProvider>

@@ -1,0 +1,109 @@
+{
+  "key": "zeroBf7gG1aUl4oT8cDp",
+  "version": 3,
+  "data": {
+    "users": [
+      {
+        "username": "TestUser",
+        "email": "test@zero.app"
+      }
+    ],
+    "categories": [
+      {"name": "Food", "icon": "utensils-crossed", "color": "#6E8E55"},
+      {"name": "Shopping", "icon": "shopping-bag", "color": "#A870A8"},
+      {"name": "Travel", "icon": "plane", "color": "#D06850"},
+      {"name": "Utilities", "icon": "wifi", "color": "#BF6B30"},
+      {"name": "Entertainment", "icon": "gamepad-2", "color": "#4588BB"}
+    ],
+    "expenses": [
+      {
+        "title": "قهوة",
+        "amount": 0.8,
+        "description": "3-decimal: 0.800",
+        "category": {"name": "Food"},
+        "date": "2026-06-01T09:00:00"
+      },
+      {
+        "title": "غداء",
+        "amount": 4.5,
+        "description": "3-decimal: 4.500",
+        "category": {"name": "Food"},
+        "date": "2026-06-01T12:30:00"
+      },
+      {
+        "title": "بقالة",
+        "amount": 35.25,
+        "description": "3-decimal: 35.250",
+        "category": {"name": "Shopping"},
+        "date": "2026-06-02T10:00:00"
+      },
+      {
+        "title": "إلكترونيات",
+        "amount": 199.99,
+        "description": "3-decimal: 199.990",
+        "category": {"name": "Shopping"},
+        "date": "2026-06-03T14:00:00"
+      },
+      {
+        "title": "إيجار",
+        "amount": 350.0,
+        "description": "3-decimal: 350.000",
+        "category": {"name": "Utilities"},
+        "date": "2026-06-01T00:00:00"
+      },
+      {
+        "title": "تذاكر طيران",
+        "amount": 850.5,
+        "description": "3-decimal: 850.500",
+        "category": {"name": "Travel"},
+        "date": "2026-06-05T08:00:00"
+      },
+      {
+        "title": "عطلة",
+        "amount": 2500.75,
+        "description": "3-decimal: 2,500.750",
+        "category": {"name": "Travel"},
+        "date": "2026-06-06T10:00:00"
+      },
+      {
+        "title": "سيارة",
+        "amount": 12000.0,
+        "description": "3-decimal: 12,000.000",
+        "category": {"name": "Shopping"},
+        "date": "2026-06-07T11:00:00"
+      },
+      {
+        "title": "عقار",
+        "amount": 124000.0,
+        "description": "3-decimal: 124,000.000 NOT 1,24,000.000",
+        "category": {"name": "Utilities"},
+        "date": "2026-06-08T09:00:00"
+      },
+      {
+        "title": "اشتراك",
+        "amount": 3.99,
+        "description": "3-decimal: 3.990",
+        "category": {"name": "Entertainment"},
+        "date": "2026-06-09T08:00:00"
+      }
+    ],
+    "currencies": [{"code": "BHD", "symbol": "د.ب", "name": "Bahraini Dinar"}],
+    "debtors": [{"title": "Ali", "icon": "user", "type": "Person", "color": "#3A85B5"}],
+    "debts": [
+      {
+        "amount": 500.0,
+        "description": "Loan",
+        "debtor": {"title": "Ali"},
+        "date": "2026-06-01T15:00:00",
+        "type": "Lend"
+      },
+      {
+        "amount": 50000.0,
+        "description": "Property share",
+        "debtor": {"title": "Ali"},
+        "date": "2026-06-02T10:00:00",
+        "type": "Borrow"
+      }
+    ]
+  }
+}

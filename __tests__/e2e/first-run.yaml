@@ -9,22 +9,25 @@
 # so a copy change shows up here as a failing step, not a silent pass. Every step
 # was checked by hand on the QA build (Android emulator, 2026-11-09).
 appId: ${APP_ID}
-env:
-  APP_ID: com.anotherwhy.zero
 ---
+# Guard: a test build only, never the store app. It runs before anything is launched or cleared,
+# and fails when APP_ID is not given (-e APP_ID=com.anotherwhy.zero.<suffix>).
+- assertTrue:
+    condition: ${typeof APP_ID === 'string' && ['com.anotherwhy.zero.e2e', 'com.anotherwhy.zero.e2efree', 'com.anotherwhy.zero.upgrade', 'com.anotherwhy.zero.pro', 'com.anotherwhy.zero.free', 'com.anotherwhy.zero.prodata', 'com.anotherwhy.zero.freedata'].indexOf(APP_ID) >= 0}
+    label: 'APP_ID is one of the disposable test ids (__tests__/e2e/test-app-ids.json), never the store app or an owner build'
 - launchApp:
     clearState: true
 
 # Welcome → name → categories → currency
-- tapOn: 'Get Started'
-- tapOn: 'eg. Indranil'
+- tapOn: 'Get started'
+- tapOn: 'Your name'
 - inputText: 'Asha'
 - hideKeyboard # Continue sits under the keyboard
 - tapOn: 'Continue'
-- assertVisible: 'Select the ones you want to track'
+- assertVisible: 'Pick your categories' # P5-O1: the subtitle is gone
 - tapOn: 'Food'
 - tapOn: 'Continue'
-- assertVisible: 'Select the currency you use daily'
+- assertVisible: 'Choose your currency' # P5-O1: the subtitle is gone
 - tapOn: 'Search currency...'
 - inputText: 'Indian'
 - hideKeyboard
@@ -32,22 +35,22 @@ env:
 - tapOn: 'Continue'
 
 # Home: the first expense
-- assertVisible: 'Hey, Asha'
+- assertVisible: 'Add new transaction' # Home (D-E: titled with the month, no greeting)
 - tapOn: 'Add new transaction'
-- tapOn: 'eg. Biryani'
+- tapOn: 'e.g. Lunch'
 - inputText: 'Chai'
 - hideKeyboard
 - tapOn: '0' # the empty amount field (the "Amount" label above it would take the tap)
 - inputText: '20'
 - hideKeyboard
 - tapOn: 'Food'
-- tapOn: 'Add'
-- assertVisible: '1 transaction'
+- tapOn: 'Add ₹.*' # D-G: the pinned button names the amount
+- assertVisible: 'Spent, ₹20.*' # the month's summary counts the Chai (H4: no count line)
 - assertVisible: 'Chai'
 
 # Settings: export a backup (Android exports at once; the confirmation names where the file is)
-- tapOn: 'Settings'
+- tapOn: 'Open settings' # the gear's name (manual-2026-12 F41)
 - scrollUntilVisible:
     element: 'Export data'
 - tapOn: 'Export data'
-- assertVisible: 'Export complete.*'
+- assertVisible: 'Saved to Downloads as zero_v6_.*' # BK4: Android names the file it saved

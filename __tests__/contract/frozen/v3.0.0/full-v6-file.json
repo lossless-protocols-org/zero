@@ -1,0 +1,135 @@
+{
+  "key": "zeroAbCdEfGhIjKlMnOp",
+  "version": 6,
+  "data": {
+    "users": [{"username": "Asha", "email": "asha@example.com", "monthStartDay": 7}],
+    "categories": [
+      {"name": "Food", "categoryStatus": true, "icon": "pizza", "color": "#111111", "kind": "expense", "sortOrder": 10},
+      {"name": "Salary", "categoryStatus": true, "icon": "coins", "color": "#3D9960", "kind": "income", "sortOrder": 10}
+    ],
+    "expenses": [
+      {
+        "title": "Lunch",
+        "amount": 250,
+        "description": "with Rohit",
+        "category": {"name": "Food"},
+        "date": "2026-11-05T10:00:00",
+        "account": "HDFC",
+        "createdAt": 1794000000000,
+        "updatedAt": 1794000001000,
+        "refunds": [
+          {
+            "amount": 50,
+            "date": "2026-11-06T09:00:00",
+            "note": "cold",
+            "createdAt": 1794000002000,
+            "updatedAt": 1794000003000,
+            "account": "Cash"
+          }
+        ],
+        "recurring": "r1",
+        "settlement": "s1"
+      }
+    ],
+    "currencies": [{"code": "INR", "symbol": "₹", "name": "Indian Rupee"}],
+    "debtors": [{"title": "Rohit", "debtorStatus": true, "icon": "user", "type": "Person", "color": "#555555"}],
+    "debts": [
+      {
+        "amount": 500,
+        "description": "Rent",
+        "debtor": {"title": "Rohit"},
+        "date": "2026-11-04T09:00:00",
+        "type": "Lend",
+        "createdAt": 1794000004000,
+        "updatedAt": 1794000005000,
+        "account": "HDFC",
+        "settlement": "s1"
+      }
+    ],
+    "budgets": [{"amount": 4000, "month": "recurring:2026-11", "budgetType": "category", "category": {"name": "Food"}}],
+    "accounts": [
+      {
+        "name": "Cash",
+        "type": "cash",
+        "currency": "INR",
+        "openingBalance": 0,
+        "openingDate": null,
+        "isDefault": true,
+        "accountStatus": true,
+        "sortOrder": 0,
+        "icon": "wallet",
+        "color": "#6E8B3D"
+      },
+      {
+        "name": "HDFC",
+        "type": "bank",
+        "currency": "INR",
+        "openingBalance": 5000,
+        "openingDate": "2026-10-01",
+        "isDefault": false,
+        "accountStatus": true,
+        "sortOrder": 10,
+        "icon": "landmark",
+        "color": "#224466",
+        "kind": "Salary"
+      }
+    ],
+    "incomes": [
+      {
+        "amount": 50000,
+        "date": "2026-11-01",
+        "category": {"name": "Salary"},
+        "note": "November",
+        "account": "HDFC",
+        "createdAt": 1794000006000,
+        "updatedAt": 1794000007000,
+        "recurring": "r1",
+        "settlement": "s2"
+      }
+    ],
+    "transfers": [
+      {
+        "fromAccount": "HDFC",
+        "toAccount": "Cash",
+        "amount": 750,
+        "date": "2026-11-06",
+        "note": "ATM",
+        "createdAt": 1794000008000,
+        "updatedAt": 1794000009000,
+        "recurring": "r1"
+      }
+    ],
+    "checkpoints": [
+      {
+        "account": "HDFC",
+        "balance": 54000,
+        "date": "2026-11-08",
+        "gap": -12.5,
+        "kind": "adjustment",
+        "note": "statement",
+        "createdAt": 1794000010000,
+        "updatedAt": 1794000011000
+      }
+    ],
+    "recurring": [
+      {
+        "ref": "r1",
+        "target": "expense",
+        "title": "Rent",
+        "category": {"name": "Food"},
+        "account": "HDFC",
+        "toAccount": "Cash",
+        "amount": 18000,
+        "cadence": "monthly",
+        "interval": 1,
+        "startDate": "2026-11-01",
+        "endDate": "2027-10-31",
+        "nextIndex": 1,
+        "remindDaysBefore": 2,
+        "active": true,
+        "createdAt": 1794000012000,
+        "updatedAt": 1794000013000
+      }
+    ]
+  }
+}

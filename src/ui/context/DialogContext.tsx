@@ -9,6 +9,7 @@ import React, {
   type ReactNode,
 } from 'react';
 import type {IconName} from '../atoms/IconRegistry';
+import {markSheetShown} from '../hooks/useSheetShown';
 
 export type DialogType = 'success' | 'warning' | 'error' | 'info';
 
@@ -28,29 +29,93 @@ interface DialogBullet {
   text: string;
 }
 
-interface DialogConfig {
+/** `danger` only for a confirm whose verb removes data: its button fills `danger` (X1). */
+type DialogTone = 'neutral' | 'danger';
+
+interface BaseConfig {
+  /** Keeps the icon (warning, error) and the spoken prefix; no longer colours the dialog. */
   type?: DialogType;
   message: string;
   bullets?: DialogBullet[];
-  okLabel?: string;
   cancelLabel?: string;
 }
 
+/** A confirm. A danger confirm must name its verb ("Delete everything"), never a bare "OK". */
+type DialogConfig =
+  (BaseConfig & {tone?: 'neutral'; okLabel?: string}) | (BaseConfig & {tone: 'danger'; okLabel: string});
+
+/** What a two-choice dialog resolved: a button, or a dismiss (backdrop, Android back, screen-reader escape). */
+type ChoiceResult = 'ok' | 'cancel' | 'dismissed';
+
+/** Two real choices, both named; a dismiss picks neither. */
+interface ChoiceConfig extends BaseConfig {
+  okLabel: string;
+  cancelLabel: string;
+}
+
+/** One named answer of an options choice (F11). */
+interface ChoiceOption<K extends string> {
+  key: K;
+  label: string;
+}
+
+/**
+ * A choice between named options, plus Cancel (F11, B4): an option resolves
+ * its key; Cancel and any dismiss resolve null, which means "do nothing".
+ * `cancelLabel` defaults to Cancel.
+ */
+interface OptionsConfig<K extends string> extends BaseConfig {
+  options: readonly ChoiceOption<K>[];
+}
+
+/** What a dialog closed with: a button or a dismiss, or the index of the option tapped. */
+type CloseResult = ChoiceResult | {option: number};
+
+type AlertConfig = Omit<BaseConfig, 'cancelLabel'> & {okLabel?: string};
+
+/** Two named choices (`okLabel`/`cancelLabel`), or options plus Cancel (F11). */
+interface ShowChoice {
+  (config: ChoiceConfig): Promise<ChoiceResult>;
+  <K extends string>(config: OptionsConfig<K>): Promise<K | null>;
+}
+
 interface DialogContextType {
+  /** A confirm: true for OK; Cancel and any dismiss are false. */
   showDialog: (config: DialogConfig) => Promise<boolean>;
-  showAlert: (config: Omit<DialogConfig, 'cancelLabel'>) => Promise<void>;
+  /**
+   * Two choices where a dismiss must not count as either: it resolves 'dismissed'.
+   * With `options`, each option resolves its key and Cancel or a dismiss resolves null.
+   */
+  showChoice: ShowChoice;
+  showAlert: (config: AlertConfig) => Promise<void>;
 }
 
 const DialogContext = createContext<DialogContextType | undefined>(undefined);
 
-interface InternalDialog extends DialogConfig {
-  resolve: (value: boolean) => void;
-  reject: (reason: Error) => void;
+/** What the view draws for one dialog. */
+interface DialogDisplay extends BaseConfig {
+  okLabel?: string;
+  tone?: DialogTone;
+  /** Two real choices (showChoice): both buttons are neutral peers. */
+  choice?: boolean;
+  /** Options plus Cancel (F11): stacked, the options first. */
+  options?: readonly string[];
   showCancel: boolean;
 }
 
-/** Fade-out time of the Modal before the next queued dialog is presented. */
-const DISMISS_DELAY_MS = 400;
+interface InternalDialog extends DialogDisplay {
+  resolve: (result: CloseResult) => void;
+  reject: (reason: Error) => void;
+}
+
+/**
+ * Fade-out time of the Modal before the next queued dialog is presented. Also what a caller waits
+ * before presenting or dismissing a view of its own after a dialog closed (useAskDiscard, N-64).
+ */
+export const DISMISS_DELAY_MS = 400;
+
+/** The dialog's id among the windows that block a sheet (useSheetShown). */
+const DIALOG_WINDOW = 'app-dialog';
 
 /**
  * Rejection for dialogs still open when the provider unmounts (the app is
@@ -69,9 +134,12 @@ export class DialogUnmountedError extends Error {
 /** What the dialog view draws; the provider owns the queue and the promises. */
 export interface DialogViewProps {
   visible: boolean;
-  dialog: (DialogConfig & {showCancel: boolean}) | null;
-  /** true = OK, false = Cancel, backdrop or Android back. */
-  onClose: (confirmed: boolean) => void;
+  dialog: DialogDisplay | null;
+  /**
+   * 'ok' and 'cancel' are the buttons; 'dismissed' is the backdrop, Android back or the escape
+   * gesture; `{option}` is the index of the option tapped in an options choice.
+   */
+  onClose: (result: CloseResult) => void;
 }
 
 interface DialogProviderProps {
@@ -93,6 +161,8 @@ export const DialogProvider: React.FC<DialogProviderProps> = ({children, DialogV
 
   const present = useCallback((dialog: InternalDialog) => {
     activeRef.current = dialog;
+    // G-08: while a dialog is up no sheet may be presented over it (iOS refuses a second Modal).
+    markSheetShown(DIALOG_WINDOW, true);
     setDisplay(dialog);
     setVisible(true);
   }, []);
@@ -108,6 +178,8 @@ export const DialogProvider: React.FC<DialogProviderProps> = ({children, DialogV
       }
     }
     activeRef.current = null;
+    // The last dialog's fade-out is over: its Modal is gone.
+    markSheetShown(DIALOG_WINDOW, false);
   }, [present]);
 
   // Idempotent (M5, v2.7.1): a second tap during the fade used to schedule
@@ -115,7 +187,7 @@ export const DialogProvider: React.FC<DialogProviderProps> = ({children, DialogV
   // activeRef under the dialog it had just presented — its OK then resolved
   // nothing and the caller's `await showDialog()` never resumed.
   const dismiss = useCallback(
-    (result: boolean) => {
+    (result: CloseResult) => {
       const active = activeRef.current;
       if (!active) {
         return;
@@ -139,6 +211,7 @@ export const DialogProvider: React.FC<DialogProviderProps> = ({children, DialogV
       // Full reset, so a remount of this instance (Fast Refresh) starts clean.
       showNextTimerRef.current = null;
       dismissingRef.current = false;
+      markSheetShown(DIALOG_WINDOW, false);
       const pending = [activeRef.current, ...queueRef.current];
       activeRef.current = null;
       queueRef.current = [];
@@ -163,14 +236,41 @@ export const DialogProvider: React.FC<DialogProviderProps> = ({children, DialogV
   const showDialog = useCallback(
     (config: DialogConfig): Promise<boolean> => {
       return new Promise((resolve, reject) => {
-        enqueue({...config, resolve, reject, showCancel: true});
+        enqueue({...config, resolve: result => resolve(result === 'ok'), reject, showCancel: true});
       });
     },
     [enqueue],
   );
 
+  const showChoice = useCallback(
+    (config: ChoiceConfig | OptionsConfig<string>): Promise<string | null> => {
+      return new Promise((resolve, reject) => {
+        if ('options' in config) {
+          const {options, ...rest} = config;
+          enqueue({
+            ...rest,
+            options: options.map(option => option.label),
+            // A button is an option's index; Cancel and any dismiss pick nothing.
+            resolve: result => resolve(typeof result === 'object' ? (options[result.option]?.key ?? null) : null),
+            reject,
+            showCancel: true,
+          });
+          return;
+        }
+        enqueue({
+          ...config,
+          resolve: result => resolve(typeof result === 'object' ? null : result),
+          reject,
+          showCancel: true,
+          choice: true,
+        });
+      });
+    },
+    [enqueue],
+  ) as ShowChoice; // Safe: the body returns ChoiceResult for ChoiceConfig and an option key or null for options.
+
   const showAlert = useCallback(
-    (config: Omit<DialogConfig, 'cancelLabel'>): Promise<void> => {
+    (config: AlertConfig): Promise<void> => {
       return new Promise((resolve, reject) => {
         enqueue({
           ...config,
@@ -183,7 +283,7 @@ export const DialogProvider: React.FC<DialogProviderProps> = ({children, DialogV
     [enqueue],
   );
 
-  const contextValue = useMemo(() => ({showDialog, showAlert}), [showDialog, showAlert]);
+  const contextValue = useMemo(() => ({showDialog, showChoice, showAlert}), [showDialog, showChoice, showAlert]);
 
   return (
     <DialogContext.Provider value={contextValue}>

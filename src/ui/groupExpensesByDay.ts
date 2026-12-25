@@ -46,17 +46,31 @@ export const groupExpensesByDay = <T extends {date: string}>(rows: readonly T[])
 };
 
 export type DayListItem<T> =
-  | {type: 'header'; key: string; date: string; label: string; total: number}
+  | {
+      type: 'header';
+      key: string;
+      date: string;
+      label: string;
+      /** Net spending of the group's spend rows. */
+      total: number;
+      /** Money in among the group's rows (rows that carry `received`); never part of `total`. */
+      received: number;
+      /** The group holds money in and nothing spent or refunded: the header shows what came in. */
+      onlyIncome: boolean;
+    }
   | {type: 'row'; key: string; row: T; dayLabel: string; pending: boolean; isFirstRow: boolean};
 
 /**
  * One flat list for FlashList (S7, v2.7.1): a header item per day followed by
  * its rows, so the list recycles rows instead of whole days. `pendingIds` are
  * rows awaiting undo (shown as deleted, excluded from the day total);
- * `removedIds` are rows already deleted but not yet refetched (hidden; a day
- * left empty loses its header).
+ * `removedIds` are rows hidden by the undo host (waiting on the strip, or
+ * deleted but not yet read again; a day left empty loses its header). A
+ * refund whose expense is hidden is hidden with it (owner ruling A6).
  */
-export const flattenDayGroups = <T extends {id: string | number; date: string; amount: number}>(
+export const flattenDayGroups = <
+  T extends {id: string | number; date: string; amount: number; received?: number; expenseId?: string},
+>(
   groups: readonly DayGroup<T>[],
   pendingIds: ReadonlySet<string>,
   removedIds: ReadonlySet<string>,
@@ -64,21 +78,38 @@ export const flattenDayGroups = <T extends {id: string | number; date: string; a
   const items: DayListItem<T>[] = [];
   let seenFirstRow = false;
   for (const group of groups) {
-    const rows = group.expenses.filter(row => !removedIds.has(String(row.id)));
+    const rows = group.expenses.filter(
+      row => !removedIds.has(String(row.id)) && !(row.expenseId !== undefined && removedIds.has(row.expenseId)),
+    );
     if (rows.length === 0) {
       continue;
     }
     // Exact (integer units). Rows may be signed spend rows (domain/periodMath:
     // a refund is negative), so a day's header is its net spending.
+    // Money in (a row with `received`) carries amount 0, so it never enters the spent figure.
     let units = 0;
+    let receivedUnits = 0;
+    let onlyIncome = true;
     for (const row of rows) {
+      if (row.received === undefined) {
+        onlyIncome = false;
+      }
       if (!pendingIds.has(String(row.id))) {
         units += toMoneyUnits(row.amount);
+        receivedUnits += toMoneyUnits(row.received ?? 0);
       }
     }
     const total = fromMoneyUnits(units);
     if (!group.headerless) {
-      items.push({type: 'header', key: `h:${group.date}`, date: group.date, label: group.label, total});
+      items.push({
+        type: 'header',
+        key: `h:${group.date}`,
+        date: group.date,
+        label: group.label,
+        total,
+        received: fromMoneyUnits(receivedUnits),
+        onlyIncome,
+      });
     }
     for (const row of rows) {
       const id = String(row.id);

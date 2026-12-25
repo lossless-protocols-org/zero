@@ -21,6 +21,13 @@
         android:maxSdkVersion="32"
         tools:replace="android:maxSdkVersion" />
 
+    <!-- 3.0 (plan P9): reminders for recurring entries, local notifications only.
+         POST_NOTIFICATIONS is asked for once, when a rule with a reminder is first
+         saved (Android 13+); RECEIVE_BOOT_COMPLETED lets zero arm its own alarms
+         again after a restart. Neither reads anything. -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+
     <application
       android:requestLegacyExternalStorage="true"
       android:name=".MainApplication"
@@ -28,18 +35,29 @@
       android:icon="@mipmap/ic_launcher"
       android:roundIcon="@mipmap/ic_launcher_round"
       android:allowBackup="false"
+      android:dataExtractionRules="@xml/data_extraction_rules"
+      android:fullBackupContent="@xml/backup_rules"
+      tools:targetApi="s"
       android:theme="@style/AppTheme"
-      android:supportsRtl="true">
+      android:supportsRtl="false">
       <activity
         android:name=".MainActivity"
         android:label="@string/app_name"
-        android:configChanges="keyboard|keyboardHidden|orientation|screenLayout|screenSize|smallestScreenSize|uiMode"
+        android:configChanges="keyboard|keyboardHidden|orientation|screenLayout|screenSize|smallestScreenSize|uiMode|fontScale|density"
         android:launchMode="singleTask"
         android:windowSoftInputMode="adjustResize"
         android:exported="true">
         <intent-filter>
             <action android:name="android.intent.action.MAIN" />
             <category android:name="android.intent.category.LAUNCHER" />
+        </intent-filter>
+        <!-- zero:// links from outside the app (owner ruling A9): the same forms iOS opens
+             (src/navigation/linking.ts). A link only fills in a form; nothing is saved without a tap. -->
+        <intent-filter>
+            <action android:name="android.intent.action.VIEW" />
+            <category android:name="android.intent.category.DEFAULT" />
+            <category android:name="android.intent.category.BROWSABLE" />
+            <data android:scheme="zero" />
         </intent-filter>
         <!-- Long-press the icon: Add expense, Money in (+ the top categories, set at run time). -->
         <meta-data
@@ -58,8 +76,20 @@
         android:taskAffinity="${applicationId}.quickadd"
         android:excludeFromRecents="true"
         android:noHistory="true"
-        android:configChanges="keyboard|keyboardHidden|orientation|screenLayout|screenSize|smallestScreenSize|uiMode"
+        android:configChanges="keyboard|keyboardHidden|orientation|screenLayout|screenSize|smallestScreenSize|uiMode|fontScale|density"
         android:windowSoftInputMode="adjustResize|stateAlwaysVisible" />
+
+      <!-- Reminders (3.0, P9): an alarm posts one; a restart, an update, or a change of time zone
+           or clock arms them again at their local time (launch item E-06). -->
+      <receiver android:name=".reminders.ReminderReceiver" android:exported="false" />
+      <receiver android:name=".reminders.RearmReceiver" android:exported="false">
+        <intent-filter>
+          <action android:name="android.intent.action.BOOT_COMPLETED" />
+          <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+          <action android:name="android.intent.action.TIMEZONE_CHANGED" />
+          <action android:name="android.intent.action.TIME_SET" />
+        </intent-filter>
+      </receiver>
 
       <!-- "Add expense" tile in the Quick Settings shade. Only the system can bind it. -->
       <service
@@ -93,5 +123,16 @@
             android:name="android.appwidget.provider"
             android:resource="@xml/zero_widget_info" />
       </receiver>
+      <!-- 3.0 (P12): lets the app the user picks in the share sheet read the one PDF report
+           being shared, through a one-time grant. Not exported: nothing can ask for a file. -->
+      <provider
+          android:name="androidx.core.content.FileProvider"
+          android:authorities="${applicationId}.reports"
+          android:exported="false"
+          android:grantUriPermissions="true">
+        <meta-data
+            android:name="android.support.FILE_PROVIDER_PATHS"
+            android:resource="@xml/report_paths" />
+      </provider>
     </application>
 </manifest>

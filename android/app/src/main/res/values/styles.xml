@@ -30,4 +30,11 @@
         <item name="android:taskCloseExitAnimation">@anim/quick_add_out</item>
     </style>
 
+    <!-- F9 (design audit 2026-12): the date dialog (the datetimepicker library's spinner style,
+         overridden by name; values-night too, where the library has its own) on the app's dialog
+         surface, so it follows the app's light or dark (X4) and not the library's grey. -->
+    <style name="SpinnerDatePickerDialog" parent="SpinnerDatePickerDialogBase">
+        <item name="android:windowBackground">@drawable/date_dialog_surface</item>
+    </style>
+
 </resources>

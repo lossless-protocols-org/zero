@@ -1,39 +1,52 @@
-import {ScrollView, Switch, TouchableOpacity, View} from 'react-native';
+import {ScrollView, View} from 'react-native';
 import React, {useCallback} from 'react';
 import {useTranslation} from 'react-i18next';
-import {Icon} from '../../../../ui/atoms/Icons';
+import {AppBar} from '../../../../ui/molecules/AppBar';
 import {goBack, navigate} from '../../../../platform/navigationUtils';
 import {useSettings} from './useSettings';
 import {PrimaryView} from '../../../../ui/atoms/PrimaryView';
 import {PrimaryText} from '../../../../ui/atoms/PrimaryText';
 import {useFormatAmount} from '../../../../ui/hooks/useFormatAmount';
 import {getWeekdayNames} from '../../../../platform/dateFormat';
-import {gs, hitSlop} from '../../../../ui/globalStyles';
+import {WEEK_START_NAME_INDEX} from '../../../../platform/weekStart';
+import {gs} from '../../../../ui/globalStyles';
 import {DataErrorBanner} from '../../../../ui/atoms/DataErrorBanner';
 import {SettingsRow} from '../../components/SettingsRow';
 import {SettingsSection} from '../../components/SettingsSection';
+import {ToggleRow} from '../../../../ui/molecules/ToggleRow';
+import {ProSection} from '../../components/ProSection';
 import {logRejection} from '../../../../platform/errorLog';
 import {useExportFile} from './useExportFile';
 import {useSettingsSheets} from './useSettingsSheets';
 import {MigrationRetryCard} from './MigrationRetryCard';
+import {ProSlot} from '../../../../ui/atoms/ProSlot';
+import {useAutoBackupSummary} from '../../../../ui/hooks/useAutoBackupSummary';
+import {useMonthStartSetting} from '../../hooks/useMonthStartSetting';
+import {LANGUAGES} from '../../languages';
+
+/** Coming up: what repeats, with "Add recurring entry" (B7). */
+const openComingUp = () => navigate('RecurringScreen');
+/** C-24: the bundled licence notices, a pushed page like "What leaves this device". */
+const openLicences = () => navigate('LicencesScreen');
 
 export const SettingsScreen = () => {
   const {t} = useTranslation();
   const settings = useSettings();
   const {appVersion, colors, userName, preferences, budget, links, data} = settings;
   const formatAmount = useFormatAmount();
-  const {exportData, exportCsvFile} = useExportFile(data.onExportResult, data.requestStorageViaDialog);
+  const {exportData, exportCsvFile, exporting} = useExportFile(data.onExportResult, data.requestStorageViaDialog);
   const {
     openBudgetSheet,
     openCurrencySheet,
     openNoiseFloor,
-    openProInfo,
     openWeekStartPicker,
     openThemePicker,
     openNameSheet,
     openLanguagePicker,
   } = useSettingsSheets(settings);
-  const weekStartLabel = getWeekdayNames()[preferences.weekStart.day === 'monday' ? 1 : 0];
+  const autoBackup = useAutoBackupSummary();
+  const monthStart = useMonthStartSetting();
+  const weekStartLabel = getWeekdayNames()[WEEK_START_NAME_INDEX[preferences.weekStart.day]];
 
   const handleOpenDiagnostics = useCallback(() => {
     navigate('DiagnosticsScreen');
@@ -45,24 +58,18 @@ export const SettingsScreen = () => {
   // the note in PrimaryView.
   return (
     <PrimaryView colors={colors}>
+      {/* P4-H16: the pushed bar, as every pushed screen has; the banner under it, as elsewhere. */}
+      <AppBar variant="pushed" title={t('settings.title')} onBack={() => goBack()} />
       <DataErrorBanner domains={['budget', 'category', 'currency']} />
-      <View style={[gs.rowCenter, gs.gap10, gs.mt5p]}>
-        <TouchableOpacity
-          onPress={() => goBack()}
-          hitSlop={hitSlop}
-          accessibilityRole="button"
-          accessibilityLabel={t('common.goBack')}>
-          <Icon name="arrow-left" size={22} color={colors.primaryText} />
-        </TouchableOpacity>
-        <PrimaryText size={22} weight="semibold" accessibilityRole="header">
-          {t('settings.title')}
-        </PrimaryText>
-      </View>
       <ScrollView
+        // F29 / I-114: no row takes a tap while an export's share sheet is out (a tap that closed it went through).
+        pointerEvents={exporting ? 'none' : 'auto'}
         showsVerticalScrollIndicator={false}
         keyboardShouldPersistTaps="handled"
         contentContainerStyle={gs.pb80}>
         <MigrationRetryCard onRetry={data.retryMigrations} />
+
+        <ProSection exportData={exportData} />
 
         <SettingsSection title={t('settings.sectionPersonalization')}>
           <SettingsRow
@@ -78,151 +85,101 @@ export const SettingsScreen = () => {
             onPress={openThemePicker}
           />
           <SettingsRow icon="user" label={t('settings.name')} value={userName} onPress={openNameSheet} />
+          {/* The thesis: the currency is only how amounts are shown (canvas a-settings: "₹ INR"). */}
           <SettingsRow
             icon="banknote"
             label={t('settings.currency')}
+            value={[preferences.currency.symbol, preferences.currency.code].filter(Boolean).join(' ')}
             onPress={openCurrencySheet}
-            valueNode={
-              <View style={gs.itemsEnd}>
-                <PrimaryText size={13} color={colors.secondaryText} variant="number">
-                  {preferences.currency.symbol}
-                </PrimaryText>
-                <PrimaryText size={10} color={colors.secondaryText}>
-                  {preferences.currency.name}
-                </PrimaryText>
-              </View>
-            }
           />
           <SettingsRow
             icon="target"
             label={t('settings.budget')}
-            // Names the month it edits: the one Home and Reports show, which may not be this month.
-            subtitle={t('settings.budgetSubtitleMonth', {month: budget.monthLabel})}
+            // Names the month it edits: the one Home and Reports show, which may not be this month (ST1).
+            subtitle={
+              budget.isCurrentMonth
+                ? t('settings.budgetSubtitleMonth', {month: budget.rowMonth})
+                : t('settings.budgetSubtitleOtherMonth', {month: budget.rowMonth})
+            }
             value={budget.current ? formatAmount(budget.current.amount) : undefined}
             onPress={openBudgetSheet}
           />
-          <SettingsRow
-            icon="globe"
-            label={t('settings.language')}
-            value={t('settings.currentLanguage')}
-            onPress={openLanguagePicker}
-          />
+          {/* N181: a choice of one is no choice; the row comes back with a second language. */}
+          {LANGUAGES.length > 1 ? (
+            <SettingsRow
+              icon="globe"
+              label={t('settings.language')}
+              value={t('settings.currentLanguage')}
+              onPress={openLanguagePicker}
+            />
+          ) : null}
           <SettingsRow
             icon="calendar-days"
             label={t('settings.weekStart')}
             value={weekStartLabel}
             onPress={openWeekStartPicker}
           />
+          {/* 3.0 (P11): the day the user's month starts on (salary day). Pro; without it months are calendar months. */}
+          <ProSlot feature="monthStart">
+            <SettingsRow
+              icon="calendar"
+              label={t('settings.monthStart')}
+              value={monthStart.label}
+              onPress={monthStart.open}
+            />
+          </ProSlot>
+          {/* B7 (F159): Coming up, and "Add recurring entry" in it, reachable before the first rule exists. */}
+          <ProSlot feature="recurring">
+            <SettingsRow icon="repeat" label={t('recurring.title')} onPress={openComingUp} />
+          </ProSlot>
           {/* Issue #40: a stray swipe deleted a loan record. Off = edit/delete
               move behind a long-press menu on every list row. */}
-          <SettingsRow
+          <ToggleRow
             icon="arrow-left-right"
-            label={t('settings.swipeActions')}
-            subtitle={t('settings.swipeActionsSubtitle')}
-            onPress={() => preferences.swipeActions.set(!preferences.swipeActions.enabled)}
-            hideChevron
-            valueNode={
-              <View pointerEvents="none" importantForAccessibility="no-hide-descendants" accessibilityElementsHidden>
-                <Switch
-                  value={preferences.swipeActions.enabled}
-                  trackColor={{false: colors.secondaryAccent, true: colors.accentGreen}}
-                />
-              </View>
-            }
-            accessibilityRole="switch"
-            accessibilityState={{checked: preferences.swipeActions.enabled}}
+            title={t('settings.swipeActions')}
+            value={preferences.swipeActions.enabled}
+            onValueChange={preferences.swipeActions.set}
           />
           {/* 2.8: off (the default) keeps amount fields a plain number keyboard. */}
-          <SettingsRow
+          <ToggleRow
             icon="calculator"
-            label={t('settings.calculator')}
-            subtitle={t('settings.calculatorSubtitle')}
-            onPress={() => preferences.calculator.set(!preferences.calculator.enabled)}
-            hideChevron
-            valueNode={
-              <View pointerEvents="none" importantForAccessibility="no-hide-descendants" accessibilityElementsHidden>
-                <Switch
-                  value={preferences.calculator.enabled}
-                  trackColor={{false: colors.secondaryAccent, true: colors.accentGreen}}
-                />
-              </View>
-            }
-            accessibilityRole="switch"
-            accessibilityState={{checked: preferences.calculator.enabled}}
+            title={t('settings.calculator')}
+            value={preferences.calculator.enabled}
+            onValueChange={preferences.calculator.set}
           />
           {/* 2.8 widgets: off writes "••••" instead of every figure into the widget's storage. */}
-          <SettingsRow
+          <ToggleRow
             icon="eye-off"
-            label={t('settings.widgetAmounts')}
-            subtitle={t('settings.widgetAmountsSubtitle')}
-            onPress={() => preferences.widgetAmounts.set(!preferences.widgetAmounts.shown)}
-            hideChevron
-            valueNode={
-              <View pointerEvents="none" importantForAccessibility="no-hide-descendants" accessibilityElementsHidden>
-                <Switch
-                  value={preferences.widgetAmounts.shown}
-                  trackColor={{false: colors.secondaryAccent, true: colors.accentGreen}}
-                />
-              </View>
-            }
-            accessibilityRole="switch"
-            accessibilityState={{checked: preferences.widgetAmounts.shown}}
+            title={t('settings.widgetAmounts')}
+            value={preferences.widgetAmounts.shown}
+            onValueChange={preferences.widgetAmounts.set}
           />
         </SettingsSection>
 
         <SettingsSection title={t('settings.sectionData')}>
-          <SettingsRow
-            icon="download"
-            label={t('settings.exportData')}
-            subtitle={t('settings.exportSubtitle')}
-            onPress={() => logRejection(exportData())}
-          />
+          {/* 3.0 (P10): Pro's automatic encrypted backup. Restoring one is never gated (onboarding). */}
+          <ProSlot feature="cloudBackup">
+            <SettingsRow
+              icon={autoBackup.problem ? 'shield-alert' : 'shield-check'}
+              label={t('settings.autoBackup')}
+              subtitle={autoBackup.text}
+              onPress={() => navigate('AutoBackupScreen')}
+            />
+          </ProSlot>
+          <SettingsRow icon="download" label={t('settings.exportData')} onPress={() => logRejection(exportData())} />
           <SettingsRow
             icon="file-spreadsheet"
             label={t('settings.exportCsv')}
-            subtitle={t('settings.exportCsvSubtitle')}
             onPress={() => logRejection(exportCsvFile())}
-          />
-          <SettingsRow
-            icon="trash-2"
-            label={t('settings.deleteAllData')}
-            subtitle={t('settings.deleteSubtitle')}
-            onPress={() => logRejection(data.deleteAllData(exportData))}
-            destructive
           />
         </SettingsSection>
 
         <SettingsSection title={t('settings.sectionAbout')}>
-          <SettingsRow
-            icon="bug"
-            label={t('settings.reportBug')}
-            subtitle={t('settings.reportBugSubtitle')}
-            onPress={links.reportBug}
-          />
-          <SettingsRow
-            icon="message-circle"
-            label={t('settings.community')}
-            subtitle={t('settings.communitySubtitle')}
-            onPress={links.community}
-          />
-          <SettingsRow
-            icon="star"
-            label={t('settings.rateApp')}
-            subtitle={t('settings.rateAppSubtitle')}
-            onPress={links.rateApp}
-          />
-          <SettingsRow
-            icon="code"
-            label={t('settings.sourceCode')}
-            subtitle={t('settings.sourceCodeSubtitle')}
-            onPress={links.github}
-          />
-          <SettingsRow
-            icon="activity"
-            label={t('settings.diagnostics')}
-            subtitle={t('settings.diagnosticsSubtitle')}
-            onPress={handleOpenDiagnostics}
-          />
+          <SettingsRow icon="bug" label={t('settings.reportBug')} onPress={links.reportBug} />
+          <SettingsRow icon="message-circle" label={t('settings.community')} onPress={links.community} />
+          <SettingsRow icon="star" label={t('settings.rateApp')} onPress={links.rateApp} />
+          <SettingsRow icon="code" label={t('settings.sourceCode')} onPress={links.github} />
+          <SettingsRow icon="activity" label={t('settings.diagnostics')} onPress={handleOpenDiagnostics} />
           <SettingsRow
             icon="wifi-off"
             label={t('settings.whatLeavesDevice')}
@@ -231,21 +188,24 @@ export const SettingsScreen = () => {
           />
           <SettingsRow icon="shield" label={t('settings.privacyPolicy')} onPress={links.privacyPolicy} />
           <SettingsRow icon="file-text" label={t('settings.termsAndConditions')} onPress={links.terms} />
-          <SettingsRow
-            icon="sparkles"
-            label={t('settings.zeroPro')}
-            subtitle={t('settings.zeroProSubtitle')}
-            onPress={openProInfo}
-          />
+          <SettingsRow icon="book-open" label={t('settings.licences')} onPress={openLicences} />
           <SettingsRow icon="info" label={t('settings.version')} value={`v${appVersion}`} />
         </SettingsSection>
 
-        <View style={[gs.mt20, gs.mb10, gs.center, gs.gap2]}>
-          <PrimaryText size={11} color={colors.secondaryText}>
+        {/* ST9: the one row that removes everything, alone and last, in danger. */}
+        <SettingsSection>
+          <SettingsRow
+            icon="trash-2"
+            label={t('settings.deleteAllData')}
+            onPress={() => logRejection(data.deleteAllData(exportData))}
+            destructive
+          />
+        </SettingsSection>
+
+        {/* D-K: zero is global, so no "Made with passion in India". */}
+        <View style={[gs.mt20, gs.mb10, gs.center]}>
+          <PrimaryText token="meta" color={colors.secondaryText}>
             {t('settings.footerTagline')}
-          </PrimaryText>
-          <PrimaryText size={11} color={colors.secondaryText}>
-            {t('settings.footerMadeWith')}
           </PrimaryText>
         </View>
       </ScrollView>
