@@ -11,22 +11,38 @@
  * and the sheet is moving for the whole of its opening and again when it shifts for the pad. The
  * layouts come first and the sheet comes to rest after, so the scroll asked for on layout was
  * undone. The body now shows the field again when the sheet reports it is at rest (100).
+ *
+ * S-013 (build T5, iPhone 17 simulator: the app closed on Remove budget with the pad up). The body
+ * now rests scrolled while the pad is up. Closing sends the pad away, the body grew while the sheet
+ * was sliding off, iOS pulled the scroll back into range and the library's scroll worklet answered
+ * that scroll event on the main thread and threw. From the moment the library says it is about to
+ * close, the body keeps the height it has and asks for no scroll at all.
  */
 import React from 'react';
-import {ScrollView} from 'react-native';
+import {ScrollView, StyleSheet} from 'react-native';
 import {fireEvent, screen} from '@testing-library/react-native';
 import {BudgetSheet} from '../../../../src/ui/sheets/BudgetSheet';
 import {renderInApp} from '../../../harness/render';
 import type {BudgetScopeList} from '../../../../src/domain/budgetScopes';
 
 jest.mock('react-i18next', () => require('../../../harness/mocks/reactI18next'));
-// The harness sheet, in a view that keeps the sheet's position report as a prop the suite can fire.
+// The harness sheet, in a view that keeps the sheet's reports (position, about to close, open) as
+// props the suite can fire.
 jest.mock('../../../../src/ui/molecules/CustomBottomSheet', () => {
   const {View: MockView} = require('react-native');
   const {CustomBottomSheet: MockDrawn} = require('../../../harness/mocks/bottomSheet');
   return {
-    CustomBottomSheet: (props: {onPositionChange?: (percent: number) => void; children: React.ReactNode}) => (
-      <MockView testID="mock-sheet" onPositionChange={props.onPositionChange}>
+    CustomBottomSheet: (props: {
+      onPositionChange?: (percent: number) => void;
+      onBeforeClose?: () => void;
+      onOpen?: () => void;
+      children: React.ReactNode;
+    }) => (
+      <MockView
+        testID="mock-sheet"
+        onPositionChange={props.onPositionChange}
+        onBeforeClose={props.onBeforeClose}
+        onOpen={props.onOpen}>
         <MockDrawn {...props} />
       </MockView>
     ),
@@ -115,5 +131,53 @@ describe('on opening, in the order the iPhone gives (layouts first, the sheet at
     await sheetAt(60);
     await sheetAt(99);
     expect(scrollTo).not.toHaveBeenCalled();
+  });
+});
+
+describe('closing with the number pad up (S-013)', () => {
+  const sheetAt = (percent: number) => fireEvent(screen.getByTestId('mock-sheet'), 'positionChange', percent);
+  /** The library says this in every way of closing (Remove budget, Save, X, a swipe, the backdrop, Back), before it sends the pad away. */
+  const aboutToClose = () => fireEvent(screen.getByTestId('mock-sheet'), 'beforeClose');
+  const bodyStyle = () => StyleSheet.flatten(screen.getByTestId('budget-body').props['style']);
+
+  /** A saved one-month budget, open and at rest with the pad up: the body rests scrolled to the field. */
+  const openScrolled = async () => {
+    await open([
+      {categoryId: '', name: 'Overall', isRecurring: false, currentAmount: 40000},
+      {categoryId: 'food', name: 'Food', isRecurring: true},
+    ]);
+    await layout('budget-amount-place', 250, 74);
+    await layout('budget-body', 0, 180);
+    await sheetAt(100);
+    expect(lastScroll()).toEqual({y: 152, animated: false});
+    scrollTo.mockClear();
+  };
+
+  it('keeps the body at the height it has, so the pad leaving cannot resize it under a scroll', async () => {
+    await openScrolled();
+    expect(bodyStyle().height).toBeUndefined();
+    await aboutToClose();
+    expect(bodyStyle().height).toBe(180);
+  });
+
+  it('asks for no scroll once the close has begun: not on a layout, not on a position report', async () => {
+    await openScrolled();
+    await aboutToClose();
+    // The sheet slides off and the pad goes: whatever is reported from here on is left alone.
+    await sheetAt(80);
+    await layout('budget-body', 0, 420);
+    await layout('budget-amount-place', 250, 96);
+    await sheetAt(100);
+    await sheetAt(0);
+    expect(scrollTo).not.toHaveBeenCalled();
+  });
+
+  it('shows the field again if the same sheet is opened again', async () => {
+    await openScrolled();
+    await aboutToClose();
+    await fireEvent(screen.getByTestId('mock-sheet'), 'open');
+    expect(bodyStyle().height).toBeUndefined();
+    await sheetAt(100);
+    expect(lastScroll()).toEqual({y: 152, animated: false});
   });
 });

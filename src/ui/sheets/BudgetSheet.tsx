@@ -131,14 +131,38 @@ export const BudgetSheet: React.FC<SheetProps<'budget-sheet'>> = React.memo(prop
   // (opening, or shifting for the pad: its use-worklet-scrollable.js), and on the iPhone the
   // layouts come while it still moves, so the scroll asked for here was undone. The sheet says when
   // it is at rest (100), and the body shows the field again then.
+  //
+  // S-013: the body now rests scrolled while the pad is up. Every way of closing sends the pad
+  // away, so the body grew while the sheet slid off, iOS pulled the scroll back into range from
+  // inside that layout pass, and the library's scroll worklet answered the scroll event on the
+  // main thread (the sheet is not at rest, so it puts the old offset back) and threw: the app
+  // closed. From the moment the library says it is about to close, the body keeps the height it
+  // has, so the pad leaving cannot resize it and no scroll event comes, and nothing here asks for
+  // a scroll again. A new opening of the same sheet starts over.
   const bodyRef = useRef<React.ElementRef<typeof ScrollView>>(null);
   const bodyHeight = useRef(0);
   const fieldBottom = useRef(0);
+  const closing = useRef(false);
+  const [heldHeight, setHeldHeight] = useState<number>();
   const showField = useCallback(() => {
-    if (bodyHeight.current > 0 && fieldBottom.current > 0) {
+    if (!closing.current && bodyHeight.current > 0 && fieldBottom.current > 0) {
       bodyRef.current?.scrollTo({y: Math.max(0, fieldBottom.current - bodyHeight.current), animated: false});
     }
   }, []);
+  const handleBeforeClose = useCallback(() => {
+    closing.current = true;
+    if (bodyHeight.current > 0) {
+      setHeldHeight(bodyHeight.current);
+    }
+  }, []);
+  const handleOpen = useCallback(() => {
+    closing.current = false;
+    setHeldHeight(undefined);
+  }, []);
+  const bodyStyle = useMemo(
+    () => (heldHeight === undefined ? gs.flexShrink : [gs.flexShrink, {height: heldHeight}]),
+    [heldHeight],
+  );
   const handleBodyLayout = useCallback(
     ({nativeEvent: {layout}}: LayoutChangeEvent) => {
       bodyHeight.current = layout.height;
@@ -219,7 +243,9 @@ export const BudgetSheet: React.FC<SheetProps<'budget-sheet'>> = React.memo(prop
           void SheetManager.hide(props.sheetId);
         },
       }}
+      onOpen={handleOpen}
       onClose={handleClose}
+      onBeforeClose={handleBeforeClose}
       onPositionChange={handlePosition}
       gestureEnabled>
       {/* F95c (I-014): with the number pad up the sheet is held to the room above it. The body scrolls
@@ -228,7 +254,7 @@ export const BudgetSheet: React.FC<SheetProps<'budget-sheet'>> = React.memo(prop
         ref={bodyRef}
         onLayout={handleBodyLayout}
         testID="budget-body"
-        style={gs.flexShrink}
+        style={bodyStyle}
         keyboardShouldPersistTaps="handled"
         showsVerticalScrollIndicator={false}>
         <View style={[gs.px20, gs.pt5]}>

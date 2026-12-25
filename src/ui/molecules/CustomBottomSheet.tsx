@@ -63,6 +63,12 @@ interface CustomBottomSheetProps {
    * rest, so a sheet that scrolls its own body asks again at 100 (S-004). Keep it stable.
    */
   onPositionChange?: (percent: number) => void;
+  /**
+   * The library is about to close the sheet, whichever way it was asked (a button's hide, the
+   * close, a swipe, the backdrop, Back): called before it sends the keyboard away and starts the
+   * slide. A sheet that scrolls its own body stops there (S-013).
+   */
+  onBeforeClose?: () => void;
 }
 
 function CustomBottomSheetComponent({
@@ -80,6 +86,7 @@ function CustomBottomSheetComponent({
   onOpen,
   onClose,
   onPositionChange,
+  onBeforeClose,
 }: Readonly<CustomBottomSheetProps>) {
   const colors = useThemeColors();
   const safeAreaInsets = useSafeAreaInsets();
@@ -115,6 +122,11 @@ function CustomBottomSheetComponent({
     markSheetShown(sheetId, false);
     onClose?.();
   }, [onClose, sheetId]);
+
+  // The library hands over the sheet's return value; zero's sheets have none to read here.
+  const handleBeforeClose = useCallback(() => {
+    onBeforeClose?.();
+  }, [onBeforeClose]);
 
   const handleClosePress = useCallback(() => {
     if (header?.onClosePress) {
@@ -164,6 +176,7 @@ function CustomBottomSheetComponent({
       onOpen={handleOpen}
       onClose={handleClose}
       onChange={onPositionChange}
+      onBeforeClose={handleBeforeClose}
       enableGesturesInScrollView={true}
       drawUnderStatusBar={true}
       safeAreaInsets={safeAreaInsets}

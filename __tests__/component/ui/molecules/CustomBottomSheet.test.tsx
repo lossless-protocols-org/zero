@@ -22,15 +22,17 @@ jest.mock('react-native-actions-sheet', () => {
     onOpen,
     onClose,
     onChange,
+    onBeforeClose,
   }: {
     CustomHeaderComponent?: unknown;
     children?: unknown;
     onOpen?: () => void;
     onClose?: () => void;
     onChange?: (position: number) => void;
+    onBeforeClose?: () => void;
   }) => (
     // The library's open, close and position report, kept as props the suite can call.
-    <MockView testID="mock-sheet" onOpen={onOpen} onClose={onClose} onChange={onChange}>
+    <MockView testID="mock-sheet" onOpen={onOpen} onClose={onClose} onChange={onChange} onBeforeClose={onBeforeClose}>
       {/* The sheet passes a rendered header element (or null / undefined) and its children: both are nodes. */}
       {CustomHeaderComponent as React.ReactNode}
       {children as React.ReactNode}
@@ -117,4 +119,17 @@ it('hands the sheet’s position to a sheet that asks for it (S-004: 100 is the 
   );
   await fireEvent(screen.getByTestId('mock-sheet'), 'change', 100);
   expect(onPositionChange).toHaveBeenCalledWith(100);
+});
+
+it('tells a sheet that asks when the library is about to close it (S-013: before the keyboard is sent away)', async () => {
+  const onBeforeClose = jest.fn();
+  await renderWithTheme(
+    <CustomBottomSheet sheetId="budget-sheet" header={{title: 'Budget'}} onBeforeClose={onBeforeClose}>
+      <View />
+    </CustomBottomSheet>,
+  );
+  // The library passes what the sheet returns; the wrapper's callers get no argument.
+  await fireEvent(screen.getByTestId('mock-sheet'), 'beforeClose', {some: 'data'});
+  expect(onBeforeClose).toHaveBeenCalledTimes(1);
+  expect(onBeforeClose).toHaveBeenCalledWith();
 });
