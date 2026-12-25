@@ -40,7 +40,7 @@ const openLink = (url: string): void => {
  * free, the plans as one choice, and one button that buys the chosen plan with
  * its terms in full right above it (owner 2026-12-14). The prices are the
  * store's own text. Opened only by a tap: the Settings row, the icon in
- * Home's bar, the what's-new screen or the ended notice; nothing opens it by itself.
+ * a tab's bar, the what's-new screen or the ended notice; nothing opens it by itself.
  */
 export const UpgradeSheet: React.FC<SheetProps<'upgrade-sheet'>> = ({sheetId}) => {
   const {t} = useTranslation();

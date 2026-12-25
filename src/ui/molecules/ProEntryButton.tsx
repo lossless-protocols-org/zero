@@ -12,8 +12,8 @@ import {useThemeColors} from '../hooks/useThemeColors';
 const CAN_START: readonly EntitlementState[] = ['none', 'expired', 'revoked'];
 
 /**
- * The quiet way to zero Pro from Home (owner 2026-12-25, replacing "only the Settings row" of
- * decision 14): one icon in Home's bar, beside the Settings gear, the same mark the What's new
+ * The quiet way to zero Pro from every tab (owner 2026-12-25, replacing "only the Settings row" of
+ * decision 14): one icon in each tab's bar (AppBar `tab`), beside the Settings gear, the same mark the What's new
  * screen carries. It opens the upgrade sheet when tapped and does nothing by itself: no badge,
  * no dot, no count, no message.
  *
@@ -39,7 +39,7 @@ export const ProEntryButton: React.FC = () => {
       accessibilityLabel={t('pro.title')}
       accessibilityHint={t('pro.rowSubtitle')}
       onPress={open}
-      testID="home-pro-entry"
+      testID="pro-entry"
     />
   );
 };

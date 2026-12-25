@@ -82,7 +82,7 @@ describe('E-04 and owner decision 9: What’s new tells a 2.8 user what moved', 
     expect(text('pro.whatsNewMoved')).toBe('Money in is now on Home. Debts have their own tab.');
     // Owner 2026-12-25: Pro is also behind the icon in Home's bar, and the line says so; still no reminders.
     expect(text('pro.whatsNewWhere')).toBe(
-      'Find it any time in Settings, or from the sparkle at the top of Home. zero will never interrupt you about it.',
+      'Find it any time in Settings, or from the sparkle at the top of any tab. zero will never interrupt you about it.',
     );
   });
 });

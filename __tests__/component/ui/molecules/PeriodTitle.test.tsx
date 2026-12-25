@@ -46,6 +46,16 @@ const show = async (props: Partial<Props> = {}) => {
   return {onShift, onOpenPicker};
 };
 
+it("a tab's title (Home) hangs its first chevron into the gutter, so its stroke starts where the words below do", async () => {
+  await show({testID: 'period'});
+  expect(StyleSheet.flatten(screen.getByTestId('period').props.style).marginLeft).toBe(-20);
+});
+
+it('a title in content (Reports, Trends) does not hang', async () => {
+  await show({testID: 'period', size: 'bar'});
+  expect(StyleSheet.flatten(screen.getByTestId('period').props.style).marginLeft).toBeUndefined();
+});
+
 describe('the words', () => {
   it('this year: the month name alone, read in full', async () => {
     await show();

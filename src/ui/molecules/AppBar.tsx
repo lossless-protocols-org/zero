@@ -1,6 +1,7 @@
 import React, {type ReactNode} from 'react';
 import {Platform, StyleSheet, View} from 'react-native';
 import {useTranslation} from 'react-i18next';
+import {ProEntryButton} from './ProEntryButton';
 import {IconButton} from '../atoms/IconButton';
 import type {IconName} from '../atoms/IconRegistry';
 import {PrimaryText} from '../atoms/PrimaryText';
@@ -79,7 +80,7 @@ const Title: React.FC<{title: string | ReactNode; token: 'screenTitle' | 'barTit
 
 /**
  * The one bar (design audit 2026-12, D-A, D-E; B5 build spec §1). Four
- * variants: `tab` (a tab's root: the title at 24 and the Settings gear),
+ * variants: `tab` (a tab's root: the title at 24, the zero Pro entry for someone not paying, and the Settings gear),
  * `pushed` (back, the title at 17, one trailing action), `form` (close or
  * back, the title) and `sheet` (CustomBottomSheet's header: the
  * title and a close). 56 high and 8 below; the top inset is the screen's.
@@ -105,6 +106,8 @@ export const AppBar: React.FC<AppBarProps> = props => {
             // A fixed list: an action's place is its identity.
             <React.Fragment key={index}>{action}</React.Fragment>
           ))}
+          {/* The quiet way to zero Pro, on every tab: drawn only for someone who could start it. */}
+          <ProEntryButton />
           <IconButton
             icon="settings"
             accessibilityLabel={t('common.openSettings')}

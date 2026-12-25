@@ -96,7 +96,7 @@ const PeriodTitleView: React.FC<PeriodTitleProps> = ({
     );
   }
   return (
-    <View testID={testID} style={styles.row}>
+    <View testID={testID} style={[styles.row, size === 'screen' ? styles.hang : undefined]}>
       <IconButton icon="chevron-left" accessibilityLabel={t('home.previousMonth')} onPress={() => onShift(-1)} />
       {title}
       <IconButton
@@ -117,6 +117,9 @@ export const PeriodTitle = React.memo(PeriodTitleView);
 
 const styles = StyleSheet.create({
   row: {flexDirection: 'row', alignItems: 'center', flexShrink: 1},
+  // A tab's title starts on the screen's gutter, as the words under it do. The chevron's stroke is
+  // 8 inside its 24 glyph, and the glyph 12 inside its 48 box: the box hangs 20 so the stroke is there.
+  hang: {marginLeft: -20},
   title: {flexDirection: 'row', alignItems: 'center', gap: SPACE.xs, flexShrink: 1},
   target: {minHeight: 48},
   shrink: {flexShrink: 1},
