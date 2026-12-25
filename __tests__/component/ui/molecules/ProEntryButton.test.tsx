@@ -65,7 +65,7 @@ it('goes away when Pro starts, without a restart', async () => {
 it("is in a tab's bar, just before the Settings gear, whatever the tab", async () => {
   setEntitlement({state: 'none'});
   await renderWithTheme(<AppBar variant="tab" title="Debts" />);
-  const labels = screen.getAllByRole('button').map(node => node.props.accessibilityLabel);
+  const labels = screen.getAllByRole('button').map(node => node.props['accessibilityLabel']);
   expect(labels).toEqual(['pro.title', 'common.openSettings']);
 });
 
