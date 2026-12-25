@@ -73,3 +73,37 @@ it('under 2× keeps a tag beside the title', async () => {
   await renderWithTheme(<Row icon="zap" title="Electricity bill" titleAccessory={<Switch testID="tag" />} />);
   expect(flat(screen.getByTestId('row-title-line').props['style']).flexDirection).toBe('row');
 });
+
+/**
+ * S-010 (25 Dec run, BAK-016, BAK-019; iPhone): on Automatic backup, after the text size went from
+ * the largest back to the default with the screen open, the Folder row's "Change" was cut to "Cha"
+ * and its arrow was off the card. The words' box was kept from the stacked layout, and Yoga keeps a
+ * kept box's old flex basis (there its height, about 270 pt) once it becomes the row's `flex: 1`
+ * child: it cannot shrink, so what sits at the end is pushed out. The words are made anew when the
+ * row changes between its two layouts.
+ */
+it('makes the words anew when the row goes from stacked back to one line', async () => {
+  mockWindow.fontScale = 3.1;
+  const row = (onPress: () => void) => (
+    <Row icon="folder-open" title="Folder" subtitle="On My iPhone · sim2bak3" value="Change" onPress={onPress} />
+  );
+  const view = await renderWithTheme(row(() => undefined));
+  const stackedWords = screen.getByTestId('row-title-line').parent;
+
+  mockWindow.fontScale = 1;
+  await view.rerender(row(() => undefined));
+
+  expect(flat(screen.getByTestId('row-body').props['style']).flexDirection).toBe('row');
+  expect(screen.getByTestId('row-title-line').parent).not.toBe(stackedWords);
+  // What sits at the end is still there, after the words.
+  expect(screen.getByTestId('row-value-end')).toBeTruthy();
+  expect(screen.getByTestId('row-chevron')).toBeTruthy();
+});
+
+it('keeps the words while the row stays in one layout', async () => {
+  const row = (subtitle: string) => <Row icon="folder-open" title="Folder" subtitle={subtitle} value="Change" />;
+  const view = await renderWithTheme(row('On My iPhone · a'));
+  const words = screen.getByTestId('row-title-line').parent;
+  await view.rerender(row('On My iPhone · b'));
+  expect(screen.getByTestId('row-title-line').parent).toBe(words);
+});

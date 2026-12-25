@@ -229,7 +229,10 @@ const RowView: React.FC<RowProps> = ({
   );
   const hasEnd = Boolean(trailing) || showChevron;
   const words = (
-    <View style={[stacked ? null : gs.flex1, styles.texts]}>
+    // Keyed by the layout (S-010): made anew when the row goes between stacked and one line. Kept, the
+    // box carried its stacked flex basis (its height) into the line, where Yoga does not replace it
+    // with `flex: 1`'s zero, and it pushed the value and the chevron off the card.
+    <View key={stacked ? 'stacked' : 'line'} style={[stacked ? null : gs.flex1, styles.texts]}>
       {/* Stacked, a tag goes under the title: beside it, it squeezed "Electricity bill" to "Electr / icity" (E-11, W11). */}
       <View testID="row-title-line" style={[stacked ? styles.titleLineStacked : gs.rowCenter, styles.titleLine]}>
         <PrimaryText
