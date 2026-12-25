@@ -12,6 +12,7 @@ import {act, fireEvent, screen} from '@testing-library/react-native';
 import {Keyboard, ScrollView, StyleSheet, TextInput, View, type KeyboardEvent} from 'react-native';
 import RNFS from 'react-native-fs';
 import {pick} from '@react-native-documents/picker';
+import {usePreventRemove} from '@react-navigation/native';
 import {ExistingUserScreen} from '../../../../../src/features/onboarding/screens/ExistingUserScreen';
 import {useExistingUser} from '../../../../../src/features/onboarding/screens/ExistingUserScreen/useExistingUser';
 import {MAX_IMPORT_BYTES} from '../../../../../src/data/backup/import/loadBackupFile';
@@ -176,19 +177,72 @@ describe('a locked backup', () => {
     expect(result.current.uploadMessage).toBe('existingUser.enterPassphrase');
   });
 
-  it('B129: picked after a finished restore, the screen says why it asks for a passphrase, once', async () => {
-    await renderInApp(<ExistingUserScreen />);
-    await fireEvent.press(screen.getByText('existingUser.tapToSelect'));
-    expect(await done()).toBeTruthy();
+  // S-014 (run 2026-12-25, iPhone 17 simulator) narrowed B129 and F17: with the first file's
+  // "Restored" card and "All done" list left around the new file's passphrase form, the screen read
+  // as two files at once, with two file buttons and Continue on. While the locked file waits the
+  // screen is the locked card alone; the finished restore is kept and comes back if it is put down.
+  describe('picked after a finished restore (B129, S-014)', () => {
+    const restoredThenLocked = async () => {
+      await renderInApp(<ExistingUserScreen />);
+      await fireEvent.press(screen.getByText('existingUser.tapToSelect'));
+      expect(await done()).toBeTruthy();
+      pickFile('zero-backup-2026-11-11-a1b2.zbak', null);
+      await fireEvent.press(screen.getByText('existingUser.chooseDifferent'));
+      expect(await screen.findByText('existingUser.unlock')).toBeTruthy();
+    };
+    const leavingBlocked = () => jest.mocked(usePreventRemove).mock.calls.at(-1)?.[0];
+    const nothingOfTheFirstFile = () => {
+      expect(screen.queryByText('zero-backup.json')).toBeNull();
+      expect(screen.queryByText('existingUser.restored')).toBeNull();
+      expect(screen.queryByText('existingUser.allDone')).toBeNull();
+      expect(screen.queryByText('existingUser.syncCategories')).toBeNull();
+      expect(screen.queryByText('existingUser.chooseDifferent')).toBeNull();
+      expect(screen.getByRole('button', {name: 'common.continue'})).toBeDisabled();
+    };
 
-    pickFile('zero-backup-2026-11-11-a1b2.zbak', null);
-    await fireEvent.press(screen.getByText('existingUser.chooseDifferent'));
+    it('the screen says why it asks for a passphrase, once, and shows nothing of the first file', async () => {
+      await restoredThenLocked();
+      expect(screen.getAllByText('existingUser.enterPassphrase')).toHaveLength(1);
+      nothingOfTheFirstFile();
+      // One way to another file, as when the locked file is the first one picked (S-001).
+      expect(screen.getByText('existingUser.chooseAnother')).toBeTruthy();
+      expect(screen.queryByText('existingUser.tapToSelect')).toBeNull();
+    });
 
-    expect(await screen.findByText('existingUser.unlock')).toBeTruthy();
-    expect(screen.getAllByText('existingUser.enterPassphrase')).toHaveLength(1);
-    // The finished restore stays on the card until the new file is consented to (F17).
-    expect(screen.getByText('zero-backup.json')).toBeTruthy();
-    expect(screen.getByText('existingUser.restored')).toBeTruthy();
+    it('the first restore is written all the same: the screen still cannot be left (F02)', async () => {
+      await restoredThenLocked();
+      expect(leavingBlocked()).toBe(true);
+      expect(screen.queryByLabelText('common.goBack')).toBeNull();
+    });
+
+    it('a wrong passphrase does not bring the first file back', async () => {
+      await restoredThenLocked();
+      mockRefusal = 'wrongPassphrase';
+      await fireEvent.changeText(screen.getByLabelText('existingUser.passphraseLabel'), 'wrong');
+      await fireEvent.press(screen.getByText('existingUser.unlock'));
+      expect(await screen.findByText('existingUser.wrongPassphrase')).toBeTruthy();
+      nothingOfTheFirstFile();
+    });
+
+    it('"Choose another file" puts the locked one down: the finished restore and Continue are back (F17)', async () => {
+      await restoredThenLocked();
+      await fireEvent.press(screen.getByText('existingUser.chooseAnother'));
+      expect(screen.getByText('zero-backup.json')).toBeTruthy();
+      expect(screen.getByText('existingUser.restored')).toBeTruthy();
+      expect(screen.getByText('existingUser.allDone')).toBeTruthy();
+      expect(screen.getByText('existingUser.chooseDifferent')).toBeTruthy();
+      expect(screen.queryByText('existingUser.unlock')).toBeNull();
+      expect(screen.getByRole('button', {name: 'common.continue'})).not.toBeDisabled();
+    });
+
+    it('opened and consented to, the card names the new file', async () => {
+      await restoredThenLocked();
+      await fireEvent.changeText(screen.getByLabelText('existingUser.passphraseLabel'), 'right');
+      await fireEvent.press(screen.getByText('existingUser.unlock'));
+      expect(await screen.findByText('zero-backup-2026-11-11-a1b2.zbak', {}, {timeout: 4000})).toBeTruthy();
+      expect(await done()).toBeTruthy();
+      expect(screen.getByRole('button', {name: 'common.continue'})).not.toBeDisabled();
+    });
   });
 
   it('picked first, the card says it once', async () => {

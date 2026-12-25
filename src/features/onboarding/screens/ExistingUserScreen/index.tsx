@@ -101,10 +101,17 @@ export const ExistingUserScreen = () => {
   // S-012: "Open backup" stays in sight above the pinned Continue while the passphrase is typed.
   const openBackupRow = useRef<React.ComponentRef<typeof View>>(null);
 
-  const showSyncProgress = isSyncing || isSyncComplete;
+  // S-014: while a locked file waits for its passphrase the screen is that file's alone. A restore
+  // finished before it is still what the device holds (nothing is touched until the new file opens
+  // and is consented to, F17), but its name, "Restored", its list and Continue are not shown beside
+  // the new file's form; "Choose another file" puts the locked one down and they are back.
+  const restoreShown = isSyncComplete && !needsPassphrase;
+  const shownFileName = needsPassphrase ? null : fileName;
+  const showSyncProgress = isSyncing || restoreShown;
   // Busy from the moment a picked file comes back (or its passphrase is tried) until it is restored or
   // refused: a back meanwhile left the screen while the restore ran on unseen (ONB-014).
   const busy = isOpening || unlocking || isSyncing;
+  // The raw flag, not what is shown: a written restore holds the screen also while a locked file waits.
   const held = busy || isSyncComplete;
   // The on-screen back is hidden then; Android back and iOS swipe-back must not leave either (F02):
   // the restore is under way or written, and the way on is Continue.
@@ -131,7 +138,7 @@ export const ExistingUserScreen = () => {
             onPress={() => logRejection(handleContinue())}
             colors={colors}
             buttonTitle={t('common.continue')}
-            disabled={!isSyncComplete}
+            disabled={!restoreShown}
           />
         </View>
       }>
@@ -149,11 +156,11 @@ export const ExistingUserScreen = () => {
             gs.roundedFull,
             gs.center,
             gs.mr10,
-            {backgroundColor: isSyncComplete ? colors.positiveFill : colors.secondaryAccent},
+            {backgroundColor: restoreShown ? colors.positiveFill : colors.secondaryAccent},
           ]}>
           {busy ? (
             <ActivityIndicator size="small" color={colors.positive} />
-          ) : isSyncComplete ? (
+          ) : restoreShown ? (
             <Icon name="check" size={20} color={colors.onPositiveFill} />
           ) : (
             // A locked file waits: the card says so, it does not ask for a file (S-001).
@@ -161,16 +168,16 @@ export const ExistingUserScreen = () => {
           )}
         </View>
         <View style={gs.flex1}>
-          {fileName ? (
+          {shownFileName ? (
             <>
               <PrimaryText token="meta" weight="medium" numberOfLines={1}>
-                {fileName}
+                {shownFileName}
               </PrimaryText>
               {/* A restore that failed while writing is not still "Restoring…" (B127). */}
               <PrimaryText
                 token="meta"
-                color={isSyncComplete ? colors.positive : syncError ? colors.error : colors.secondaryText}>
-                {isSyncComplete
+                color={restoreShown ? colors.positive : syncError ? colors.error : colors.secondaryText}>
+                {restoreShown
                   ? t('existingUser.restored')
                   : syncError
                     ? t('existingUser.syncError')
@@ -210,7 +217,7 @@ export const ExistingUserScreen = () => {
       )}
 
       {/* O4: plain links in ink, not in the orange of a warning. */}
-      {fileName && !isSyncing && (
+      {shownFileName && !isSyncing && (
         <View style={[gs.mt10, gs.selfStart]}>
           <PrimaryButton
             onPress={() => logRejection(reUpload())}
@@ -225,12 +232,7 @@ export const ExistingUserScreen = () => {
       {/* 3.0 (P10): an encrypted automatic backup asks for its passphrase before anything is restored. */}
       {needsPassphrase ? (
         <View style={gs.mt20}>
-          {/* The card says why while it has no file to name; with an earlier restore on it, this does (B129). */}
-          {fileName ? (
-            <PrimaryText token="meta" color={colors.secondaryText} style={gs.mb10}>
-              {t('existingUser.enterPassphrase')}
-            </PrimaryText>
-          ) : null}
+          {/* The card says why (B129), also after an earlier restore: that one is not shown meanwhile (S-014). */}
           <CustomInput
             colors={colors}
             input={passphrase}
@@ -274,9 +276,9 @@ export const ExistingUserScreen = () => {
           <PrimaryText
             token="body"
             weight="semibold"
-            color={isSyncComplete ? colors.positive : colors.primaryText}
+            color={restoreShown ? colors.positive : colors.primaryText}
             style={gs.mb10}>
-            {isSyncComplete ? t('existingUser.allDone') : t('existingUser.restoring')}
+            {restoreShown ? t('existingUser.allDone') : t('existingUser.restoring')}
           </PrimaryText>
 
           <SyncStatusItem label={t('existingUser.syncProfile')} status={syncStatus.user} colors={colors} />
@@ -349,43 +351,43 @@ export const ExistingUserScreen = () => {
             />
           )}
 
-          {isSyncComplete && syncStats.autoCreated > 0 && (
+          {restoreShown && syncStats.autoCreated > 0 && (
             <PrimaryText token="meta" color={colors.secondaryText} style={gs.mt10}>
               {t('existingUser.recoveredEntries', {count: syncStats.autoCreated})}
             </PrimaryText>
           )}
           {/* Free shows no accounts, moves or repeating entries: nor the notes about them (B125). */}
-          {hasAccounts && isSyncComplete && syncStats.autoCreatedAccounts > 0 && (
+          {hasAccounts && restoreShown && syncStats.autoCreatedAccounts > 0 && (
             <PrimaryText token="meta" color={colors.secondaryText} style={gs.mt10}>
               {t('existingUser.recoveredAccounts', {count: syncStats.autoCreatedAccounts})}
             </PrimaryText>
           )}
-          {hasAccounts && isSyncComplete && syncStats.reassignedToDefaultAccount > 0 && (
+          {hasAccounts && restoreShown && syncStats.reassignedToDefaultAccount > 0 && (
             <PrimaryText token="meta" color={colors.secondaryText} style={gs.mt10}>
               {t('existingUser.reassignedEntries', {count: syncStats.reassignedToDefaultAccount})}
             </PrimaryText>
           )}
-          {isSyncComplete && syncStats.rejectedRefunds > 0 && (
+          {restoreShown && syncStats.rejectedRefunds > 0 && (
             <PrimaryText token="meta" color={colors.secondaryText} style={gs.mt10}>
               {t('existingUser.leftOutRefunds', {count: syncStats.rejectedRefunds})}
             </PrimaryText>
           )}
-          {hasAccounts && isSyncComplete && syncStats.rejectedTransfers > 0 && (
+          {hasAccounts && restoreShown && syncStats.rejectedTransfers > 0 && (
             <PrimaryText token="meta" color={colors.secondaryText} style={gs.mt10}>
               {t('existingUser.leftOutTransfers', {count: syncStats.rejectedTransfers})}
             </PrimaryText>
           )}
-          {hasRecurring && isSyncComplete && syncStats.rejectedRules > 0 && (
+          {hasRecurring && restoreShown && syncStats.rejectedRules > 0 && (
             <PrimaryText token="meta" color={colors.secondaryText} style={gs.mt10}>
               {t('existingUser.leftOutRules', {count: syncStats.rejectedRules})}
             </PrimaryText>
           )}
-          {isSyncComplete && syncStats.rejectedBudgets > 0 && (
+          {restoreShown && syncStats.rejectedBudgets > 0 && (
             <PrimaryText token="meta" color={colors.secondaryText} style={gs.mt10}>
               {t('existingUser.leftOutBudgets', {count: syncStats.rejectedBudgets})}
             </PrimaryText>
           )}
-          {isSyncComplete && syncStats.madeByRules > 0 && (
+          {restoreShown && syncStats.madeByRules > 0 && (
             <PrimaryText token="meta" color={colors.secondaryText} style={gs.mt10}>
               {t('existingUser.madeByRules', {count: syncStats.madeByRules})}
             </PrimaryText>
