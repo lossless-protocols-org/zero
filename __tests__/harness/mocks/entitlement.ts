@@ -28,6 +28,11 @@ export const nextStoreAnswer = (entitlement: Partial<Entitlement>, answer: LastS
   afterAsking = {entitlement: {...NO_ENTITLEMENT, ...entitlement}, lastAnswer: answer};
 };
 
+/** What the store last said in this run, without asking it (a build with no store says so at once). */
+export const setLastStoreAnswer = (answer: LastStoreAnswer | null): void => {
+  lastAnswer = answer;
+};
+
 /** "refresh" or "restore", once per call made to the store through the mock. */
 export const storeAsked = (): string[] => asked;
 

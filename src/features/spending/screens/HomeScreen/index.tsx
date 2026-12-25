@@ -6,6 +6,7 @@ import {useTranslation} from 'react-i18next';
 import {navigate} from '../../../../platform/navigationUtils';
 import {TransactionList} from '../../components/TransactionList';
 import {AppBar} from '../../../../ui/molecules/AppBar';
+import {ProEntryButton} from '../../../../ui/molecules/ProEntryButton';
 import {PeriodTitle} from '../../../../ui/molecules/PeriodTitle';
 import {SummaryFigure} from '../../../../ui/molecules/SummaryFigure';
 import {useHome} from './useHome';
@@ -56,6 +57,9 @@ const HOME_DOMAINS = ['expense', 'budget', 'user', 'currency', 'category'];
  * The list's end clears the add button (F97): its 56 dp, its 15 dp offset and a row's breathing
  * room. A footer item, not the content padding, so the list's own layout counts it on both platforms.
  */
+/** Home's own bar action: a fixed list, so the bar never sees a new array (AppBar `actions`). */
+const PRO_ENTRY = [<ProEntryButton key="pro" />] as const;
+
 const fabClearance = <View testID="home-fab-clearance" style={gs.h100} />;
 
 export const HomeScreen = () => {
@@ -255,6 +259,8 @@ export const HomeScreen = () => {
                 testID="home-period"
               />
             }
+            // The quiet way to zero Pro: drawn only for someone who could start it (ProEntryButton).
+            actions={PRO_ENTRY}
           />
         </View>
         {shouldShowTutorial && <SwipeTutorialTooltip onDismiss={dismissTutorial} />}

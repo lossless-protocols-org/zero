@@ -7,9 +7,10 @@ import {SettingsRow} from './SettingsRow';
 import {SettingsSection} from './SettingsSection';
 
 /**
- * Settings → zero Pro (3.0). The first row is the only upgrade entry in the
- * app (plan rule 6): no badge, no banner, and its subtitle says where the
- * purchase stands rather than selling.
+ * Settings → zero Pro (3.0). The first row is the upgrade entry: no badge,
+ * no banner, and its subtitle says where the purchase stands rather than
+ * selling. The only other standing way in is the icon in Home's bar
+ * (ProEntryButton, owner 2026-12-25), which opens the same sheet.
  */
 export const ProSection: React.FC<{
   /** The JSON backup, offered before "Remove Pro data" removes anything (ZERO_3.0_ENTITLEMENT.md §6). */

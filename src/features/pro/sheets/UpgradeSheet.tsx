@@ -12,11 +12,9 @@ import {nativeBilling} from '../../../pro/billing';
 import {isLaunchPriceOn, launchPriceLastDay} from '../../../pro/launchPrice';
 import {regularYearlyPrice} from '../../../pro/regularPrice';
 import type {EntitlementState, StoreProduct} from '../../../pro/schema';
-import {SHIPPED_PRO_FEATURES, type ProFeature} from '../../../pro/features';
 import {trialEndsAt, type UpgradeOffer} from '../../../pro/upgradeOffer';
 import {CustomBottomSheet} from '../../../ui/molecules/CustomBottomSheet';
 import {Icon} from '../../../ui/atoms/Icons';
-import type {IconName} from '../../../ui/atoms/IconRegistry';
 import {PrimaryButton} from '../../../ui/atoms/PrimaryButton';
 import {PrimaryText} from '../../../ui/atoms/PrimaryText';
 import {gs} from '../../../ui/globalStyles';
@@ -27,26 +25,8 @@ import {useProStatus} from '../../../ui/hooks/useProStatus';
 import {useThemeColors} from '../../../ui/hooks/useThemeColors';
 import {BuyBar} from '../components/BuyBar';
 import {PlanOption} from '../components/PlanOption';
+import {shippedHighlights} from '../highlights';
 import {useUpgrade} from '../hooks/useUpgrade';
-
-/**
- * How each Pro feature is described on the sheet. Only the ones in
- * `SHIPPED_PRO_FEATURES` are drawn, so the sheet lists what this build does
- * and nothing it will do later.
- */
-const HIGHLIGHTS = {
-  accounts: {icon: 'landmark', key: 'pro.featureAccounts', more: 'pro.featureAccountsMore'},
-  recurring: {icon: 'repeat', key: 'pro.featureRecurring', more: 'pro.featureRecurringMore'},
-  incomeCategories: {icon: 'wallet', key: 'pro.featureIncome', more: 'pro.featureIncomeMore'},
-  cloudBackup: {icon: 'shield-check', key: 'pro.featureBackup', more: 'pro.featureBackupMore'},
-  monthStart: {icon: 'calendar', key: 'pro.featureMonthStart', more: 'pro.featureMonthStartMore'},
-  trends: {icon: 'trending-up', key: 'pro.featureTrends', more: 'pro.featureTrendsMore'},
-  reports: {icon: 'file-text', key: 'pro.featureReports', more: 'pro.featureReportsMore'},
-} as const satisfies Partial<Record<ProFeature, {icon: IconName; key: string; more: string}>>;
-
-type Described = keyof typeof HIGHLIGHTS;
-// The keys of the literal above, in the order written there (the board's): exactly `Described`.
-const HIGHLIGHT_ORDER = Object.keys(HIGHLIGHTS) as Described[];
 
 /** States in which a subscription is running: its owner is told so, and no second plan is offered. */
 const SUBSCRIBED: readonly EntitlementState[] = ['trial', 'subscribed', 'grace'];
@@ -59,8 +39,8 @@ const openLink = (url: string): void => {
  * The one place zero Pro is sold (3.0): what it adds, that what is free stays
  * free, the plans as one choice, and one button that buys the chosen plan with
  * its terms in full right above it (owner 2026-12-14). The prices are the
- * store's own text. Opened only by a tap on the Settings row,
- * the what's-new screen or the ended notice; nothing opens it by itself.
+ * store's own text. Opened only by a tap: the Settings row, the icon in
+ * Home's bar, the what's-new screen or the ended notice; nothing opens it by itself.
  */
 export const UpgradeSheet: React.FC<SheetProps<'upgrade-sheet'>> = ({sheetId}) => {
   const {t} = useTranslation();
@@ -85,9 +65,7 @@ export const UpgradeSheet: React.FC<SheetProps<'upgrade-sheet'>> = ({sheetId}) =
   const clearing = entitlement.state === 'pending';
   const status = useProStatus(entitlement);
   // In the sheet's own order (board a-pro, PRO-1), not the order features were shipped in.
-  const highlights = HIGHLIGHT_ORDER.filter(feature => SHIPPED_PRO_FEATURES.includes(feature)).map(
-    feature => HIGHLIGHTS[feature],
-  );
+  const highlights = shippedHighlights();
 
   // Yearly is chosen first (pricing change 2026-12-13); a plan the store did not return cannot be chosen.
   const [chosen, setChosen] = useState<'yearly' | 'monthly'>('yearly');

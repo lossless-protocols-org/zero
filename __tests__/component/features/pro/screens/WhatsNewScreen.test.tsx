@@ -40,6 +40,18 @@ it('"See zero Pro" goes back and opens the upgrade sheet', async () => {
   expect(SheetManager.show).toHaveBeenCalledWith('upgrade-sheet');
 });
 
+// Owner 2026-12-25: zero Pro is its own block, by the names of what this build has, and no price.
+it('names every shipped Pro feature inside the Pro block, each with what it does for a screen reader', async () => {
+  await renderWithTheme(<WhatsNewScreen />);
+  const pro = within(screen.getByTestId('whats-new-pro'));
+  expect(pro.getByText('pro.whatsNewPro')).toBeTruthy();
+  for (const feature of ['Accounts', 'Recurring', 'Income', 'Backup', 'MonthStart', 'Trends', 'Reports']) {
+    expect(pro.getByText(`pro.feature${feature}`)).toBeTruthy();
+    expect(pro.getByLabelText(`pro.feature${feature}. pro.feature${feature}More`)).toBeTruthy();
+  }
+  expect(screen.queryByText(/price|pricePer/i)).toBeNull();
+});
+
 // B121 (audit 2026-12-24): a centred column with no scroll view; at the largest text on a small
 // phone its lines were cut or ran under the buttons.
 it('its words scroll, centred while they fit, and both buttons stay under them', async () => {

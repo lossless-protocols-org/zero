@@ -80,6 +80,10 @@ describe('G-08 and owner decision 11: what stays free', () => {
 describe('E-04 and owner decision 9: What’s new tells a 2.8 user what moved', () => {
   it('says money in is on Home and debts have their own tab', () => {
     expect(text('pro.whatsNewMoved')).toBe('Money in is now on Home. Debts have their own tab.');
+    // Owner 2026-12-25: Pro is also behind the icon in Home's bar, and the line says so; still no reminders.
+    expect(text('pro.whatsNewWhere')).toBe(
+      'Find it any time in Settings, or from the sparkle at the top of Home. zero will never interrupt you about it.',
+    );
   });
 });
 
