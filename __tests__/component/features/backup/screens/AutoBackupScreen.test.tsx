@@ -124,6 +124,32 @@ describe('turning it on', () => {
     expect(screen.getByText('autoBackup.settings')).toBeTruthy();
   });
 
+  // M-004 (run 25 Dec): a folder chosen, then deleted in Files before turning on, was still printed as chosen.
+  it('a chosen folder that was deleted before turning on is not shown as chosen, and is said', async () => {
+    native.folder.mockResolvedValue('{"state":"lost","volume":"phone","path":"Documents/zero-qa-backup"}');
+    await show();
+    expect(screen.queryByText('autoBackup.volumePhone · Documents/zero-qa-backup')).toBeNull();
+    expect(screen.queryByText('autoBackup.changeFolder')).toBeNull();
+    expect(screen.getByText('autoBackup.statusFolderLost')).toBeTruthy();
+    expect(screen.getByText('autoBackup.needFolder')).toBeTruthy();
+    expect(screen.getByRole('button', {name: 'autoBackup.turnOn'})).toBeDisabled();
+
+    native.folder.mockResolvedValue(OK_FOLDER);
+    await fireEvent.press(screen.getByText('autoBackup.chooseAgain'));
+    await settle();
+    expect(screen.queryByText('autoBackup.statusFolderLost')).toBeNull();
+    expect(screen.getByText('autoBackup.volumePhone · Documents/zero backups')).toBeTruthy();
+    expect(screen.getByText('autoBackup.changeFolder')).toBeTruthy();
+  });
+
+  it('the same on an iPhone, whose lost folder may have no name left', async () => {
+    native.folder.mockResolvedValue('{"state":"lost","volume":"device","path":""}');
+    await show();
+    expect(screen.queryByText('autoBackup.volumeDevice')).toBeNull();
+    expect(screen.getByText('autoBackup.statusFolderLost')).toBeTruthy();
+    expect(screen.getByText('autoBackup.chooseAgain')).toBeTruthy();
+  });
+
   it('a folder that is not on the phone is refused, and said', async () => {
     native.chooseFolder.mockResolvedValue('{"outcome":"notOnDevice"}');
     await show();

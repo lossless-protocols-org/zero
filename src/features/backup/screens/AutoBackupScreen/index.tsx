@@ -204,16 +204,25 @@ export const AutoBackupScreen = () => {
               />
             </View>
             <View style={card}>
-              {backup.folder.state !== 'none' ? (
+              {/* M-004: a folder deleted since it was chosen is not printed as chosen; it is said, with its fix. */}
+              {backup.folder.state === 'ok' ? (
                 <PrimaryText token="body" weight="medium" style={gs.mb10}>
                   {folderText(backup.folder)}
+                </PrimaryText>
+              ) : backup.folder.state === 'lost' ? (
+                <PrimaryText token="meta" style={gs.mb10} accessibilityLiveRegion="polite">
+                  {t('autoBackup.statusFolderLost')}
                 </PrimaryText>
               ) : null}
               <PrimaryButton
                 onPress={() => logRejection(backup.chooseFolder())}
                 colors={colors}
                 buttonTitle={
-                  backup.folder.state === 'none' ? t('autoBackup.chooseFolder') : t('autoBackup.changeFolder')
+                  backup.folder.state === 'none'
+                    ? t('autoBackup.chooseFolder')
+                    : backup.folder.state === 'lost'
+                      ? t('autoBackup.chooseAgain')
+                      : t('autoBackup.changeFolder')
                 }
                 variant={backup.folder.state === 'ok' ? 'outline' : undefined}
                 loading={backup.busy === 'folder'}
