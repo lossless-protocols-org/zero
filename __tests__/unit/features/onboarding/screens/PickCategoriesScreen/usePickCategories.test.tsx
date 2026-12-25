@@ -69,12 +69,115 @@ describe('ONB-1: a new user always leaves this step with an expense category', (
     expect(await expenseNames(userId)).toEqual(['Other']);
   });
 
-  it('nothing is added when the user picked something, or already has a category', async () => {
+  it('no fallback beside a pick; Skip after a pick means none of the picks (ONB-106)', async () => {
     const {userId, step} = await start();
     await act(() => step.current.toggleCategorySelection({name: 'Food'}));
     await act(() => step.current.handleSubmit());
-    // Back, then Skip: Food is already there, so no fallback.
-    await act(() => step.current.handleSkip());
     expect(await expenseNames(userId)).toEqual(['Food']);
+    // Back, then Skip: Food was made by the first Continue and is not wanted any more (S-015).
+    await act(() => step.current.handleSkip());
+    expect(await expenseNames(userId)).toEqual(['Other']);
+  });
+
+  it('a pick after a Skip takes the place of "Other"', async () => {
+    const {userId, step} = await start();
+    await act(() => step.current.handleSkip());
+    await act(() => step.current.toggleCategorySelection({name: 'Food'}));
+    await act(() => step.current.handleSubmit());
+    expect(await expenseNames(userId)).toEqual(['Food']);
+  });
+});
+
+// S-015 (run 2026-12-25, ONB-107): Food and Travel, Continue, back from the currency step, Travel
+// unpicked, Continue: Travel was still there at the end. Each Continue only added.
+describe('S-015: the categories are the ones picked at the last Continue', () => {
+  const start = async () => {
+    mockNavigate.mockClear();
+    await services.deleteAllData();
+    store.dispatch(resetSession());
+    const userId = await services.createUser('Asha', '');
+    await store.dispatch(fetchUserData());
+    return userId;
+  };
+  const expenseNames = async (userId: string) =>
+    (await services.getAllCategoriesByUserId(userId, 'expense')).map(c => c.name);
+
+  it('a category unpicked after coming back is taken away again', async () => {
+    const userId = await start();
+    const {result: step} = await renderHookInApp(() => usePickCategories());
+    await act(() => step.current.toggleCategorySelection({name: 'Food'}));
+    await act(() => step.current.toggleCategorySelection({name: 'Travel'}));
+    await act(() => step.current.handleSubmit());
+    expect(await expenseNames(userId)).toEqual(['Food', 'Travel']);
+
+    await act(() => step.current.toggleCategorySelection({name: 'Travel'}));
+    await act(() => step.current.handleSubmit());
+
+    expect(await expenseNames(userId)).toEqual(['Food']);
+    expect(mockNavigate.mock.calls).toEqual([['ChooseCurrencyScreen'], ['ChooseCurrencyScreen']]);
+  });
+
+  it('one more picked after coming back is added, and the first is kept as it was (same row)', async () => {
+    const userId = await start();
+    const {result: step} = await renderHookInApp(() => usePickCategories());
+    await act(() => step.current.toggleCategorySelection({name: 'Food'}));
+    await act(() => step.current.handleSubmit());
+    const [food] = await services.getAllCategoriesByUserId(userId, 'expense');
+
+    await act(() => step.current.toggleCategorySelection({name: 'Travel'}));
+    await act(() => step.current.handleSubmit());
+
+    const after = await services.getAllCategoriesByUserId(userId, 'expense');
+    expect(after.map(c => c.name)).toEqual(['Food', 'Travel']);
+    expect(after[0]?.id).toBe(food?.id);
+  });
+
+  it('back to the name step and on again: the step opens with no picks, and the earlier ones do not stay', async () => {
+    const userId = await start();
+    const first = await renderHookInApp(() => usePickCategories());
+    await act(() => first.result.current.toggleCategorySelection({name: 'Food'}));
+    await act(() => first.result.current.toggleCategorySelection({name: 'Travel'}));
+    await act(() => first.result.current.handleSubmit());
+    // Back twice leaves the step; Continue on the name step opens it anew.
+    await first.unmount();
+    const {result: step} = await renderHookInApp(() => usePickCategories());
+    await act(() => step.current.toggleCategorySelection({name: 'Gifts'}));
+    await act(() => step.current.handleSubmit());
+
+    expect(await expenseNames(userId)).toEqual(['Gifts']);
+  });
+
+  it('a category something already names is never taken away', async () => {
+    const userId = await start();
+    const {result: step} = await renderHookInApp(() => usePickCategories());
+    await act(() => step.current.toggleCategorySelection({name: 'Food'}));
+    await act(() => step.current.toggleCategorySelection({name: 'Travel'}));
+    await act(() => step.current.handleSubmit());
+    const travel = (await services.getAllCategoriesByUserId(userId, 'expense')).find(c => c.name === 'Travel');
+    await services.createExpense(userId, 'Train', 120, '', travel?.id ?? '', '2026-11-02T08:00:00');
+
+    await act(() => step.current.toggleCategorySelection({name: 'Travel'}));
+    await act(() => step.current.handleSubmit());
+
+    expect(await expenseNames(userId)).toEqual(['Food', 'Travel']);
+    expect(mockNavigate).toHaveBeenCalledTimes(2);
+  });
+
+  it('income categories and archived ones are left alone', async () => {
+    const userId = await start();
+    const incomeBefore = (await services.getAllCategoriesByUserId(userId, 'income')).map(c => c.name);
+    const oldId = await services.createCategory('Old', userId, null, null, 'expense');
+    await services.softDeleteCategoryById(oldId);
+    const {result: step} = await renderHookInApp(() => usePickCategories());
+    await act(() => step.current.toggleCategorySelection({name: 'Food'}));
+    await act(() => step.current.handleSubmit());
+    await act(() => step.current.toggleCategorySelection({name: 'Food'}));
+    await act(() => step.current.toggleCategorySelection({name: 'Travel'}));
+    await act(() => step.current.handleSubmit());
+
+    const expense = await services.getAllCategoriesByUserId(userId, 'expense');
+    expect(expense.filter(c => c.categoryStatus !== false).map(c => c.name)).toEqual(['Travel']);
+    expect(expense.some(c => c.id === oldId)).toBe(true);
+    expect((await services.getAllCategoriesByUserId(userId, 'income')).map(c => c.name)).toEqual(incomeBefore);
   });
 });
