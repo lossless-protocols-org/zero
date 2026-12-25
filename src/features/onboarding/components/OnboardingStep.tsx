@@ -56,6 +56,11 @@ interface OnboardingStepProps {
    * chips): it then fills the room between the subtitle and the footer.
    */
   scroll?: boolean;
+  /**
+   * A block of the body that stays in sight while a field has the keyboard (FormScroll's
+   * `keepInSight`): a button under a field, where the footer is another button. Scrolling steps only.
+   */
+  keepInSight?: React.RefObject<React.ComponentRef<typeof View> | null>;
   children?: ReactNode;
 }
 
@@ -73,6 +78,7 @@ export const OnboardingStep: React.FC<OnboardingStepProps> = ({
   topEnd,
   footer,
   scroll = true,
+  keepInSight,
   children,
 }) => {
   const {t} = useTranslation();
@@ -114,7 +120,7 @@ export const OnboardingStep: React.FC<OnboardingStepProps> = ({
     return (
       <PrimaryView colors={colors}>
         {topRow}
-        <FormScroll footer={footer}>
+        <FormScroll footer={footer} keepInSight={keepInSight}>
           {head}
           <View style={styles.body}>{children}</View>
         </FormScroll>

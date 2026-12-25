@@ -9,7 +9,7 @@
  * - B134: a second tap that reached the picker was shown as a failed restore.
  */
 import {act, fireEvent, screen} from '@testing-library/react-native';
-import {StyleSheet} from 'react-native';
+import {Keyboard, ScrollView, StyleSheet, TextInput, View, type KeyboardEvent} from 'react-native';
 import RNFS from 'react-native-fs';
 import {pick} from '@react-native-documents/picker';
 import {ExistingUserScreen} from '../../../../../src/features/onboarding/screens/ExistingUserScreen';
@@ -241,6 +241,66 @@ describe('a locked backup', () => {
       await lockedCard();
       expect(StyleSheet.flatten(screen.getByTestId('open-backup-row').props['style'])).toMatchObject({marginTop: 15});
     });
+  });
+
+  // S-012 (run 2026-12-25, iPhone 17 simulator): after a wrong passphrase the error line pushed
+  // "Open backup" down; with the keyboard up again, the disabled Continue pinned above it covered
+  // all but a strip of the button, and a tap there did nothing. The screen now names the button's
+  // row to its form, which keeps it in sight with the field (FormScroll.test.tsx has the rule).
+  // Where the scroll lands is for the device run.
+  it('S-012: with the keyboard up after a wrong passphrase, "Open backup" is scrolled clear of Continue', async () => {
+    const shown: ((event: KeyboardEvent) => void)[] = [];
+    jest.spyOn(Keyboard, 'addListener').mockImplementation((type, listener) => {
+      if (type === 'keyboardDidShow') {
+        shown.push(listener as (event: KeyboardEvent) => void); // the one event this test sends
+      }
+      return {remove: jest.fn()} as unknown as ReturnType<typeof Keyboard.addListener>; // only remove() is called
+    });
+    pickFile('zero-backup-2026-11-11-a1b2.zbak', null);
+    await renderInApp(<ExistingUserScreen />);
+    await fireEvent.press(screen.getByText('existingUser.tapToSelect'));
+    expect(await screen.findByText('existingUser.unlock')).toBeTruthy();
+    const [scroll] = screen.container.queryAll(node => node.type === 'RCTScrollView');
+    if (!scroll) {
+      throw new Error('no ScrollView');
+    }
+    await fireEvent.layout(scroll, {height: 700, width: 402});
+
+    // The wrong passphrase is refused with the keyboard down: the error line is under the field.
+    mockRefusal = 'wrongPassphrase';
+    await fireEvent.changeText(screen.getByLabelText('existingUser.passphraseLabel'), 'wrong');
+    await fireEvent.press(screen.getByText('existingUser.unlock'));
+    expect(await screen.findByText('existingUser.wrongPassphrase')).toBeTruthy();
+
+    // Jest has no layout: the field is at 354 (46 tall) and the button's row at 520 (48 tall).
+    type Measured = (x: number, y: number, w: number, h: number) => void;
+    jest.spyOn(TextInput.State, 'currentlyFocusedInput').mockReturnValue({
+      measureLayout: (_to: unknown, measuredAt: Measured) => measuredAt(0, 354, 354, 46),
+    } as unknown as ReturnType<typeof TextInput.State.currentlyFocusedInput>); // only measureLayout is called
+    // Jest's View is a class with a stand-in measureLayout; the types describe the real, function one.
+    const viewClass = View as unknown as {prototype: {measureLayout: (to: unknown, done: Measured) => void}};
+    jest.spyOn(viewClass.prototype, 'measureLayout').mockImplementation(function (
+      this: {props: {testID?: string}},
+      _to: unknown,
+      measuredAt: Measured,
+    ) {
+      if (this.props.testID === 'open-backup-row') {
+        measuredAt(0, 520, 354, 48);
+      }
+    });
+    jest.spyOn(global, 'requestAnimationFrame').mockImplementation(frame => {
+      frame(0);
+      return 0;
+    });
+    const scrolled = jest.spyOn(ScrollView.prototype, 'scrollTo');
+    scrolled.mockClear();
+
+    // The field is tapped again: the frame shrinks above the keyboard, then the keyboard reports.
+    await fireEvent.layout(scroll, {height: 480, width: 402});
+    await act(() => shown.forEach(listener => listener({endCoordinates: {height: 336}} as KeyboardEvent))); // only the height is read
+    // The button's foot and 8 under it, less the 480 in sight. The field's own rule stops short of
+    // it (354 + 46 + 60 at jest's text size 2 = 520, a scroll of 40): the button stayed covered.
+    expect(scrolled).toHaveBeenLastCalledWith({y: 520 + 48 + 8 - 480, animated: true});
   });
 });
 

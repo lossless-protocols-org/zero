@@ -1,5 +1,5 @@
 import {ActivityIndicator, TouchableOpacity, View} from 'react-native';
-import React, {memo, useEffect, useMemo, useState} from 'react';
+import React, {memo, useEffect, useMemo, useRef, useState} from 'react';
 import {useTranslation} from 'react-i18next';
 import {usePreventRemove} from '@react-navigation/native';
 import {OnboardingStep} from '../../components/OnboardingStep';
@@ -98,6 +98,9 @@ export const ExistingUserScreen = () => {
     }
   }, [needsPassphrase]);
 
+  // S-012: "Open backup" stays in sight above the pinned Continue while the passphrase is typed.
+  const openBackupRow = useRef<React.ComponentRef<typeof View>>(null);
+
   const showSyncProgress = isSyncing || isSyncComplete;
   // Busy from the moment a picked file comes back (or its passphrase is tried) until it is restored or
   // refused: a back meanwhile left the screen while the restore ran on unseen (ONB-014).
@@ -113,6 +116,7 @@ export const ExistingUserScreen = () => {
       subtitle={t('existingUser.chooseLead')}
       // Not while a restore is writing, nor once it has: the way on is Continue.
       onBack={held ? undefined : () => goBack()}
+      keepInSight={openBackupRow}
       footer={
         <View>
           {syncError ? (
@@ -240,7 +244,7 @@ export const ExistingUserScreen = () => {
             disabled={unlocking}
             externalError={uploadError ?? undefined}
           />
-          <View style={gs.mt15} testID="open-backup-row">
+          <View ref={openBackupRow} style={gs.mt15} testID="open-backup-row">
             <PrimaryButton
               onPress={() => logRejection(unlock(passphrase))}
               colors={colors}

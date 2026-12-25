@@ -26,6 +26,12 @@ interface FormScrollProps {
    * ("Add ₹130", D-G). It never scrolls away.
    */
   footer?: ReactNode;
+  /**
+   * A block under a field that must stay in sight while a field has the keyboard: a button of the
+   * body that acts on the field, where the pinned footer is another button (S-012: "Open backup"
+   * under the Passphrase field, above a disabled Continue). Not drawn, it counts for nothing.
+   */
+  keepInSight?: React.RefObject<React.ComponentRef<typeof View> | null>;
   ref?: React.Ref<FormScrollHandle>;
 }
 
@@ -50,6 +56,9 @@ const ABOVE_BLOCK = SPACE.sm;
  * under a name field stayed under Continue).
  */
 const BELOW_FOCUSED = MIN_TOUCH + 12;
+
+/** Room under a block kept in sight (`keepInSight`), so it does not touch the footer. */
+const BELOW_KEPT = SPACE.sm;
 
 /**
  * E-11-RULE-019: the share of the window a pinned footer may take. Past it (the largest text
@@ -82,7 +91,7 @@ const FOOTER_PIN_SHARE = 0.15;
  * Same element tree in both orientations: rotating never remounts the form,
  * so a half-typed sum survives.
  */
-export const FormScroll: React.FC<FormScrollProps> = ({children, contentStyle, footer, ref}) => {
+export const FormScroll: React.FC<FormScrollProps> = ({children, contentStyle, footer, keepInSight, ref}) => {
   const scrollRef = useRef<React.ComponentRef<typeof ScrollView>>(null);
   const contentRef = useRef<React.ComponentRef<typeof View>>(null);
   const offset = useRef(0);
@@ -145,17 +154,32 @@ export const FormScroll: React.FC<FormScrollProps> = ({children, contentStyle, f
         (_x, y, _w, h) => {
           // With a footer the whole frame is lifted above the keyboard, so the scroll already ends at it.
           const visible = pinned ? viewport : viewport - keyboardHeight;
-          const bottom = y + h + BELOW_FOCUSED * Math.max(1, fontScale);
-          if (bottom > offset.current + visible) {
-            scrollRef.current?.scrollTo({y: Math.max(0, bottom - visible), animated: true});
-          } else if (y < offset.current) {
-            scrollRef.current?.scrollTo({y: Math.max(0, y - 8), animated: true});
+          const fieldBottom = y + h + BELOW_FOCUSED * Math.max(1, fontScale);
+          const reveal = (bottom: number) => {
+            if (bottom > offset.current + visible) {
+              scrollRef.current?.scrollTo({y: Math.max(0, bottom - visible), animated: true});
+            } else if (y < offset.current && (bottom === fieldBottom || bottom <= y - 8 + visible)) {
+              scrollRef.current?.scrollTo({y: Math.max(0, y - 8), animated: true});
+            }
+          };
+          const kept = keepInSight?.current;
+          if (!kept) {
+            reveal(fieldBottom);
+            return;
           }
+          // S-012: the kept block's foot counts too. Where the two cannot both fit (a small phone at
+          // the largest text) the block wins: the field's top may leave, and is not pulled back, since
+          // that would put the button under the footer again.
+          kept.measureLayout(
+            content,
+            (_bx, by, _bw, bh) => reveal(Math.max(fieldBottom, by + bh + BELOW_KEPT)),
+            () => reveal(fieldBottom),
+          );
         },
         () => undefined,
       );
     },
-    [viewport, pinned, fontScale],
+    [viewport, pinned, fontScale, keepInSight],
   );
 
   useEffect(() => {
