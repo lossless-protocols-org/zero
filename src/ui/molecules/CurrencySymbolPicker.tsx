@@ -1,10 +1,12 @@
-import {TouchableOpacity, View, type StyleProp, type ViewStyle} from 'react-native';
+import {TouchableOpacity, View, useWindowDimensions, type StyleProp, type ViewStyle} from 'react-native';
 import React, {useCallback, memo} from 'react';
 import {useTranslation} from 'react-i18next';
 import {useThemeColors} from '../hooks/useThemeColors';
 import {PrimaryText} from '../atoms/PrimaryText';
 import {FlashList, type FlashListProps} from '@shopify/flash-list';
 import {gs} from '../globalStyles';
+import {useLargeText} from '../hooks/useLargeText';
+import {STACK_FROM} from './Row';
 
 interface Currency {
   code: string;
@@ -53,6 +55,12 @@ const CurrencySymbolPickerComponent: React.FC<CurrencySymbolPickerProps> = ({
 }) => {
   const colors = useThemeColors();
   const {t} = useTranslation();
+  // S-016: three tiles across leave a name about 100 wide; at the largest sizes every name broke
+  // inside its words and was cut off. The app's two steps: two columns from 1.3× (useLargeText),
+  // one currency a line from 2× (where a Row stacks too).
+  const largeText = useLargeText();
+  const {fontScale} = useWindowDimensions();
+  const columns = !largeText ? 3 : fontScale >= STACK_FROM ? 1 : 2;
 
   const renderCurrencyItem = useCallback(
     ({item: currency}: {item: Currency}) => {
@@ -101,9 +109,11 @@ const CurrencySymbolPickerComponent: React.FC<CurrencySymbolPickerProps> = ({
   return (
     <View style={[gs.wFull, gs.mb10, gs.minH2, style]}>
       <FlashList
+        // Made anew when the text size changes the columns: the list lays its cells out for one count.
+        key={columns}
         data={filteredCurrencies}
         renderItem={renderCurrencyItem}
-        numColumns={3}
+        numColumns={columns}
         keyExtractor={item => item.code}
         scrollEnabled={scrollEnabled}
         renderScrollComponent={renderScrollComponent}
